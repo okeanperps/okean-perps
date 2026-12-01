@@ -446,6 +446,31 @@ contract PoolTwapAdapterTest is Test {
 
     // --------------------------------------------------- mark inside entry band
 
+    function test_EntryReferenceIsFiveMinuteAverage() public {
+        pool.setTick(ONE_DOLLAR + 400);
+        _hold(5 minutes);
+        (bool ok, uint256 price) = adapter.entryReference(source);
+        assertTrue(ok);
+        assertEq(price, _price(ONE_DOLLAR + 400));
+        (, uint256 twap) = adapter.entryTwap(source);
+        assertEq(price, twap);
+    }
+
+    function test_EntryReferenceUnavailableWhenPoolCannotAnswer() public {
+        pool.setObserveFails(true);
+        (bool ok, uint256 price) = adapter.entryReference(source);
+        assertFalse(ok);
+        assertEq(price, 0);
+    }
+
+    function test_EntryReferenceRevertsForForeignSource() public {
+        bytes32 foreign = bytes32(uint256(1));
+        vm.expectRevert(
+            abi.encodeWithSelector(IPriceAdapter.SourceMismatch.selector, source, foreign)
+        );
+        adapter.entryReference(foreign);
+    }
+
     function test_MarkWithinEntryBandAtStart() public view {
         assertTrue(adapter.markWithinEntryBand(source));
     }

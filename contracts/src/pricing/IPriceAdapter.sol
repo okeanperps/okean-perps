@@ -59,6 +59,11 @@ interface IPriceAdapter {
     ///         cannot be read. Reverts on a foreign source.
     function markWithinEntryBand(bytes32 expectedSource) external view returns (bool);
 
+    /// @notice The current entry reference price: the 5-minute average for pools, a fresh
+    ///         accepted oracle price for HyperCore. ok = false when it cannot be read.
+    ///         Reverts on a foreign source.
+    function entryReference(bytes32 expectedSource) external view returns (bool ok, uint256 price);
+
     /// @notice Reads the source and stores a capped price. Anyone may call it. Returns false,
     ///         without reverting, when the update is too early or the reading is unusable.
     function update() external returns (bool accepted);

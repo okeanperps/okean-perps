@@ -1,0 +1,123 @@
+// SPDX-License-Identifier: UNLICENSED
+pragma solidity 0.8.28;
+
+import {Math} from "@openzeppelin/contracts/utils/math/Math.sol";
+import {SafeCast} from "@openzeppelin/contracts/utils/math/SafeCast.sol";
+import {SignedMath} from "@openzeppelin/contracts/utils/math/SignedMath.sol";
+
+/// @title MarketMath
+/// @notice Pure maths for the market engine. Sizes are whole tokens with 18 decimals, prices
+///         are USDC per token with 18 decimals, amounts are native USDC units (6 decimals).
+///         Every result rounds against the trader and in favour of the market.
+library MarketMath {
+    uint256 internal constant BPS = 10_000;
+    /// @dev size (1e18) * price (1e18) / SCALE = USDC (1e6).
+    uint256 internal constant SCALE = 1e30;
+
+    /// @notice USDC value of `absSize` tokens at `price`.
+    function notional(uint256 absSize, uint256 price, Math.Rounding rounding)
+        internal
+        pure
+        returns (uint256)
+    {
+        return Math.mulDiv(absSize, price, SCALE, rounding);
+    }
+
+    /// @notice Profit (positive) or loss (negative) of closing `size` (signed by side) entered
+    ///         at `entry` at `fill`. Gains round down, losses round up.
+    function pnl(int256 size, uint256 entry, uint256 fill) internal pure returns (int256) {
+        if (size == 0 || entry == fill) return 0;
+        uint256 absSize = SignedMath.abs(size);
+        bool gain = (size > 0) == (fill > entry);
+        uint256 diff = fill > entry ? fill - entry : entry - fill;
+        if (gain) return SafeCast.toInt256(Math.mulDiv(absSize, diff, SCALE));
+        return -SafeCast.toInt256(Math.mulDiv(absSize, diff, SCALE, Math.Rounding.Ceil));
+    }
+
+    /// @notice Entry price after adding `addAbs` at `fill` to `oldAbs` entered at `oldEntry`.
+    ///         Rounds up for a long and down for a short.
+    function averageEntry(
+        uint256 oldAbs,
+        uint256 oldEntry,
+        uint256 addAbs,
+        uint256 fill,
+        bool isLong
+    ) internal pure returns (uint256) {
+        uint256 total = oldAbs + addAbs;
+        uint256 num = oldAbs * oldEntry + addAbs * fill;
+        return isLong ? Math.ceilDiv(num, total) : num / total;
+    }
+
+    /// @notice Largest leverage, in basis points, for the crowded side at `skewNotional`:
+    ///         `maxLeverage` with no skew, stepping down linearly to 1x at `skewCap`.
+    ///         Rounded down.
+    function maxLeverageBps(uint256 maxLeverage, uint256 skewNotional, uint256 skewCap)
+        internal
+        pure
+        returns (uint256)
+    {
+        if (skewCap == 0 || skewNotional >= skewCap) return BPS;
+        uint256 stepDown =
+            Math.mulDiv((maxLeverage - 1) * BPS, skewNotional, skewCap, Math.Rounding.Ceil);
+        return maxLeverage * BPS - stepDown;
+    }
+
+    /// @notice Margin needed for `notional` at `leverageBps`. Rounded up.
+    function requiredMargin(uint256 notional_, uint256 leverageBps)
+        internal
+        pure
+        returns (uint256)
+    {
+        return Math.mulDiv(notional_, BPS, leverageBps, Math.Rounding.Ceil);
+    }
+
+    /// @notice Fee for widening absolute skew from `fromAbs` to `toAbs` (USDC notional):
+    ///         `maxFeeBps` times the average skew ratio over the move. Rounded up.
+    ///         Zero when the skew does not widen.
+    function skewFee(uint256 fromAbs, uint256 toAbs, uint256 skewCap, uint256 maxFeeBps)
+        internal
+        pure
+        returns (uint256)
+    {
+        if (toAbs <= fromAbs || skewCap == 0) return 0;
+        // maxFee * (to^2 - from^2) / (2 * cap * BPS)
+        return Math.mulDiv(
+            toAbs - fromAbs, (toAbs + fromAbs) * maxFeeBps, 2 * skewCap * BPS, Math.Rounding.Ceil
+        );
+    }
+
+    /// @notice Funding index change per token (USDC with 18 decimals) over `dt` seconds:
+    ///         `mark * maxRate * min(skew, cap) / cap`, prorated per hour. Rounded down; the
+    ///         same value is applied to both sides, so rounding here cannot break zero-sum.
+    function fundingIndexDelta(
+        uint256 mark,
+        uint256 maxFundingBpsPerHour,
+        uint256 dt,
+        uint256 skewNotional,
+        uint256 skewCap
+    ) internal pure returns (uint256) {
+        if (skewCap == 0 || dt == 0 || skewNotional == 0) return 0;
+        uint256 ratioNum = Math.min(skewNotional, skewCap);
+        return Math.mulDiv(mark * maxFundingBpsPerHour * dt, ratioNum, BPS * 1 hours * skewCap);
+    }
+
+    /// @notice Funding a position of `absSize` owes for an index move of `indexDelta`.
+    ///         Positive: the trader pays, rounded up. Negative: the trader receives, rounded
+    ///         down.
+    function fundingOwed(uint256 absSize, int256 indexDelta) internal pure returns (int256) {
+        uint256 d = SignedMath.abs(indexDelta);
+        if (indexDelta >= 0) {
+            return SafeCast.toInt256(Math.mulDiv(absSize, d, SCALE, Math.Rounding.Ceil));
+        }
+        return -SafeCast.toInt256(Math.mulDiv(absSize, d, SCALE));
+    }
+
+    /// @notice Trading fee on `absSize` at `fill`. Rounded up.
+    function tradingFee(uint256 absSize, uint256 fill, uint256 feeBps)
+        internal
+        pure
+        returns (uint256)
+    {
+        return Math.mulDiv(absSize, fill * feeBps, SCALE * BPS, Math.Rounding.Ceil);
+    }
+}

@@ -23,6 +23,9 @@ forge test
 | `src/pricing/CappedPriceAdapter.sol` | Rules every adapter shares: pinned source, per-update move cap (0.5% to 10%, never off), one update per interval, close-only and paused states as prices age |
 | `src/pricing/PricingConstants.sol` | Fixed pricing limits |
 | `src/pricing/TickPrice.sol` | Pool tick to USDC price, 18 decimals |
+| `src/market/PerpMarket.sol` | One perpetual market: USDC margin, one net position per account, fills at the worse of mark and entry reference, lazy funding, skew fee, leverage stepping down as skew nears its cap, open-interest cap, no self-trades |
+| `src/market/MarketTiers.sol` | Preset risk tiers (Guarded, Standard); markets take a tier, never raw risk numbers |
+| `src/market/MarketMath.sol` | Market maths; every amount rounds against the trader |
 | `src/mocks/MockHyperCorePrices.sol` | HyperCore price stand-in until the precompile is live; deploys only on Elysium testnet or a local test chain |
 | `script/DeployTestUSDC.s.sol` | Deploys TestUSDC; refuses any chain except Elysium testnet |
 

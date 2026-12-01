@@ -114,6 +114,12 @@ abstract contract CappedPriceAdapter is IPriceAdapter {
     }
 
     /// @inheritdoc IPriceAdapter
+    function entryReference(bytes32 expectedSource) external view returns (bool ok, uint256 price) {
+        _checkSource(expectedSource);
+        return _entryReference();
+    }
+
+    /// @inheritdoc IPriceAdapter
     function update() external returns (bool accepted) {
         // slither-disable-next-line timestamp
         if (block.timestamp < lastUpdatedAt + MIN_UPDATE_INTERVAL) return false;

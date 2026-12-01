@@ -294,6 +294,29 @@ contract HyperCoreAdapterTest is Test {
 
     // -------------------------------------------------- mark inside entry band
 
+    function test_EntryReferenceIsFreshOraclePrice() public {
+        vm.warp(T0 + 1);
+        _post(1005e17, 1010e17, vm.getBlockTimestamp());
+        (bool ok, uint256 price) = adapter.entryReference(source);
+        assertTrue(ok);
+        assertEq(price, 1005e17);
+    }
+
+    function test_EntryReferenceUnavailableWhenReadingStale() public {
+        vm.warp(T0 + 3);
+        (bool ok, uint256 price) = adapter.entryReference(source);
+        assertFalse(ok);
+        assertEq(price, 0);
+    }
+
+    function test_EntryReferenceRevertsForForeignSource() public {
+        bytes32 foreign = bytes32(uint256(1));
+        vm.expectRevert(
+            abi.encodeWithSelector(IPriceAdapter.SourceMismatch.selector, source, foreign)
+        );
+        adapter.entryReference(foreign);
+    }
+
     function test_MarkWithinEntryBandAtStart() public view {
         assertTrue(adapter.markWithinEntryBand(source));
     }
