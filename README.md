@@ -18,6 +18,12 @@ forge test
 | --- | --- |
 | `src/test-tokens/TestUSDC.sol` | USDC stand-in for Elysium testnet: 6 decimals, 10,000 tUSDC per claim, one claim per address per day |
 | `src/config/ElysiumChains.sol` | Elysium chain IDs (testnet 99801, mainnet 99901) |
+| `src/pricing/PoolTwapAdapter.sol` | Prices a token from its pinned USDC pool on an Elysium DEX: 30-minute average mark, trades within 2% of the 5-minute average, never spot |
+| `src/pricing/HyperCoreAdapter.sol` | Prices an asset from HyperCore: readings at most 2 seconds old, oracle and mark within 1% |
+| `src/pricing/CappedPriceAdapter.sol` | Rules every adapter shares: pinned source, per-update move cap (0.5% to 10%, never off), one update per interval, close-only and paused states as prices age |
+| `src/pricing/PricingConstants.sol` | Fixed pricing limits |
+| `src/pricing/TickPrice.sol` | Pool tick to USDC price, 18 decimals |
+| `src/mocks/MockHyperCorePrices.sol` | HyperCore price stand-in until the precompile is live; deploys only on Elysium testnet or a local test chain |
 | `script/DeployTestUSDC.s.sol` | Deploys TestUSDC; refuses any chain except Elysium testnet |
 
 Deploy to Elysium testnet:
