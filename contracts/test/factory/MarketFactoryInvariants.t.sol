@@ -20,10 +20,12 @@ import {MockERC20Decimals} from "../mocks/MockERC20Decimals.sol";
 /// @notice Drives one factory through new pools (genuine and fake), registrations, time,
 ///         tick and liquidity moves, launches on random tiers with random stakes, and reads
 ///         of every adapter with foreign sources. Records what each launch should produce and
-///         counts anything that breaks the launch rules.
+///         counts anything that breaks the launch rules. At most MAX_LAUNCHES markets per run:
+///         pinning, presets and replacement need a handful, and every check stays cheap.
 contract FactoryHandler is Test {
     uint24 internal constant FEE = 3000;
     int24 internal constant ONE_USDC_TICK = -276_324;
+    uint256 public constant MAX_LAUNCHES = 8;
 
     struct Launched {
         address market;
@@ -49,6 +51,10 @@ contract FactoryHandler is Test {
     uint256 public capMismatches;
     uint256 public foreignReadSuccesses;
     uint256 public foreignReads;
+    /// The newest market launched on each pool, which the registry must point to.
+    mapping(address pool => address market) public newestMarketOf;
+    /// One plus the index of the market last launched or read; zero before any.
+    uint256 public lastTouched;
 
     constructor(MarketFactory factory_, TestUSDC usdc_, MockDexFactory dex_) {
         factory = factory_;
@@ -135,7 +141,7 @@ contract FactoryHandler is Test {
     // ------------------------------------------------------------ launches
 
     function create(uint256 i, uint256 tierSeed, uint256 stake) public {
-        if (good.length == 0) return;
+        if (good.length == 0 || _launched.length >= MAX_LAUNCHES) return;
         MockLaunchPool p = good[i % good.length];
         MarketTiers.Tier tier = MarketTiers.Tier(tierSeed % 2);
         address existing = factory.marketOf(address(p));
@@ -149,12 +155,15 @@ contract FactoryHandler is Test {
             if (existingActive) ++duplicateSuccesses;
             if (PerpMarket(m).maxOpenInterest() != expected) ++capMismatches;
             _launched.push(Launched(m, a, address(p), tier, expected, PoolTwapAdapter(a).source()));
+            newestMarketOf[address(p)] = m;
+            lastTouched = _launched.length;
         } catch {}
         vm.stopPrank();
     }
 
     /// A launch in every run: a fresh deep pool, registered, aged for its tier, launched.
     function launchFresh(bool usdcIsToken1, uint256 tierSeed, uint256 stake) external {
+        if (_launched.length >= MAX_LAUNCHES) return;
         uint256 i = newPool(usdcIsToken1, 0, 1e20);
         factory.registerPool(address(good[i]), 0);
         vm.warp(block.timestamp + MarketTiers.params(MarketTiers.Tier(tierSeed % 2)).minPoolAge);
@@ -167,7 +176,9 @@ contract FactoryHandler is Test {
     /// Every adapter read naming a source other than the pinned one must revert.
     function readForeign(uint256 i, bytes32 source, uint256 which) external {
         if (_launched.length == 0) return;
-        Launched memory l = _launched[i % _launched.length];
+        uint256 index = i % _launched.length;
+        lastTouched = index + 1;
+        Launched memory l = _launched[index];
         if (source == l.source) source = bytes32(uint256(l.source) ^ 1);
         PoolTwapAdapter a = PoolTwapAdapter(l.adapter);
         ++foreignReads;
@@ -252,72 +263,77 @@ contract MarketFactoryInvariantTest is Test {
         targetContract(address(handler));
     }
 
-    /// Invariant 5: a market's price source is fixed. Every recorded market's adapter is
-    /// pinned to its recorded pool, the market reads that same source, nothing about it ever
-    /// changes, and every read naming another source reverts.
+    /// Pinning and presets of one recorded market: its adapter is pinned to its pool, the
+    /// market reads that same source, the move cap and open-interest share are its tier's
+    /// presets (the cap at least the contract minimum), the launch cap is the one computed from
+    /// the pool, and the factory's record of it is unchanged.
+    function _checkMarket(FactoryHandler.Launched memory l) internal view {
+        PoolTwapAdapter a = PoolTwapAdapter(l.adapter);
+        PerpMarket m = PerpMarket(l.market);
+        assertEq(a.pool(), l.pool, "adapter pool changed");
+        assertEq(a.source(), bytes32(uint256(uint160(l.pool))), "source not the pool");
+        assertEq(a.source(), l.source, "adapter source changed");
+        assertEq(m.source(), l.source, "market source differs");
+        assertEq(address(m.adapter()), l.adapter, "market adapter changed");
+        uint256 cap = a.moveCapBps();
+        assertEq(cap, MarketTiers.params(l.tier).moveCapBps, "move cap not the preset");
+        assertGe(cap, PricingConstants.MIN_MOVE_CAP_BPS, "move cap below minimum");
+        assertEq(uint256(m.tier()), uint256(l.tier));
+        assertEq(a.openInterestShareBps(), MarketTiers.params(l.tier).openInterestShareBps);
+        assertEq(m.maxOpenInterest(), l.maxOpenInterest);
+        IMarketFactory.MarketInfo memory info = factory.info(l.market);
+        assertEq(info.pool, l.pool);
+        assertEq(info.adapter, l.adapter);
+        assertEq(uint256(info.tier), uint256(l.tier));
+    }
+
+    /// The market launched or read in the last call, if any.
+    function _checkLastTouched() internal view {
+        uint256 t = handler.lastTouched();
+        if (t != 0) _checkMarket(handler.launched(t - 1));
+    }
+
+    /// Invariant 5: a market's price source is fixed. The market touched in this call is
+    /// pinned to its pool (every market is swept in afterInvariant), and every read naming
+    /// another source reverts.
     function invariant_PriceSourceFixed() public view {
-        uint256 n = handler.launchedCount();
-        for (uint256 i; i < n; ++i) {
-            FactoryHandler.Launched memory l = handler.launched(i);
-            PoolTwapAdapter a = PoolTwapAdapter(l.adapter);
-            PerpMarket m = PerpMarket(l.market);
-            assertEq(a.pool(), l.pool, "adapter pool changed");
-            assertEq(a.source(), bytes32(uint256(uint160(l.pool))), "source not the pool");
-            assertEq(a.source(), l.source, "adapter source changed");
-            assertEq(m.source(), l.source, "market source differs");
-            assertEq(address(m.adapter()), l.adapter, "market adapter changed");
-            assertEq(factory.marketOf(l.pool), l.market, "registry changed");
-            IMarketFactory.MarketInfo memory info = factory.info(l.market);
-            assertEq(info.pool, l.pool);
-            assertEq(info.adapter, l.adapter);
-        }
+        _checkLastTouched();
         assertEq(handler.foreignReadSuccesses(), 0, "foreign source read succeeded");
     }
 
-    /// Invariant 6: the circuit breaker is never off. Every market's per-update move cap is
-    /// its tier's preset, which is at least the contract minimum.
+    /// Invariant 6: the circuit breaker is never off. Checked on the market touched in this
+    /// call, and on every market in afterInvariant.
     function invariant_CircuitBreakerOn() public view {
-        uint256 n = handler.launchedCount();
-        for (uint256 i; i < n; ++i) {
-            FactoryHandler.Launched memory l = handler.launched(i);
-            uint256 cap = PoolTwapAdapter(l.adapter).moveCapBps();
-            assertEq(cap, MarketTiers.params(l.tier).moveCapBps, "move cap not the preset");
-            assertGe(cap, PricingConstants.MIN_MOVE_CAP_BPS, "move cap below minimum");
-        }
+        _checkLastTouched();
     }
 
-    /// No raw numbers: tier, open-interest share and launch cap all come from presets and the
-    /// pool's own readings.
+    /// No raw numbers: every launch cap matched the one computed from the pool at launch.
     function invariant_LaunchParametersFromPresets() public view {
-        uint256 n = handler.launchedCount();
-        for (uint256 i; i < n; ++i) {
-            FactoryHandler.Launched memory l = handler.launched(i);
-            PerpMarket m = PerpMarket(l.market);
-            assertEq(uint256(m.tier()), uint256(l.tier));
-            assertEq(
-                PoolTwapAdapter(l.adapter).openInterestShareBps(),
-                MarketTiers.params(l.tier).openInterestShareBps
-            );
-            assertEq(m.maxOpenInterest(), l.maxOpenInterest);
-        }
         assertEq(handler.capMismatches(), 0, "launch cap not from pool depth");
     }
 
-    /// Bad pools never produce a market, and a pool never has more than one market.
-    function invariant_OnlyGenuinePoolsOncePerPool() public view {
+    /// Bad pools never produce a market, and a pool never has two active markets: a second
+    /// market launches only after the first became inactive.
+    function invariant_OnlyGenuinePoolsOneActivePerPool() public view {
         assertEq(handler.badSuccesses(), 0, "bad pool accepted");
-        assertEq(handler.duplicateSuccesses(), 0, "second market on a pool");
-        uint256 n = handler.launchedCount();
-        assertEq(factory.marketCount(), n);
-        for (uint256 i; i < n; ++i) {
-            for (uint256 j = i + 1; j < n; ++j) {
-                assertTrue(handler.launched(i).pool != handler.launched(j).pool, "pool reused");
-            }
-        }
+        assertEq(handler.duplicateSuccesses(), 0, "second market beside an active one");
+        assertEq(factory.marketCount(), handler.launchedCount(), "registry count differs");
     }
 
+    /// Once per run: every market's pinning and presets, the registry pointing each pool to
+    /// its newest market, and proof the run exercised launches, bad pools and foreign reads.
     function afterInvariant() public view {
-        assertGt(handler.launchedCount(), 0, "no market launched in this run");
+        uint256 n = handler.launchedCount();
+        for (uint256 i; i < n; ++i) {
+            FactoryHandler.Launched memory l = handler.launched(i);
+            _checkMarket(l);
+            assertEq(factory.marketAt(i), l.market, "registry order changed");
+            assertEq(
+                factory.marketOf(l.pool), handler.newestMarketOf(l.pool), "registry not newest"
+            );
+        }
+        assertGt(n, 0, "no market launched in this run");
+        assertLe(n, handler.MAX_LAUNCHES());
         assertGt(handler.badRejections(), 0, "no bad pool rejected in this run");
         assertGt(handler.foreignReads(), 0, "no foreign read in this run");
     }
