@@ -4,7 +4,6 @@ pragma solidity 0.8.28;
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {IERC20Metadata} from "@openzeppelin/contracts/token/ERC20/extensions/IERC20Metadata.sol";
 import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
-import {ReentrancyGuard} from "@openzeppelin/contracts/utils/ReentrancyGuard.sol";
 import {Math} from "@openzeppelin/contracts/utils/math/Math.sol";
 import {SafeCast} from "@openzeppelin/contracts/utils/math/SafeCast.sol";
 import {SignedMath} from "@openzeppelin/contracts/utils/math/SignedMath.sol";
@@ -12,15 +11,17 @@ import {IPriceAdapter, PriceStatus} from "../pricing/IPriceAdapter.sol";
 import {IPerpMarket} from "./IPerpMarket.sol";
 import {MarketMath} from "./MarketMath.sol";
 import {MarketTiers} from "./MarketTiers.sol";
+import {MarketVault} from "./MarketVault.sol";
 
 /// @title PerpMarket
 /// @notice A perpetual market for one token, margined in USDC on Elysium.
 ///
-///         Every trader trades against the market. Its backing balance is the counterparty:
-///         profit is paid from it, losses, fees and funding go to it, so longs and shorts net
-///         inside it and its exposure is only the skew. Every internal movement goes from one
-///         recorded balance to another, so the market's USDC always equals the sum of all
-///         margins plus backing.
+///         Every trader trades against the market. Its vault (creator stake and liquidity,
+///         see MarketVault) is the counterparty: profit is paid from it, losses, fees and
+///         funding go to it, so longs and shorts net inside it and its exposure is only the
+///         skew. Every internal movement goes from one recorded balance to another, so the
+///         market's USDC always equals all margins plus stake, liquidity, insurance and fees
+///         owed.
 ///
 ///         Every fill is at the worse price for the trader of the adapter's mark and entry
 ///         reference. Opens and size increases need a live price whose mark is inside the
@@ -29,7 +30,7 @@ import {MarketTiers} from "./MarketTiers.sol";
 /// @dev Price reads (including the adapter's permissionless update) happen first, then state
 ///      changes, then USDC transfers. Every external function that can reach a transfer, or
 ///      the adapter, is nonReentrant.
-contract PerpMarket is IPerpMarket, ReentrancyGuard {
+contract PerpMarket is IPerpMarket, MarketVault {
     using SafeERC20 for IERC20;
 
     // Static-analysis scope for this contract:
@@ -54,14 +55,6 @@ contract PerpMarket is IPerpMarket, ReentrancyGuard {
         int256 fundingSnapshot;
     }
 
-    struct Prices {
-        uint256 mark;
-        PriceStatus status;
-        bool band;
-        bool refOk;
-        uint256 ref;
-    }
-
     struct TradeState {
         int256 s0;
         int256 s1;
@@ -74,12 +67,10 @@ contract PerpMarket is IPerpMarket, ReentrancyGuard {
         int256 skewBefore;
     }
 
-    IERC20 internal immutable USDC;
     IPriceAdapter internal immutable ADAPTER;
     bytes32 internal immutable SOURCE;
     MarketTiers.Tier internal immutable TIER;
     uint256 internal immutable MAX_OPEN_INTEREST;
-    address internal immutable CREATOR;
 
     uint256 internal immutable MAX_LEVERAGE;
     uint256 internal immutable MAINTENANCE_MARGIN_BPS;
@@ -90,16 +81,17 @@ contract PerpMarket is IPerpMarket, ReentrancyGuard {
     mapping(address account => Position position) internal _positions;
     /// @inheritdoc IPerpMarket
     mapping(address account => uint256 amount) public margin;
-    /// @notice Accounts that have backed this market. They can never trade it.
-    mapping(address account => bool backer) public isBacker;
 
-    /// @notice USDC held as the market's counterparty capital.
-    uint256 public backing;
     /// @notice Total long size and total short size (both positive).
     uint256 public longSize;
     uint256 public shortSize;
-    /// @notice Losses and funding debts that exceeded the payer's margin, cumulative.
-    uint256 public badDebt;
+
+    /// @dev Per side: sum of size times entry price, and sum of size times funding snapshot.
+    ///      Together they give traders' total unrealized PnL and pending funding in O(1).
+    uint256 internal _longEntrySum;
+    uint256 internal _shortEntrySum;
+    int256 internal _longSnapSum;
+    int256 internal _shortSnapSum;
 
     /// @notice Cumulative funding paid per token by each side (USDC, 18 decimals).
     int256 public longFundingIndex;
@@ -116,29 +108,26 @@ contract PerpMarket is IPerpMarket, ReentrancyGuard {
     /// @param adapter_ The market's price adapter; its source is pinned here.
     /// @param tier_ Preset risk tier.
     /// @param maxOpenInterest_ Open-interest cap per side and for skew, in USDC notional.
-    /// @param creator_ The market creator, who may back the market but never trade it.
+    /// @param creator_ The market creator, who stakes first-loss capital but never trades.
+    /// @param treasury_ Fixed address the treasury's share of fees is paid to.
     constructor(
         IERC20 usdc_,
         IPriceAdapter adapter_,
         MarketTiers.Tier tier_,
         uint256 maxOpenInterest_,
-        address creator_
-    ) {
-        if (address(usdc_) == address(0) || address(adapter_) == address(0)) {
-            revert ZeroAddress();
-        }
-        if (creator_ == address(0)) revert ZeroAddress();
+        address creator_,
+        address treasury_
+    ) MarketVault(usdc_, creator_, treasury_, MarketTiers.params(tier_).minCreatorStake) {
+        if (address(adapter_) == address(0)) revert ZeroAddress();
         if (IERC20Metadata(address(usdc_)).decimals() != 6) revert UnsupportedCollateral();
         if (maxOpenInterest_ < MIN_POSITION_NOTIONAL) {
             revert InvalidMaxOpenInterest(maxOpenInterest_);
         }
         MarketTiers.Params memory p = MarketTiers.params(tier_);
-        USDC = usdc_;
         ADAPTER = adapter_;
         SOURCE = adapter_.source();
         TIER = tier_;
         MAX_OPEN_INTEREST = maxOpenInterest_;
-        CREATOR = creator_;
         MAX_LEVERAGE = p.maxLeverage;
         MAINTENANCE_MARGIN_BPS = p.maintenanceMarginBps;
         SKEW_CAP_RATIO_BPS = p.skewCapRatioBps;
@@ -186,7 +175,7 @@ contract PerpMarket is IPerpMarket, ReentrancyGuard {
 
     /// @inheritdoc IPerpMarket
     function skewCap() public view returns (uint256) {
-        return _skewCap(backing);
+        return _skewCap(backing());
     }
 
     // ------------------------------------------------------------------ margin
@@ -212,28 +201,12 @@ contract PerpMarket is IPerpMarket, ReentrancyGuard {
         _settle(msg.sender);
 
         Position memory pos = _positions[msg.sender];
-        uint256 free = _freeMargin(pos, margin[msg.sender], backing, p);
+        uint256 free = _freeMargin(pos, margin[msg.sender], backing(), p);
         if (amount > free) revert WithdrawTooLarge(amount, free);
 
         margin[msg.sender] -= amount;
         emit MarginWithdrawn(msg.sender, amount);
         USDC.safeTransfer(msg.sender, amount);
-    }
-
-    /// @inheritdoc IPerpMarket
-    function addBacking(uint256 amount) external nonReentrant {
-        if (amount == 0) revert ZeroAmount();
-        if (margin[msg.sender] != 0 || _positions[msg.sender].size != 0) {
-            revert SelfTrade(msg.sender);
-        }
-        Prices memory p = _readPrices();
-        // Funding for the time so far uses the skew cap that applied during it.
-        _accrue(p.mark);
-
-        isBacker[msg.sender] = true;
-        backing += amount;
-        emit BackingAdded(msg.sender, amount);
-        USDC.safeTransferFrom(msg.sender, address(this), amount);
     }
 
     /// @inheritdoc IPerpMarket
@@ -278,7 +251,8 @@ contract PerpMarket is IPerpMarket, ReentrancyGuard {
     function withdrawable(address account) external view returns (uint256) {
         Prices memory p = _viewPrices();
         Position memory pos = _positions[account];
-        (uint256 m, uint256 b) = _afterFunding(margin[account], backing, pendingFunding(account));
+        (uint256 m, uint256 b) =
+            _afterFunding(margin[account], backing(), insurance, pendingFunding(account));
         return _freeMargin(pos, m, b, p);
     }
 
@@ -315,13 +289,16 @@ contract PerpMarket is IPerpMarket, ReentrancyGuard {
             if (p.status != PriceStatus.Live) revert PriceNotLive(p.status);
             if (!p.band) revert MarkOutsideEntryBand();
             if (!p.refOk) revert ReferenceUnavailable();
+            if (creatorStake < MIN_CREATOR_STAKE) {
+                revert CreatorStakeBelowMinimum(creatorStake, MIN_CREATOR_STAKE);
+            }
         }
 
         t.fill = p.refOk ? (t.buy ? Math.max(p.mark, p.ref) : Math.min(p.mark, p.ref)) : p.mark;
         if (t.buy ? t.fill > limitPrice : t.fill < limitPrice) {
             revert SlippageExceeded(t.fill, limitPrice);
         }
-        t.cap = _skewCap(backing);
+        t.cap = _skewCap(backing());
         t.skewBefore = _signedSkew();
         r.fillPrice = t.fill;
 
@@ -333,7 +310,7 @@ contract PerpMarket is IPerpMarket, ReentrancyGuard {
             r.realizedPnl = MarketMath.pnl(closed, pos.entryPrice, t.fill);
             bool clamp = p.status == PriceStatus.Paused || !p.refOk;
             if (clamp && r.realizedPnl > 0) r.realizedPnl = 0;
-            _applyPnl(account, r.realizedPnl);
+            r.profitPaid = _applyPnl(account, r.realizedPnl);
         }
 
         // 2. Update the position and open interest.
@@ -352,7 +329,8 @@ contract PerpMarket is IPerpMarket, ReentrancyGuard {
             r.skewFee = Math.min(skewFee, margin[account] - r.tradingFee);
         }
         margin[account] -= r.tradingFee + r.skewFee;
-        backing += r.tradingFee + r.skewFee;
+        _distributeTradingFee(r.tradingFee);
+        _vaultGain(r.skewFee);
 
         emit PositionChanged(
             account, delta, pos.size, pos.entryPrice, t.fill, r.realizedPnl, r.tradingFee, r.skewFee
@@ -397,6 +375,7 @@ contract PerpMarket is IPerpMarket, ReentrancyGuard {
     }
 
     function _setPosition(Position storage pos, TradeState memory t) internal {
+        _removeAggregates(pos);
         if (t.s0 > 0) longSize -= SignedMath.abs(t.s0);
         else if (t.s0 < 0) shortSize -= SignedMath.abs(t.s0);
         if (t.s1 > 0) longSize += SignedMath.abs(t.s1);
@@ -417,6 +396,33 @@ contract PerpMarket is IPerpMarket, ReentrancyGuard {
             );
         }
         pos.size = t.s1;
+        _addAggregates(pos);
+    }
+
+    function _removeAggregates(Position storage pos) internal {
+        int256 size = pos.size;
+        if (size == 0) return;
+        uint256 abs = SignedMath.abs(size);
+        if (size > 0) {
+            _longEntrySum -= abs * pos.entryPrice;
+            _longSnapSum -= SafeCast.toInt256(abs) * pos.fundingSnapshot;
+        } else {
+            _shortEntrySum -= abs * pos.entryPrice;
+            _shortSnapSum -= SafeCast.toInt256(abs) * pos.fundingSnapshot;
+        }
+    }
+
+    function _addAggregates(Position storage pos) internal {
+        int256 size = pos.size;
+        if (size == 0) return;
+        uint256 abs = SignedMath.abs(size);
+        if (size > 0) {
+            _longEntrySum += abs * pos.entryPrice;
+            _longSnapSum += SafeCast.toInt256(abs) * pos.fundingSnapshot;
+        } else {
+            _shortEntrySum += abs * pos.entryPrice;
+            _shortSnapSum += SafeCast.toInt256(abs) * pos.fundingSnapshot;
+        }
     }
 
     /// @dev Checks for a trade with an opening part: open-interest caps, skew cap, minimum
@@ -518,29 +524,25 @@ contract PerpMarket is IPerpMarket, ReentrancyGuard {
         return size > 0 ? Math.min(p.mark, p.ref) : Math.max(p.mark, p.ref);
     }
 
-    function _applyPnl(address account, int256 pnl) internal {
+    /// @dev Profit is paid by the vault, under a haircut if claims exceed what can pay them;
+    ///      a loss is taken from margin. Returns the profit paid.
+    function _applyPnl(address account, int256 pnl) internal returns (uint256 paid) {
         if (pnl > 0) {
-            uint256 owed = SignedMath.abs(pnl);
-            uint256 paid = Math.min(owed, backing);
-            backing -= paid;
+            paid = _payProfit(account, SignedMath.abs(pnl));
             margin[account] += paid;
-            if (paid < owed) emit ProfitCapped(account, owed, paid);
         } else if (pnl < 0) {
             _debit(account, SignedMath.abs(pnl));
         }
     }
 
-    /// @dev Moves `amount` from the account's margin to backing; any part the margin cannot
-    ///      cover is bad debt, so no margin ever goes below zero.
+    /// @dev Moves `amount` from the account's margin to the vault; any part the margin cannot
+    ///      cover is bad debt and goes down the loss order, so no margin goes below zero.
     function _debit(address account, uint256 amount) internal {
         uint256 m = margin[account];
         uint256 taken = Math.min(amount, m);
         margin[account] = m - taken;
-        backing += taken;
-        if (amount > taken) {
-            badDebt += amount - taken;
-            emit BadDebt(account, amount - taken);
-        }
+        _vaultGain(taken);
+        if (amount > taken) _absorbBadDebt(account, amount - taken);
     }
 
     /// @dev Brings both funding indexes up to now.
@@ -555,7 +557,7 @@ contract PerpMarket is IPerpMarket, ReentrancyGuard {
         uint256 skewAbs = l > s ? l - s : s - l;
         uint256 skewN = MarketMath.notional(skewAbs, mark, Math.Rounding.Ceil);
         uint256 delta = MarketMath.fundingIndexDelta(
-            mark, MAX_FUNDING_BPS_PER_HOUR, dt, skewN, _skewCap(backing)
+            mark, MAX_FUNDING_BPS_PER_HOUR, dt, skewN, _skewCap(backing())
         );
         if (delta == 0) return;
 
@@ -575,37 +577,44 @@ contract PerpMarket is IPerpMarket, ReentrancyGuard {
         fundingToBacking += delta * skewAbs;
     }
 
-    /// @dev Settles an account's funding against the backing. Debts round up and are capped
-    ///      at margin; credits round down and are capped at backing.
+    /// @dev Settles an account's funding against the vault. Debts round up and are capped at
+    ///      margin (the rest is bad debt); credits round down and are paid by the vault, then
+    ///      insurance, as far as they hold.
     function _settle(address account) internal {
         Position storage pos = _positions[account];
         if (pos.size == 0) return;
         int256 idx = pos.size > 0 ? longFundingIndex : shortFundingIndex;
-        int256 owed = MarketMath.fundingOwed(SignedMath.abs(pos.size), idx - pos.fundingSnapshot);
+        uint256 abs = SignedMath.abs(pos.size);
+        int256 owed = MarketMath.fundingOwed(abs, idx - pos.fundingSnapshot);
+        if (pos.size > 0) _longSnapSum += SafeCast.toInt256(abs) * (idx - pos.fundingSnapshot);
+        else _shortSnapSum += SafeCast.toInt256(abs) * (idx - pos.fundingSnapshot);
         pos.fundingSnapshot = idx;
         if (owed == 0) return;
         if (owed > 0) {
             _debit(account, SignedMath.abs(owed));
         } else {
-            uint256 paid = Math.min(SignedMath.abs(owed), backing);
-            backing -= paid;
-            margin[account] += paid;
+            margin[account] += _vaultPay(SignedMath.abs(owed));
         }
         emit FundingSettled(account, owed);
     }
 
-    /// @dev Margin and backing after settling `owed`, without writing anything.
-    function _afterFunding(uint256 m, uint256 b, int256 owed)
+    /// @dev Margin and backing after settling `owed`, without writing anything: a debt moves
+    ///      margin to the backing, with insurance covering what margin cannot; a credit is
+    ///      paid from backing, then insurance.
+    function _afterFunding(uint256 m, uint256 b, uint256 ins, int256 owed)
         internal
         pure
         returns (uint256, uint256)
     {
+        uint256 amount = SignedMath.abs(owed);
         if (owed > 0) {
-            uint256 taken = Math.min(SignedMath.abs(owed), m);
-            return (m - taken, b + taken);
+            uint256 taken = Math.min(amount, m);
+            uint256 fromInsurance = Math.min(amount - taken, ins);
+            return (m - taken, b + taken + fromInsurance);
         }
-        uint256 paid = Math.min(SignedMath.abs(owed), b);
-        return (m + paid, b - paid);
+        uint256 fromBacking = Math.min(amount, b);
+        uint256 fromIns = Math.min(amount - fromBacking, ins);
+        return (m + fromBacking + fromIns, b - fromBacking);
     }
 
     /// @dev Funding indexes as they would be after accruing to now at `mark`.
@@ -620,7 +629,7 @@ contract PerpMarket is IPerpMarket, ReentrancyGuard {
         uint256 skewN = MarketMath.notional(skewAbs, mark, Math.Rounding.Ceil);
         int256 delta = SafeCast.toInt256(
             MarketMath.fundingIndexDelta(
-                mark, MAX_FUNDING_BPS_PER_HOUR, dt, skewN, _skewCap(backing)
+                mark, MAX_FUNDING_BPS_PER_HOUR, dt, skewN, _skewCap(backing())
             )
         );
         if (l > s) return (longIdx + delta, shortIdx - delta);
@@ -637,6 +646,61 @@ contract PerpMarket is IPerpMarket, ReentrancyGuard {
 
     function _checkMayTrade(address account) internal view {
         if (isBacker[account] || account == CREATOR) revert SelfTrade(account);
+    }
+
+    // ---------------------------------------------------------- vault hooks
+
+    function _sync() internal override returns (Prices memory p) {
+        p = _readPrices();
+        _accrue(p.mark);
+    }
+
+    function _traderClaim(bool forWithdrawal) internal view override returns (int256) {
+        Prices memory p = _viewPrices();
+        uint256 price = p.mark;
+        if (p.refOk && longSize != shortSize) {
+            // Traders' PnL rises with the price when they are net long.
+            bool rises = longSize > shortSize;
+            bool high = forWithdrawal == rises;
+            price = high ? Math.max(p.mark, p.ref) : Math.min(p.mark, p.ref);
+        }
+        return _claimAt(price, p.mark, forWithdrawal);
+    }
+
+    function _claimAtMark() internal view override returns (int256) {
+        uint256 mark = _viewPrices().mark;
+        return _claimAt(mark, mark, true);
+    }
+
+    /// @dev Traders' total unrealized PnL at `price`, minus the funding they owe at `mark`.
+    function _claimAt(uint256 price, uint256 mark, bool roundUp) internal view returns (int256) {
+        int256 l = SafeCast.toInt256(longSize);
+        int256 s = SafeCast.toInt256(shortSize);
+        int256 px = SafeCast.toInt256(price);
+        int256 upnl = (l * px - SafeCast.toInt256(_longEntrySum))
+            + (SafeCast.toInt256(_shortEntrySum) - s * px);
+        (int256 longIdx, int256 shortIdx) = _indexesAt(mark);
+        int256 owed = (l * longIdx - _longSnapSum) + (s * shortIdx - _shortSnapSum);
+        return _toUsdc(upnl - owed, roundUp);
+    }
+
+    function _requiredBacking() internal view override returns (uint256) {
+        uint256 skewN = _skewNotional(_viewPrices().mark);
+        return Math.mulDiv(skewN, BPS, SKEW_CAP_RATIO_BPS, Math.Rounding.Ceil);
+    }
+
+    function _openInterestNotional() internal view override returns (uint256) {
+        uint256 mark = _viewPrices().mark;
+        return MarketMath.notional(longSize, mark, Math.Rounding.Floor)
+            + MarketMath.notional(shortSize, mark, Math.Rounding.Floor);
+    }
+
+    function _hasOpenInterest() internal view override returns (bool) {
+        return longSize != 0 || shortSize != 0;
+    }
+
+    function _isTrader(address account) internal view override returns (bool) {
+        return margin[account] != 0 || _positions[account].size != 0;
     }
 
     /// @dev Tries the adapter's update, then reads mark, status, entry band and reference with

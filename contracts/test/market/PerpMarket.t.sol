@@ -7,6 +7,7 @@ import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {ReentrancyGuard} from "@openzeppelin/contracts/utils/ReentrancyGuard.sol";
 import {PerpMarket} from "../../src/market/PerpMarket.sol";
 import {IPerpMarket} from "../../src/market/IPerpMarket.sol";
+import {IMarketVault} from "../../src/market/IMarketVault.sol";
 import {MarketTiers} from "../../src/market/MarketTiers.sol";
 import {MarketMath} from "../../src/market/MarketMath.sol";
 import {IPriceAdapter, PriceStatus} from "../../src/pricing/IPriceAdapter.sol";
@@ -29,6 +30,7 @@ contract PerpMarketTestBase is Test {
     address internal carol = makeAddr("carol");
     address internal backer = makeAddr("backer");
     address internal creator = makeAddr("creator");
+    address internal treasury = makeAddr("treasury");
 
     function setUp() public virtual {
         vm.warp(1_800_000_000);
@@ -43,7 +45,7 @@ contract PerpMarketTestBase is Test {
 
     function _newMarket(MarketTiers.Tier tier, uint256 maxOi) internal returns (PerpMarket) {
         return new PerpMarket(
-            IERC20(address(usdc)), IPriceAdapter(address(adapter)), tier, maxOi, creator
+            IERC20(address(usdc)), IPriceAdapter(address(adapter)), tier, maxOi, creator, treasury
         );
     }
 
@@ -59,10 +61,26 @@ contract PerpMarketTestBase is Test {
         m.depositMargin(amount);
     }
 
+    /// @dev Backs `m` with `amount` in total: the creator's stake up to the tier minimum
+    ///      first, the rest as liquidity from `who`.
     function _back(PerpMarket m, address who, uint256 amount) internal {
+        uint256 minStake = MarketTiers.params(m.tier()).minCreatorStake;
+        uint256 stake =
+            m.creatorStake() >= minStake ? 0 : Math.min(amount, minStake - m.creatorStake());
+        if (stake > 0) _stake(m, stake);
+        if (amount > stake) _lp(m, who, amount - stake);
+    }
+
+    function _stake(PerpMarket m, uint256 amount) internal {
+        _fund(m, creator, amount);
+        vm.prank(creator);
+        m.depositCreatorStake(amount);
+    }
+
+    function _lp(PerpMarket m, address who, uint256 amount) internal returns (uint256) {
         _fund(m, who, amount);
         vm.prank(who);
-        m.addBacking(amount);
+        return m.depositLiquidity(amount);
     }
 
     function _buy(PerpMarket m, address who, uint256 size)
@@ -117,24 +135,28 @@ contract PerpMarketTest is PerpMarketTestBase {
         assertEq(g.skewCapRatioBps, 5000);
         assertEq(g.maxFundingBpsPerHour, 10);
         assertEq(g.maxSkewFeeBps, 50);
+        assertEq(g.minCreatorStake, 2000e6);
         MarketTiers.Params memory s = MarketTiers.params(MarketTiers.Tier.Standard);
         assertEq(s.maxLeverage, 5);
         assertEq(s.maintenanceMarginBps, 1000);
         assertEq(s.skewCapRatioBps, 10_000);
         assertEq(s.maxFundingBpsPerHour, 10);
         assertEq(s.maxSkewFeeBps, 50);
+        assertEq(s.minCreatorStake, 5000e6);
     }
 
     function test_RevertsOnZeroAddresses() public {
         IERC20 u = IERC20(address(usdc));
         IPriceAdapter a = IPriceAdapter(address(adapter));
         MarketTiers.Tier t = MarketTiers.Tier.Standard;
-        vm.expectRevert(IPerpMarket.ZeroAddress.selector);
-        new PerpMarket(IERC20(address(0)), a, t, MAX_OI, creator);
-        vm.expectRevert(IPerpMarket.ZeroAddress.selector);
-        new PerpMarket(u, IPriceAdapter(address(0)), t, MAX_OI, creator);
-        vm.expectRevert(IPerpMarket.ZeroAddress.selector);
-        new PerpMarket(u, a, t, MAX_OI, address(0));
+        vm.expectRevert(IMarketVault.ZeroAddress.selector);
+        new PerpMarket(IERC20(address(0)), a, t, MAX_OI, creator, treasury);
+        vm.expectRevert(IMarketVault.ZeroAddress.selector);
+        new PerpMarket(u, IPriceAdapter(address(0)), t, MAX_OI, creator, treasury);
+        vm.expectRevert(IMarketVault.ZeroAddress.selector);
+        new PerpMarket(u, a, t, MAX_OI, address(0), treasury);
+        vm.expectRevert(IMarketVault.ZeroAddress.selector);
+        new PerpMarket(u, a, t, MAX_OI, creator, address(0));
     }
 
     function test_RevertsOnCollateralWithoutSixDecimals() public {
@@ -145,7 +167,8 @@ contract PerpMarketTest is PerpMarketTestBase {
             IPriceAdapter(address(adapter)),
             MarketTiers.Tier.Standard,
             MAX_OI,
-            creator
+            creator,
+            treasury
         );
     }
 
@@ -167,9 +190,9 @@ contract PerpMarketTest is PerpMarketTestBase {
 
     function test_ZeroAmountsRevert() public {
         vm.startPrank(alice);
-        vm.expectRevert(IPerpMarket.ZeroAmount.selector);
+        vm.expectRevert(IMarketVault.ZeroAmount.selector);
         market.depositMargin(0);
-        vm.expectRevert(IPerpMarket.ZeroAmount.selector);
+        vm.expectRevert(IMarketVault.ZeroAmount.selector);
         market.withdrawMargin(0);
         vm.expectRevert(IPerpMarket.ZeroSize.selector);
         market.trade(0, 0);
@@ -190,7 +213,12 @@ contract PerpMarketTest is PerpMarketTestBase {
         assertEq(_entry(market, alice), 100e18);
         assertEq(market.margin(alice), 20_000e6 - 625_000);
         assertEq(market.longSize(), 10e18);
-        assertEq(market.backing(), BACKING + 625_000);
+        // 0.6 USDC trading fee: 0.3 vault, 0.12 insurance, 0.12 treasury, 0.06 creator.
+        // The 0.025 USDC skew fee goes to the vault in full.
+        assertEq(market.backing(), BACKING + 300_000 + 25_000);
+        assertEq(market.insurance(), 120_000);
+        assertEq(market.treasuryOwed(), 120_000);
+        assertEq(market.creatorFeesOwed(), 60_000);
     }
 
     function test_EveryTouchTriesAPriceUpdate() public {
@@ -518,27 +546,27 @@ contract PerpMarketTest is PerpMarketTestBase {
     // ----------------------------------------------------------- self trades
 
     function test_BackerCannotTrade() public {
-        vm.expectRevert(abi.encodeWithSelector(IPerpMarket.SelfTrade.selector, backer));
+        vm.expectRevert(abi.encodeWithSelector(IMarketVault.SelfTrade.selector, backer));
         vm.prank(backer);
         market.depositMargin(1e6);
-        vm.expectRevert(abi.encodeWithSelector(IPerpMarket.SelfTrade.selector, backer));
+        vm.expectRevert(abi.encodeWithSelector(IMarketVault.SelfTrade.selector, backer));
         _buy(market, backer, 1e18);
     }
 
     function test_CreatorCannotTrade() public {
         _fund(market, creator, 100e6);
-        vm.expectRevert(abi.encodeWithSelector(IPerpMarket.SelfTrade.selector, creator));
+        vm.expectRevert(abi.encodeWithSelector(IMarketVault.SelfTrade.selector, creator));
         vm.prank(creator);
         market.depositMargin(100e6);
-        vm.expectRevert(abi.encodeWithSelector(IPerpMarket.SelfTrade.selector, creator));
+        vm.expectRevert(abi.encodeWithSelector(IMarketVault.SelfTrade.selector, creator));
         _buy(market, creator, 1e18);
     }
 
     function test_TraderCannotBack() public {
         _fund(market, alice, 100e6);
-        vm.expectRevert(abi.encodeWithSelector(IPerpMarket.SelfTrade.selector, alice));
+        vm.expectRevert(abi.encodeWithSelector(IMarketVault.SelfTrade.selector, alice));
         vm.prank(alice);
-        market.addBacking(100e6);
+        market.depositLiquidity(100e6);
     }
 
     function test_NewBackerCannotThenTrade() public {
@@ -546,7 +574,7 @@ contract PerpMarketTest is PerpMarketTestBase {
         _back(market, zed, 100e6);
         assertTrue(market.isBacker(zed));
         _fund(market, zed, 100e6);
-        vm.expectRevert(abi.encodeWithSelector(IPerpMarket.SelfTrade.selector, zed));
+        vm.expectRevert(abi.encodeWithSelector(IMarketVault.SelfTrade.selector, zed));
         vm.prank(zed);
         market.depositMargin(100e6);
     }
@@ -556,26 +584,7 @@ contract PerpMarketTest is PerpMarketTestBase {
         assertTrue(market.isBacker(creator));
     }
 
-    // ---------------------------------------------- payout cap and bad debt
-
-    function test_ProfitPayoutCappedAtBacking() public {
-        PerpMarket m = _newMarket(MarketTiers.Tier.Standard, MAX_OI);
-        address ivan = makeAddr("ivan");
-        _back(m, backer, 1000e6);
-        _deposit(m, ivan, 2000e6);
-        _buy(m, ivan, 10e18);
-        adapter.setPrice(300e18);
-        uint256 backingBefore = m.backing();
-        uint256 marginBefore = m.margin(ivan);
-
-        vm.expectEmit(true, false, false, true, address(m));
-        emit IPerpMarket.ProfitCapped(ivan, 2000e6, backingBefore);
-        IPerpMarket.TradeResult memory r = _close(m, ivan);
-
-        assertEq(r.realizedPnl, 2000e6);
-        assertEq(m.margin(ivan), marginBefore + backingBefore - r.tradingFee);
-        assertEq(m.backing(), r.tradingFee);
-    }
+    // -------------------------------------------------------------- bad debt
 
     function test_LossBeyondMarginBecomesBadDebt() public {
         address dave = makeAddr("dave");
@@ -585,7 +594,7 @@ contract PerpMarketTest is PerpMarketTestBase {
         adapter.setPrice(50e18);
 
         vm.expectEmit(true, false, false, true, address(market));
-        emit IPerpMarket.BadDebt(dave, 5000e6 - marginBefore);
+        emit IMarketVault.BadDebt(dave, 5000e6 - marginBefore);
         IPerpMarket.TradeResult memory r = _close(market, dave);
 
         assertEq(r.realizedPnl, -5000e6);
@@ -734,7 +743,8 @@ contract PerpMarketTest is PerpMarketTestBase {
             IPriceAdapter(address(adapter)),
             MarketTiers.Tier.Standard,
             MAX_OI,
-            creator
+            creator,
+            treasury
         );
         r.mint(alice, 1000e6);
         r.mint(backer, 1000e6);
@@ -760,10 +770,10 @@ contract PerpMarketTest is PerpMarketTestBase {
         assertFalse(r.lastCallSucceeded());
         assertEq(r.lastRevertData(), reentered);
 
-        // Backing calling back into backing.
-        r.arm(address(m), abi.encodeCall(m.addBacking, (1)));
+        // Liquidity deposit calling back into a liquidity deposit.
+        r.arm(address(m), abi.encodeCall(m.depositLiquidity, (1)));
         vm.prank(backer);
-        m.addBacking(100e6);
+        m.depositLiquidity(100e6);
         assertFalse(r.lastCallSucceeded());
         assertEq(r.lastRevertData(), reentered);
 

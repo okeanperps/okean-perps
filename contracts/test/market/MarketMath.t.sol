@@ -192,4 +192,78 @@ contract MarketMathTest is Test {
         assertGe(fee * SCALE * BPS, exactNum);
         if (fee > 0) assertLt((fee - 1) * SCALE * BPS, exactNum);
     }
+
+    // ------------------------------------------------------------ fee split
+
+    function test_TradingFeeSplit() public pure {
+        (uint256 v, uint256 i, uint256 t, uint256 c) = MarketMath.splitTradingFee(600_000, 1e18);
+        assertEq(v, 300_000);
+        assertEq(i, 120_000);
+        assertEq(t, 120_000);
+        assertEq(c, 60_000);
+    }
+
+    function test_InsuranceShareGoesToVaultOnceFull() public pure {
+        (uint256 v, uint256 i, uint256 t, uint256 c) = MarketMath.splitTradingFee(600_000, 0);
+        assertEq(i, 0);
+        assertEq(v, 420_000);
+        assertEq(t, 120_000);
+        assertEq(c, 60_000);
+        (v, i,,) = MarketMath.splitTradingFee(600_000, 50_000);
+        assertEq(i, 50_000);
+        assertEq(v, 370_000);
+    }
+
+    function testFuzz_FeeSplitSumsExactly(uint128 fee, uint128 room) public pure {
+        (uint256 v, uint256 i, uint256 t, uint256 c) = MarketMath.splitTradingFee(fee, room);
+        assertEq(v + i + t + c, fee);
+        assertLe(i, room);
+        assertLe(i * BPS, uint256(fee) * 2000);
+        assertLe(t * BPS, uint256(fee) * 2000);
+        assertLe(c * BPS, uint256(fee) * 1000);
+        // The vault gets at least half, plus all rounding dust.
+        assertGe(v * BPS, uint256(fee) * 5000);
+    }
+
+    // -------------------------------------------------------------- haircut
+
+    function test_HaircutPayout() public pure {
+        // Fully backed: paid in full.
+        assertEq(MarketMath.haircutPayout(100e6, 1000e6, 500e6), 100e6);
+        // Claims of 2,000 against 1,000 of backing: every winner is paid half.
+        assertEq(MarketMath.haircutPayout(100e6, 1000e6, 2000e6), 50e6);
+        // Never more than the backing itself.
+        assertEq(MarketMath.haircutPayout(500e6, 100e6, 50e6), 100e6);
+        assertEq(MarketMath.haircutPayout(100e6, 0, 100e6), 0);
+    }
+
+    function testFuzz_HaircutNeverOverpays(uint128 owed, uint128 backing, uint128 claims)
+        public
+        pure
+    {
+        uint256 paid = MarketMath.haircutPayout(owed, backing, claims);
+        assertLe(paid, owed);
+        assertLe(paid, backing);
+        if (claims > backing) {
+            // Scaled by backing / claims, rounded down.
+            assertLe(paid * uint256(claims), uint256(owed) * backing);
+        } else {
+            assertEq(paid, Math.min(owed, backing));
+        }
+    }
+
+    /// The payout ratio only falls as backing drains, and only falls as claims grow.
+    function testFuzz_HaircutMonotone(uint128 owed, uint128 b1, uint128 b2, uint128 c1, uint128 c2)
+        public
+        pure
+    {
+        (uint128 bLow, uint128 bHigh) = b1 < b2 ? (b1, b2) : (b2, b1);
+        (uint128 cLow, uint128 cHigh) = c1 < c2 ? (c1, c2) : (c2, c1);
+        assertLe(
+            MarketMath.haircutPayout(owed, bLow, cLow), MarketMath.haircutPayout(owed, bHigh, cLow)
+        );
+        assertLe(
+            MarketMath.haircutPayout(owed, bLow, cHigh), MarketMath.haircutPayout(owed, bLow, cLow)
+        );
+    }
 }

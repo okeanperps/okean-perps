@@ -24,6 +24,7 @@ forge test
 | `src/pricing/PricingConstants.sol` | Fixed pricing limits |
 | `src/pricing/TickPrice.sol` | Pool tick to USDC price, 18 decimals |
 | `src/market/PerpMarket.sol` | One perpetual market: USDC margin, one net position per account, fills at the worse of mark and entry reference, lazy funding, skew fee, leverage stepping down as skew nears its cap, open-interest cap, no self-trades |
+| `src/market/MarketVault.sol` | Each market's capital, held in the market itself: creator first-loss stake (locked while positions are open), liquidity shares priced at a value that ignores unrealized trader losses on exit, withdrawals after a 24 h cooldown and capped by the capital backing open skew, an insurance fund, and the fee split (50% vault, 20% insurance until it holds 5% of open interest, 20% treasury, 10% creator). Losses fall on margin, then insurance, then the creator stake, then liquidity, then a haircut on winners shown on-chain |
 | `src/market/MarketTiers.sol` | Preset risk tiers (Guarded, Standard); markets take a tier, never raw risk numbers |
 | `src/market/MarketMath.sol` | Market maths; every amount rounds against the trader |
 | `src/mocks/MockHyperCorePrices.sol` | HyperCore price stand-in until the precompile is live; deploys only on Elysium testnet or a local test chain |

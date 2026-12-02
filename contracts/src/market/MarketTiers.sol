@@ -21,6 +21,8 @@ library MarketTiers {
         uint256 maxFundingBpsPerHour;
         /// Skew fee, as a share of notional, for widening skew at its cap.
         uint256 maxSkewFeeBps;
+        /// Creator's first-loss stake (USDC) the market needs before any position can open.
+        uint256 minCreatorStake;
     }
 
     function params(Tier tier) internal pure returns (Params memory) {
@@ -30,7 +32,8 @@ library MarketTiers {
                 maintenanceMarginBps: 1667,
                 skewCapRatioBps: 5000,
                 maxFundingBpsPerHour: 10,
-                maxSkewFeeBps: 50
+                maxSkewFeeBps: 50,
+                minCreatorStake: 2000e6
             });
         }
         return Params({
@@ -38,7 +41,8 @@ library MarketTiers {
             maintenanceMarginBps: 1000,
             skewCapRatioBps: 10_000,
             maxFundingBpsPerHour: 10,
-            maxSkewFeeBps: 50
+            maxSkewFeeBps: 50,
+            minCreatorStake: 5000e6
         });
     }
 }

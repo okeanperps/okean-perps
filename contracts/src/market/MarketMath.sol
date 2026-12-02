@@ -14,6 +14,11 @@ library MarketMath {
     /// @dev size (1e18) * price (1e18) / SCALE = USDC (1e6).
     uint256 internal constant SCALE = 1e30;
 
+    /// @notice Trading fee split: 50% vault, 20% insurance, 20% treasury, 10% creator.
+    uint256 internal constant FEE_INSURANCE_BPS = 2000;
+    uint256 internal constant FEE_TREASURY_BPS = 2000;
+    uint256 internal constant FEE_CREATOR_BPS = 1000;
+
     /// @notice USDC value of `absSize` tokens at `price`.
     function notional(uint256 absSize, uint256 price, Math.Rounding rounding)
         internal
@@ -119,5 +124,31 @@ library MarketMath {
         returns (uint256)
     {
         return Math.mulDiv(absSize, fill * feeBps, SCALE * BPS, Math.Rounding.Ceil);
+    }
+
+    /// @notice Splits a trading fee. Insurance takes its 20% only up to `insuranceRoom` (what
+    ///         it lacks to reach its target); the rest of its share and all rounding dust go to
+    ///         the vault, so the parts always sum to `fee`.
+    function splitTradingFee(uint256 fee, uint256 insuranceRoom)
+        internal
+        pure
+        returns (uint256 toVault, uint256 toInsurance, uint256 toTreasury, uint256 toCreator)
+    {
+        toInsurance = Math.min(Math.mulDiv(fee, FEE_INSURANCE_BPS, BPS), insuranceRoom);
+        toTreasury = Math.mulDiv(fee, FEE_TREASURY_BPS, BPS);
+        toCreator = Math.mulDiv(fee, FEE_CREATOR_BPS, BPS);
+        toVault = fee - toInsurance - toTreasury - toCreator;
+    }
+
+    /// @notice What a winner owed `owed` is paid when `backing` can pay winners whose total
+    ///         claims are `claims`: in full while claims are backed, otherwise scaled by
+    ///         backing / claims (rounded down), and never more than the backing itself.
+    function haircutPayout(uint256 owed, uint256 backing, uint256 claims)
+        internal
+        pure
+        returns (uint256)
+    {
+        if (claims <= backing) return Math.min(owed, backing);
+        return Math.min(Math.mulDiv(owed, backing, claims), backing);
     }
 }
