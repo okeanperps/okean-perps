@@ -1,0 +1,116 @@
+name: Indexer
+
+on:
+  push:
+    branches: [dev, main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    name: Indexer lint
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: indexer
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: indexer/.nvmrc
+          cache: npm
+          cache-dependency-path: indexer/package-lock.json
+
+      - name: Install
+        run: npm ci
+
+      - name: Lint
+        run: npm run lint
+
+  typecheck:
+    name: Indexer typecheck
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - uses: foundry-rs/foundry-toolchain@v1
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: indexer/.nvmrc
+          cache: npm
+          cache-dependency-path: indexer/package-lock.json
+
+      - name: Build contracts
+        working-directory: contracts
+        run: forge build
+
+      - name: Install
+        working-directory: indexer
+        run: npm ci
+
+      - name: Typecheck
+        working-directory: indexer
+        run: npm run typecheck
+
+  build:
+    name: Indexer build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - uses: foundry-rs/foundry-toolchain@v1
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: indexer/.nvmrc
+          cache: npm
+          cache-dependency-path: indexer/package-lock.json
+
+      - name: Build contracts
+        working-directory: contracts
+        run: forge build
+
+      - name: Install
+        working-directory: indexer
+        run: npm ci
+
+      - name: Build
+        working-directory: indexer
+        run: npm run build
+
+  test:
+    name: Indexer tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - uses: foundry-rs/foundry-toolchain@v1
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: indexer/.nvmrc
+          cache: npm
+          cache-dependency-path: indexer/package-lock.json
+
+      - name: Build contracts
+        working-directory: contracts
+        run: forge build
+
+      - name: Install
+        working-directory: indexer
+        run: npm ci
+
+      - name: Test
+        working-directory: indexer
+        run: npm test

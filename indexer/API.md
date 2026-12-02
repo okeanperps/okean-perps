@@ -1,0 +1,213 @@
+# Indexer API
+
+Read-only HTTP API over everything the Okean Perps contracts emit on Elysium testnet (chain 99801):
+markets, pools, trades, liquidations, funding, margin, the vaults and prices. It is history and
+overview only. Anything that decides money (equity, withdrawable margin, liquidation price, fees
+before signing) is read from the chain, so closing and withdrawing never depend on this API.
+
+## Conventions
+
+- Base path `/v1`. `GET` only. JSON, UTF-8. CORS open to any origin: the data is public.
+- **Times:** Unix seconds, UTC, as numbers (`time`, `from`, `to`). Nothing is local time.
+- **Amounts:** decimal strings of the on-chain integer, never floats:
+  - `Usdc`: USDC units, 6 decimals (`"2500000000"` is 2,500 USDC);
+  - `Size`: token units, 18 decimals, signed (positive long, negative short);
+  - `Price`: USDC per whole token, 18 decimals;
+  - `Shares`: vault shares, 6 decimals (the first deposit mints one share per USDC unit);
+  - `Ratio`: 18 decimals, `"1000000000000000000"` is 1.
+- **Addresses:** lowercase `0x` hex in responses; any case accepted in paths and queries.
+- **Paging:** lists are newest first. `?limit=` (default 100, max 500) and `?cursor=` (the
+  opaque `nextCursor` of the previous page; `null` when there is no more).
+- **Freshness:** every data response carries `indexedBlock` and `indexedTime`, the last block
+  written, so the app can show how fresh it is and fall back to the chain.
+- **Errors:** `{ "error": { "code": string, "message": string } }` with:
+  - 400 `bad_request`: a malformed address, number, cursor or option;
+  - 404 `not_found`: no such market, pool or route;
+  - 503 `not_ready`: still indexing from the deploy block (it has not reached the head yet);
+  - 503 `halted`: indexing stopped after a reorg deeper than it keeps;
+  - 500 `internal`.
+
+## Types
+
+```ts
+type Address = `0x${string}`;
+type Hash = `0x${string}`;
+type Usdc = string;   // 6 decimals
+type Size = string;   // 18 decimals, signed
+type Price = string;  // 18 decimals
+type Shares = string; // 6 decimals
+type Ratio = string;  // 18 decimals, 1e18 = 1
+type Time = number;   // Unix seconds, UTC
+
+type Tier = "guarded" | "standard";
+type PriceStatus = "live" | "closeOnly" | "paused";
+
+interface Meta { indexedBlock: number; indexedTime: Time }
+
+interface EventRef { block: number; time: Time; tx: Hash; logIndex: number }
+
+interface MarketStats {
+  price: Price;                     // last accepted mark price
+  priceTime: Time;                  // time that price refers to
+  priceStatus: PriceStatus;
+  priceChange24h: Ratio | null;     // signed; null without a price 24 h before indexedTime
+  longSize: Size;                   // >= 0
+  shortSize: Size;                  // >= 0
+  longOpenInterest: Usdc;           // longSize at the mark
+  shortOpenInterest: Usdc;
+  openInterestCap: Usdc;            // per side, the market's live cap
+  skew: Size;                       // longSize - shortSize
+  skewNotional: Usdc;               // |skew| at the mark
+  skewCap: Usdc;
+  fundingRatePerHour: Ratio | null; // the market's fundingRate() view: signed share of price
+                                    // per hour, > 0 when longs pay; null where the deployed
+                                    // market has no such view
+  volume24h: Usdc;                  // trades and liquidations, |size| x fill price
+  trades24h: number;                // trades and liquidations
+  vaultSize: Usdc;                  // backing: creator stake + liquidity
+  creatorStake: Usdc;
+  liquidity: Usdc;                  // LP assets
+  shareValue: Ratio;                // withdrawal NAV per share; 1e18 before the first deposit
+  insurance: Usdc;
+  insuranceTarget: Usdc;
+  badDebt: Usdc;
+  haircutRatio: Ratio;              // 1e18 = winners paid in full
+  asOf: Time;                       // time of the block these were read at
+}
+
+interface Market {
+  address: Address;
+  pool: Address;
+  token: Address;
+  adapter: Address;
+  tier: Tier;
+  creator: Address;
+  maxOpenInterest: Usdc;            // cap set at launch
+  createdAt: Time;
+  created: EventRef;
+  replacedBy: Address | null;       // a later market on the same pool
+  active: boolean;                  // false once replaced
+  stats: MarketStats | null;        // null only before its state was first read
+}
+
+interface Pool {
+  address: Address;
+  token: Address;
+  registeredAt: Time;
+  registered: EventRef;
+  market: Address | null;           // current market, if any
+  markets: Address[];               // every market launched on it, oldest first
+}
+
+interface Trade extends EventRef {
+  market: Address;
+  account: Address;
+  kind: "trade" | "liquidation";
+  sizeDelta: Size;
+  newSize: Size;
+  entryPrice: Price;                // average entry after the trade
+  fillPrice: Price;
+  notional: Usdc;                   // |sizeDelta| x fillPrice
+  realizedPnl: string;              // signed Usdc
+  tradingFee: Usdc;
+  skewFee: Usdc;
+}
+
+interface Liquidation extends EventRef {
+  market: Address;
+  account: Address;
+  liquidator: Address;
+  sizeClosed: Size;
+  sizeLeft: Size;
+  partial: boolean;                 // sizeLeft != 0
+  price: Price;
+  realizedPnl: string;              // signed Usdc
+  fee: Usdc;
+  bounty: Usdc;
+  insuranceBounty: Usdc;
+}
+
+interface Candle {
+  time: Time;                       // bucket start, aligned to UTC
+  open: Price; high: Price; low: Price; close: Price; // accepted mark price
+  volume: Usdc;
+  trades: number;
+}
+
+interface Position {
+  market: Address;
+  size: Size;
+  entryPrice: Price;
+  margin: Usdc;                     // as last read from the market
+  marginAsOf: Time;
+  realizedPnl: string;              // signed Usdc, lifetime on this market
+  feesPaid: Usdc;                   // trading + skew + liquidation fees, lifetime
+  fundingPaid: string;              // signed Usdc, > 0 paid, lifetime
+  opened: EventRef;                 // the trade that opened the current position
+}
+
+type AccountEventType =
+  | "trade" | "liquidation" | "funding" | "marginDeposit" | "marginWithdraw"
+  | "lpDeposit" | "lpWithdrawRequest" | "lpWithdraw" | "haircut" | "badDebt";
+
+interface AccountEvent extends EventRef {
+  market: Address;
+  type: AccountEventType;
+  data: Record<string, string | number | boolean>; // the event's fields, in the units above
+}
+
+interface VaultPoint {
+  time: Time;                       // bucket start; values from the last read in the bucket
+  vaultSize: Usdc; creatorStake: Usdc; liquidity: Usdc;
+  totalShares: Shares;
+  shareValue: Ratio;
+  insurance: Usdc;
+  badDebt: Usdc;
+}
+
+type VaultFlowType =
+  | "lpDeposit" | "lpWithdrawRequest" | "lpWithdraw" | "stakeDeposit" | "stakeWithdrawRequest"
+  | "stakeWithdraw" | "feeDistribution" | "insuranceUsed" | "remainderToInsurance"
+  | "stakeCoveredLiquidity" | "badDebt" | "haircut" | "treasuryClaim" | "creatorFeesClaim";
+
+interface VaultFlow extends EventRef {
+  market: Address;
+  type: VaultFlowType;
+  data: Record<string, string | number | boolean>;
+}
+
+interface LpPosition {
+  market: Address;
+  shares: Shares;
+  value: Usdc;                      // shares x shareValue
+  deposited: Usdc;                  // lifetime
+  withdrawn: Usdc;                  // lifetime
+  pendingWithdrawal: { shares: Shares; availableAt: Time; expiresAt: Time } | null;
+}
+```
+
+A liquidation is one `Liquidation`, one `Trade` with `kind: "liquidation"` (its fill, counted
+once in volume) and one `liquidation` entry in the account's history. `expiresAt` is
+`availableAt` plus the vault's `WITHDRAWAL_WINDOW`, read from the contract.
+
+## Routes
+
+| Route | Returns |
+| --- | --- |
+| `GET /v1/health` | `{ chainId, deployBlock, indexedBlock, indexedTime, headBlock, lagBlocks, status: "syncing" \| "live" \| "halted" }`. Always 200. |
+| `GET /v1/markets?active=` | `{ markets: Market[] } & Meta`, newest first. `active=true` lists current markets, `active=false` replaced ones, no filter all. |
+| `GET /v1/markets/:market` | `{ market: Market } & Meta` |
+| `GET /v1/markets/:market/trades?account=&limit=&cursor=` | `{ trades: Trade[], nextCursor } & Meta` |
+| `GET /v1/markets/:market/candles?interval=&from=&to=` | `{ interval, candles: Candle[] } & Meta`. `interval`: `1m`, `5m`, `15m`, `1h` (default), `4h`, `1d`. `to` defaults to `indexedTime`, `from` to 200 buckets earlier. At most 1000 candles, the latest kept. Empty buckets carry the previous close with zero volume; buckets before the market's first price are left out. |
+| `GET /v1/markets/:market/liquidations?limit=&cursor=` | `{ liquidations: Liquidation[], nextCursor } & Meta` |
+| `GET /v1/markets/:market/funding?from=&to=` | `{ points: { time, fundingRatePerHour, longFundingIndex, shortFundingIndex }[] } & Meta`, oldest first, each state read in the window (default the last 7 days), at most the latest 1000. The indexes are the market's cumulative funding per token (USDC, 18 decimals). |
+| `GET /v1/markets/:market/vault/history?interval=&from=&to=` | `{ interval, points: VaultPoint[] } & Meta`, oldest first. `interval`: `1h` (default), `1d`; window as for candles. |
+| `GET /v1/markets/:market/vault/flows?type=&limit=&cursor=` | `{ flows: VaultFlow[], nextCursor } & Meta` |
+| `GET /v1/liquidations?limit=&cursor=` | `{ liquidations: Liquidation[], nextCursor } & Meta`, all markets. |
+| `GET /v1/pools` | `{ pools: Pool[] } & Meta`, newest first. |
+| `GET /v1/pools/:pool` | `{ pool: Pool } & Meta` |
+| `GET /v1/accounts/:account/positions` | `{ positions: Position[] } & Meta`, open positions only. |
+| `GET /v1/accounts/:account/history?market=&type=&limit=&cursor=` | `{ events: AccountEvent[], nextCursor } & Meta` |
+| `GET /v1/accounts/:account/vault` | `{ lp: LpPosition[] } & Meta`, every market the account has provided liquidity to. |
+
+Every route except `/v1/health` answers 503 until the indexer has reached the chain head once.

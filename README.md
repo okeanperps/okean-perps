@@ -94,6 +94,10 @@ deployments file.
 
 `keeper/` pushes prices, settles funding and liquidates accounts below maintenance on every market; anyone can run it. See [keeper/README.md](keeper/README.md).
 
+## Indexer
+
+Indexes every market event on Elysium testnet and serves it over a read-only HTTP API: see [indexer/README.md](indexer/README.md).
+
 ## Security
 
 Every security rule has a Foundry invariant test, and parts of the maths are proven symbolically:
