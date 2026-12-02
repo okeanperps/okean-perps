@@ -1,0 +1,5 @@
+# Written by scripts/gen-abis.mjs from the Foundry build output
+src/abi/
+
+dist/
+node_modules/

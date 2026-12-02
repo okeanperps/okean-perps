@@ -1,0 +1,165 @@
+# Keeper
+
+A bot anyone can run for Okean Perps on Elysium testnet. On every pass it goes through each
+market the factory has launched and:
+
+- **pushes the price** when it is due, so markets stay live;
+- **liquidates** every account the market reports below maintenance;
+- **settles funding** for accounts whose funding debt has grown large against their margin.
+
+The keeper holds no user funds and has no special rights. Every action is a public function any
+account can call, and liquidations pay their caller a bounty on-chain. This keeper is one runner
+among many. Closing a position and withdrawing never depend on it.
+
+## How it works
+
+- **Markets** come from the factory (`marketCount`, `marketAt`). The factory address and deploy
+  block come from `deployments/99801.json`. Markets that were replaced stay listed and stay
+  watched.
+- **Accounts** come from each market's `PositionChanged` events, read in block ranges from the
+  deploy block. The last 20 blocks are read again on every pass, so a reorganised block is
+  corrected. There is no private list.
+- **Price pushes.** A push is sent once the adapter's minimum interval (30 s for pool prices) has
+  passed and the price is older than `PRICE_ACTIVE_AGE` on a market with open interest, or
+  `PRICE_IDLE_AGE` on any market. The idle age keeps idle markets from going close-only at 10
+  minutes. It is sent only if the adapter would accept it.
+- **Liquidations.** For each account with a position, the keeper reads `isLiquidatable`. If true,
+  it calls `liquidate`. The market decides the cut: back to the tier's target first, and in full
+  only when a cut is not enough. An account still below maintenance afterwards is cut again on
+  the next pass. While a market's price is paused, the keeper sends nothing on it, because the
+  market does not liquidate on a dead price.
+- **Funding.** Funding settles on every touch, so no crank is needed. The keeper only settles an
+  account whose pending funding debt has reached `FUNDING_SETTLE_BPS` of its margin. That writes
+  the debt into its margin early.
+
+## Safety
+
+- **Simulated first.** Every transaction is simulated against the latest block. If the
+  simulation reverts, nothing is sent, and the reason is logged as `skipped`.
+- **Fee cap.** If the base fee plus tip is above `MAX_FEE_GWEI`, nothing is sent and
+  `gas_above_cap` is logged. The fee paid never exceeds the cap.
+- **Gas.** The gas limit is the estimate plus 20%.
+- **Nonces.** One transaction is in flight at a time. The nonce is tracked locally and re-read
+  from the chain after a nonce error (with one retry) or after a receipt that does not arrive in
+  time.
+- **RPC outages.** Reads are retried with exponential backoff and jitter, from 1 s up to 60 s.
+- **Isolation.** Each market runs on its own, so a market that keeps failing is logged as
+  `market_error` and the others carry on.
+- **The key.** `KEEPER_PRIVATE_KEY` is read from `.env` only and signs locally. It is never
+  logged: secret-named fields are dropped, and the key's value is masked in every line.
+- **Dry run.** `--dry-run` needs no key, simulates everything, logs `would_send`, and sends
+  nothing.
+
+Run it from a dedicated account that holds only testnet HYPE for gas, never a personal wallet.
+
+## Run it
+
+Needs Node 22 or later and [Foundry](https://getfoundry.sh) for the contract build output the
+ABIs come from.
+
+```
+cd contracts && forge build && cd ../keeper
+npm ci
+npm run gen-abis
+npm run build
+cp .env.example .env
+```
+
+Fill in `.env`:
+- `ELYSIUM_TESTNET_RPC_URL`
+- `MAX_FEE_GWEI`
+- `KEEPER_PRIVATE_KEY`: a new account funded with testnet HYPE from the Elysium testnet faucet
+
+Then start it:
+
+```
+npm start -- --dry-run --once
+npm start
+```
+
+`--once` runs a single pass and exits. Stop a running keeper with Ctrl+C; it finishes the current
+pass first.
+
+| Setting | Default | Meaning |
+| --- | --- | --- |
+| `ELYSIUM_TESTNET_RPC_URL` | required | RPC URL; the keeper checks it serves chain 99801 |
+| `MAX_FEE_GWEI` | required | Highest fee per gas paid, in gwei |
+| `KEEPER_PRIVATE_KEY` | required unless `--dry-run` | The keeper account's key |
+| `KEEPER_ADDRESS` | random | Address simulations use in a dry run |
+| `CHAIN_ID` | 99801 | Chain to run on |
+| `DEPLOYMENTS_FILE` | `deployments/<CHAIN_ID>.json` | Deployed addresses and deploy block |
+| `POLL_INTERVAL_MS` | 5000 | Pause between passes |
+| `PRICE_ACTIVE_AGE` | 60 | Seconds after which a market with open interest gets a price push |
+| `PRICE_IDLE_AGE` | 300 | Seconds after which any market gets a price push |
+| `FUNDING_SETTLE_BPS` | 2000 | Settle once funding owed reaches this share of margin (basis points); 0 turns it off |
+| `LOG_RANGE` | 2000 | Blocks per event request |
+| `REORG_OVERLAP` | 20 | Blocks read again on every pass |
+| `RECEIPT_TIMEOUT_MS` | 60000 | Wait for a receipt before re-reading the nonce |
+| `RPC_RETRIES` | 5 | Retries of a failed RPC read |
+| `RPC_RETRY_BASE_MS` / `RPC_RETRY_MAX_MS` | 1000 / 60000 | Backoff range |
+
+## Cost
+
+Gas used per action, measured on the contracts in this repository in the keeper's tests:
+
+| Action | Gas |
+| --- | --- |
+| Price push (`update`) | about 66,000; up to about 207,000 |
+| Partial liquidation | 240,000 to 360,000 |
+| Full liquidation | about 283,000 |
+| Funding settle | 174,000 to 277,000 |
+
+The cost in HYPE is gas times the fee per gas paid, which is at most `MAX_FEE_GWEI`. At 1 gwei, a
+price push costs about 0.000066 HYPE.
+
+Price pushes are the steady cost, per market per day at the defaults:
+- a market with open interest gets one push a minute, 1,440 a day: about 95 million gas, or
+  0.095 HYPE at 1 gwei;
+- an idle market gets one every 5 minutes, 288 a day: about 19 million gas, or 0.019 HYPE at 1 gwei.
+
+Raise `PRICE_ACTIVE_AGE` or `PRICE_IDLE_AGE` to push less often. Any account can push prices, so
+other runners share the work.
+
+A liquidation pays its caller half of the 1% liquidation fee, up to 100 USDC. If the account
+cannot pay the fee, it pays 5 USDC from insurance when insurance holds it. Funding settles and
+price pushes pay nothing.
+
+## Logs
+
+One JSON object per line on stdout, with `time` in UTC:
+
+```
+{"time":"2026-12-03T10:00:00.000Z","level":"info","event":"liquidated","market":"0x…","account":"0x…","tx":"0x…","gasUsed":"283000","sizeClosed":"…","sizeLeft":"0","bounty":"…"}
+```
+
+| Event | Meaning |
+| --- | --- |
+| `start`, `stop` | Keeper address, balance and settings; clean stop |
+| `market_added` | A market the factory launched is now watched |
+| `price_pushed`, `liquidated`, `funding_settled` | A confirmed transaction, with its hash and gas used |
+| `skipped` | The simulation reverted, so nothing was sent; with the reason |
+| `would_send` | Dry run: what would have been sent |
+| `price_paused`, `price_resumed` | A market's price passed its age limit, or came back |
+| `gas_above_cap` | The fee is above `MAX_FEE_GWEI`; nothing was sent |
+| `tx_reverted`, `tx_pending` | A sent transaction reverted after all, or its receipt is late |
+| `nonce_reset`, `rpc_retry` | Recovery from a nonce error or a failed RPC call |
+| `market_error`, `discovery_error`, `pass_error` | A market, the market list or a whole pass failed; the keeper carries on |
+| `pass_done` | Block and counts for the pass |
+
+## Tests
+
+```
+npm test
+```
+
+Unit tests cover settings, logging, backoff, the fee cap, nonce recovery and the push and settle
+rules. The chain tests start a local anvil node, create every key at random, and deploy the
+real factory, markets, price adapters and test USDC from the Foundry build output. The DEX pool
+is the contracts' own test stand-in, since there is no DEX on a local node. They cover:
+- a price crash that is liquidated;
+- a slow slide that gets a partial cut first;
+- a healthy account that is left alone;
+- a paused price that is respected;
+- a failing market that does not stop the others;
+- a funding settle;
+- a dry run that sends nothing.

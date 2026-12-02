@@ -90,6 +90,10 @@ forge script script/SeedDemoMarkets.s.sol --sig "create()" --rpc-url elysium_tes
 Demo markets are found from the market factory like any other; they are not listed in the
 deployments file.
 
+## Keeper
+
+`keeper/` pushes prices, settles funding and liquidates accounts below maintenance on every market; anyone can run it. See [keeper/README.md](keeper/README.md).
+
 ## Security
 
 Every security rule has a Foundry invariant test, and parts of the maths are proven symbolically:
