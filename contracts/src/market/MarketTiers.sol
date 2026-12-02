@@ -26,6 +26,14 @@ library MarketTiers {
         /// Equity, as a share of notional, a partial liquidation restores: midway between
         /// maintenance and initial margin.
         uint256 liquidationTargetBps;
+        /// How long the factory must watch a pool, after its registration, before launch.
+        uint256 minPoolAge;
+        /// USDC it must cost to move the pool's price 2% for a market to launch on it.
+        uint256 minMoveCost;
+        /// Open-interest cap as a share of the USDC it costs to move the pool's price 2%.
+        uint256 openInterestShareBps;
+        /// Largest move of the market's price per accepted update (the circuit breaker).
+        uint256 moveCapBps;
     }
 
     function params(Tier tier) internal pure returns (Params memory) {
@@ -37,7 +45,11 @@ library MarketTiers {
                 maxFundingBpsPerHour: 10,
                 maxSkewFeeBps: 50,
                 minCreatorStake: 2000e6,
-                liquidationTargetBps: 2500
+                liquidationTargetBps: 2500,
+                minPoolAge: 24 hours,
+                minMoveCost: 10_000e6,
+                openInterestShareBps: 2500,
+                moveCapBps: 100
             });
         }
         return Params({
@@ -47,7 +59,11 @@ library MarketTiers {
             maxFundingBpsPerHour: 10,
             maxSkewFeeBps: 50,
             minCreatorStake: 5000e6,
-            liquidationTargetBps: 1500
+            liquidationTargetBps: 1500,
+            minPoolAge: 7 days,
+            minMoveCost: 50_000e6,
+            openInterestShareBps: 5000,
+            moveCapBps: 200
         });
     }
 }

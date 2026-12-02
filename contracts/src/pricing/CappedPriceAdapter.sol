@@ -120,6 +120,12 @@ abstract contract CappedPriceAdapter is IPriceAdapter {
     }
 
     /// @inheritdoc IPriceAdapter
+    function openInterestCap(bytes32 expectedSource) external view returns (bool ok, uint256 cap) {
+        _checkSource(expectedSource);
+        return _openInterestCap();
+    }
+
+    /// @inheritdoc IPriceAdapter
     function update() external returns (bool accepted) {
         // slither-disable-next-line timestamp
         if (block.timestamp < lastUpdatedAt + MIN_UPDATE_INTERVAL) return false;
@@ -143,6 +149,12 @@ abstract contract CappedPriceAdapter is IPriceAdapter {
 
     /// @dev Current entry reference price. Must not revert; ok = false when unreadable.
     function _entryReference() internal view virtual returns (bool ok, uint256 price);
+
+    /// @dev Depth limit of the source. No limit unless an adapter can measure one; must not
+    ///      revert.
+    function _openInterestCap() internal view virtual returns (bool ok, uint256 cap) {
+        return (true, type(uint256).max);
+    }
 
     /// @dev Stores the first price, uncapped. Only called from a constructor.
     function _seed(uint256 price, uint256 priceTime) internal {

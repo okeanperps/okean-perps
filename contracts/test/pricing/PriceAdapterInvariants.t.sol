@@ -103,7 +103,7 @@ contract PoolTwapAdapterInvariantTest is Test {
         MockERC20Decimals token = new MockERC20Decimals("Base", "BASE", 18);
         MockTwapPool pool = new MockTwapPool(address(token), address(usdc), -276_324);
         vm.warp(vm.getBlockTimestamp() + 30 minutes);
-        adapter = new PoolTwapAdapter(IUniswapV3PoolOracle(address(pool)), address(usdc), 200);
+        adapter = new PoolTwapAdapter(IUniswapV3PoolOracle(address(pool)), address(usdc), 200, 5000);
         pinned = adapter.source();
         cap = adapter.moveCapBps();
 

@@ -55,6 +55,7 @@ abstract contract MarketVault is IMarketVault, ReentrancyGuard {
     address internal immutable CREATOR;
     address internal immutable TREASURY;
     uint256 internal immutable MIN_CREATOR_STAKE;
+    address internal immutable DEPLOYER;
 
     /// @notice The creator's first-loss stake.
     uint256 public creatorStake;
@@ -91,6 +92,7 @@ abstract contract MarketVault is IMarketVault, ReentrancyGuard {
         CREATOR = creator_;
         TREASURY = treasury_;
         MIN_CREATOR_STAKE = minCreatorStake_;
+        DEPLOYER = msg.sender;
     }
 
     // -------------------------------------------------------------- hooks
@@ -121,6 +123,16 @@ abstract contract MarketVault is IMarketVault, ReentrancyGuard {
 
     /// @inheritdoc IMarketVault
     function depositCreatorStake(uint256 amount) external nonReentrant onlyCreator {
+        if (amount == 0) revert ZeroAmount();
+        _sync();
+        creatorStake += amount;
+        emit CreatorStakeDeposited(amount);
+        USDC.safeTransferFrom(msg.sender, address(this), amount);
+    }
+
+    /// @inheritdoc IMarketVault
+    function seedCreatorStake(uint256 amount) external nonReentrant {
+        if (msg.sender != DEPLOYER) revert NotDeployer(msg.sender);
         if (amount == 0) revert ZeroAmount();
         _sync();
         creatorStake += amount;
@@ -245,6 +257,11 @@ abstract contract MarketVault is IMarketVault, ReentrancyGuard {
 
     function treasury() external view returns (address) {
         return TREASURY;
+    }
+
+    /// @inheritdoc IMarketVault
+    function deployer() external view returns (address) {
+        return DEPLOYER;
     }
 
     function minCreatorStake() external view returns (uint256) {

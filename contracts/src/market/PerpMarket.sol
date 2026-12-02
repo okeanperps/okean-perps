@@ -192,6 +192,15 @@ contract PerpMarket is IPerpMarket, MarketVault {
     }
 
     /// @inheritdoc IPerpMarket
+    function openInterestCap() public view returns (uint256) {
+        uint256 live = 0;
+        try ADAPTER.openInterestCap(SOURCE) returns (bool ok, uint256 cap) {
+            live = ok ? cap : 0;
+        } catch {}
+        return Math.min(MAX_OPEN_INTEREST, live);
+    }
+
+    /// @inheritdoc IPerpMarket
     function skewCap() public view returns (uint256) {
         return _skewCap(backing());
     }
@@ -593,8 +602,9 @@ contract PerpMarket is IPerpMarket, MarketVault {
         }
     }
 
-    /// @dev Checks for a trade with an opening part: open-interest caps, skew cap, minimum
-    ///      size, and initial margin with leverage stepped down on the crowded side.
+    /// @dev Checks for a trade with an opening part: open-interest caps (the effective cap,
+    ///      per side, and for skew when it widens), skew cap, minimum size, and initial margin
+    ///      with leverage stepped down on the crowded side.
     function _checkOpen(
         address account,
         Position storage pos,
@@ -604,20 +614,11 @@ contract PerpMarket is IPerpMarket, MarketVault {
         uint256 fees
     ) internal view {
         uint256 skewAfterN = _skewNotional(p.mark);
-        if (t.s1 > 0) {
-            uint256 longN = MarketMath.notional(longSize, p.mark, Math.Rounding.Ceil);
-            if (longN > MAX_OPEN_INTEREST) {
-                revert OpenInterestCapExceeded(longN, MAX_OPEN_INTEREST);
-            }
-        } else {
-            uint256 shortN = MarketMath.notional(shortSize, p.mark, Math.Rounding.Ceil);
-            if (shortN > MAX_OPEN_INTEREST) {
-                revert OpenInterestCapExceeded(shortN, MAX_OPEN_INTEREST);
-            }
-        }
-        if (skewAfterN > MAX_OPEN_INTEREST) {
-            revert OpenInterestCapExceeded(skewAfterN, MAX_OPEN_INTEREST);
-        }
+        uint256 oiCap = openInterestCap();
+        uint256 sideN =
+            MarketMath.notional(t.s1 > 0 ? longSize : shortSize, p.mark, Math.Rounding.Ceil);
+        if (sideN > oiCap) revert OpenInterestCapExceeded(sideN, oiCap);
+        if (widened && skewAfterN > oiCap) revert OpenInterestCapExceeded(skewAfterN, oiCap);
         if (widened && skewAfterN > t.cap) revert SkewCapExceeded(skewAfterN, t.cap);
         _checkMinimum(t.s1, t.fill);
 

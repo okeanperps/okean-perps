@@ -64,6 +64,12 @@ interface IPriceAdapter {
     ///         Reverts on a foreign source.
     function entryReference(bytes32 expectedSource) external view returns (bool ok, uint256 price);
 
+    /// @notice Largest open interest per side, in USDC notional, that the source's depth
+    ///         supports now. Pool adapters: a share of the USDC it costs to move the pool's
+    ///         price 2%, from the last 30 minutes' mean tick and harmonic-mean liquidity.
+    ///         ok = false when it cannot be read. Reverts on a foreign source.
+    function openInterestCap(bytes32 expectedSource) external view returns (bool ok, uint256 cap);
+
     /// @notice Reads the source and stores a capped price. Anyone may call it. Returns false,
     ///         without reverting, when the update is too early or the reading is unusable.
     function update() external returns (bool accepted);

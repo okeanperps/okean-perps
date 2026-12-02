@@ -18,6 +18,8 @@ contract MockPriceAdapter is IPriceAdapter {
     bool public refOk = true;
     uint256 public refPrice;
     bool public updateReverts;
+    bool public openInterestCapOk = true;
+    uint256 public liveOpenInterestCap = type(uint256).max;
     uint256 public updateCalls;
 
     constructor(bytes32 source_, uint256 price) {
@@ -55,6 +57,11 @@ contract MockPriceAdapter is IPriceAdapter {
         refPrice = price;
     }
 
+    function setOpenInterestCap(bool ok, uint256 cap) external {
+        openInterestCapOk = ok;
+        liveOpenInterestCap = cap;
+    }
+
     function setUpdateReverts(bool reverts) external {
         updateReverts = reverts;
     }
@@ -85,6 +92,11 @@ contract MockPriceAdapter is IPriceAdapter {
     function entryReference(bytes32 expectedSource) external view returns (bool, uint256) {
         _check(expectedSource);
         return refOk ? (true, refPrice) : (false, 0);
+    }
+
+    function openInterestCap(bytes32 expectedSource) external view returns (bool, uint256) {
+        _check(expectedSource);
+        return openInterestCapOk ? (true, liveOpenInterestCap) : (false, 0);
     }
 
     function _check(bytes32 expectedSource) internal view {

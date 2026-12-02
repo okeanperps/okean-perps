@@ -469,6 +469,77 @@ contract PerpMarketTest is PerpMarketTestBase {
         assertEq(_size(m, alice), 30e18);
     }
 
+    // -------------------------------------------------- live open-interest cap
+
+    function test_EffectiveCapIsLowerOfLaunchAndLive() public {
+        assertEq(market.openInterestCap(), MAX_OI);
+        adapter.setOpenInterestCap(true, 50_000e6);
+        assertEq(market.openInterestCap(), 50_000e6);
+        adapter.setOpenInterestCap(true, 2 * MAX_OI);
+        assertEq(market.openInterestCap(), MAX_OI);
+        // A live cap that cannot be read counts as zero.
+        adapter.setOpenInterestCap(false, 2 * MAX_OI);
+        assertEq(market.openInterestCap(), 0);
+    }
+
+    /// While open interest is above the live cap, opens and size increases revert; trades that
+    /// narrow the skew within the cap on their side, reductions and closes still go through.
+    function test_LiveCapBlocksOpensAboveItButNotReduces() public {
+        _buy(market, alice, 100e18); // 10,000 USDC long
+        adapter.setOpenInterestCap(true, 5000e6);
+        vm.expectRevert(
+            abi.encodeWithSelector(IPerpMarket.OpenInterestCapExceeded.selector, 10_100e6, 5000e6)
+        );
+        _buy(market, alice, 1e18);
+        vm.expectRevert(
+            abi.encodeWithSelector(IPerpMarket.OpenInterestCapExceeded.selector, 10_100e6, 5000e6)
+        );
+        _buy(market, carol, 1e18);
+
+        _sell(market, bob, 40e18);
+        vm.expectRevert(
+            abi.encodeWithSelector(IPerpMarket.OpenInterestCapExceeded.selector, 5100e6, 5000e6)
+        );
+        _sell(market, bob, 11e18);
+
+        _sell(market, alice, 50e18);
+        assertEq(_size(market, alice), 50e18);
+        _close(market, alice);
+        _close(market, bob);
+        assertEq(market.longSize() + market.shortSize(), 0);
+    }
+
+    function test_UnreadableLiveCapBlocksOpensNotCloses() public {
+        _buy(market, alice, 10e18);
+        adapter.setOpenInterestCap(false, 0);
+        vm.expectRevert(
+            abi.encodeWithSelector(IPerpMarket.OpenInterestCapExceeded.selector, 1100e6, 0)
+        );
+        _buy(market, alice, 1e18);
+        _close(market, alice);
+        assertEq(_size(market, alice), 0);
+    }
+
+    // ------------------------------------------------------------ stake seed
+
+    function test_DeployerSeedsCreatorStake() public {
+        PerpMarket m = _newMarket(MarketTiers.Tier.Standard, MAX_OI);
+        assertEq(m.deployer(), address(this));
+        deal(address(usdc), address(this), 5000e6);
+        usdc.approve(address(m), 5000e6);
+        vm.expectEmit(false, false, false, true, address(m));
+        emit IMarketVault.CreatorStakeDeposited(5000e6);
+        m.seedCreatorStake(5000e6);
+        assertEq(m.creatorStake(), 5000e6);
+        assertEq(usdc.balanceOf(address(m)), 5000e6);
+
+        vm.expectRevert(IMarketVault.ZeroAmount.selector);
+        m.seedCreatorStake(0);
+        vm.prank(creator);
+        vm.expectRevert(abi.encodeWithSelector(IMarketVault.NotDeployer.selector, creator));
+        m.seedCreatorStake(1);
+    }
+
     // ---------------------------------------------------- skew cap, leverage
 
     function test_SkewCapUsesTierRatio() public {

@@ -237,8 +237,7 @@ contract MarketHandler is Test {
         bool refOk = adapter.refOk();
         uint256 ref = adapter.refPrice();
         PriceStatus st = adapter.status();
-        uint256 longBefore = market.longSize();
-        uint256 shortBefore = market.shortSize();
+        uint256[3] memory before = [market.longSize(), market.shortSize(), market.openInterestCap()];
         (uint256 b, uint256 c) = _backingAndClaims(t);
 
         vm.prank(t);
@@ -248,7 +247,7 @@ contract MarketHandler is Test {
             ++trades;
             _checkFill(delta > 0, r.fillPrice, mark, refOk, ref);
             _checkTrade(t, s0, e0, delta, r, st, refOk);
-            _checkCaps(longBefore, shortBefore);
+            _checkCaps(before);
             _checkPayout(r, b, c);
         } catch {}
     }
@@ -399,6 +398,7 @@ contract MarketHandler is Test {
     ) external {
         address t = trader(who);
         adapter.setStatus(PriceStatus.Live);
+        adapter.setOpenInterestCap(true, type(uint256).max);
         adapter.setPrice(adapter.lastPrice());
         _readyToOpen(who);
         (int256 s,,) = market.positions(t);
@@ -462,6 +462,7 @@ contract MarketHandler is Test {
         vm.stopPrank();
         usdcIn += amount;
         adapter.setStatus(PriceStatus.Live);
+        adapter.setOpenInterestCap(true, type(uint256).max);
         adapter.setPrice(adapter.lastPrice());
         uint256 size = Math.mulDiv(market.margin(t) * 3, 1e30, adapter.lastPrice());
         _trade(t, seed % 2 == 0 ? int256(size) : -int256(size));
@@ -663,6 +664,15 @@ contract MarketHandler is Test {
     }
 
     /// Live most of the time; CloseOnly and Paused one call in six each.
+    /// The pool-depth cap: unreadable one call in four, a random level one in four, no
+    /// limit otherwise.
+    function setLiveCap(uint256 seed) external {
+        uint256 r = seed % 4;
+        if (r == 0) adapter.setOpenInterestCap(false, 0);
+        else if (r == 1) adapter.setOpenInterestCap(true, bound(seed, 1000e6, 200_000e6));
+        else adapter.setOpenInterestCap(true, type(uint256).max);
+    }
+
     function setStatus(uint256 s) external {
         uint256 r = s % 6;
         adapter.setStatus(
@@ -750,16 +760,18 @@ contract MarketHandler is Test {
         if (c > b && r.profitPaid * c > owed * b) ++payoutViolations;
     }
 
-    /// A side that grew in this trade must be within the open-interest cap at the mark.
-    function _checkCaps(uint256 longBefore, uint256 shortBefore) internal {
+    /// A side that grew in this trade must be within the effective open-interest cap (the
+    /// lower of the launch cap and the live pool-depth cap) at the mark.
+    /// @param before Long size, short size and effective cap read before the trade.
+    function _checkCaps(uint256[3] memory before) internal {
         uint256 mark = adapter.lastPrice();
-        uint256 cap = market.maxOpenInterest();
-        if (market.longSize() > longBefore) {
+        uint256 cap = before[2];
+        if (market.longSize() > before[0]) {
             if (Math.mulDiv(market.longSize(), mark, 1e30, Math.Rounding.Ceil) > cap) {
                 ++capViolations;
             }
         }
-        if (market.shortSize() > shortBefore) {
+        if (market.shortSize() > before[1]) {
             if (Math.mulDiv(market.shortSize(), mark, 1e30, Math.Rounding.Ceil) > cap) {
                 ++capViolations;
             }

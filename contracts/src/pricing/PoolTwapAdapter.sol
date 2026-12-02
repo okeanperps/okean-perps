@@ -2,7 +2,9 @@
 pragma solidity 0.8.28;
 
 import {IERC20Metadata} from "@openzeppelin/contracts/token/ERC20/extensions/IERC20Metadata.sol";
+import {Math} from "@openzeppelin/contracts/utils/math/Math.sol";
 import {CappedPriceAdapter} from "./CappedPriceAdapter.sol";
+import {PoolDepth} from "./PoolDepth.sol";
 import {PricingConstants} from "./PricingConstants.sol";
 import {TickPrice} from "./TickPrice.sol";
 import {IUniswapV3PoolOracle} from "./interfaces/IUniswapV3PoolOracle.sol";
@@ -11,6 +13,11 @@ import {IUniswapV3PoolOracle} from "./interfaces/IUniswapV3PoolOracle.sol";
 /// @notice Prices one token from its pinned USDC pool on an Elysium DEX. The mark price is the
 ///         pool's 30-minute time-weighted average, capped per update; trades must sit within 2%
 ///         of the 5-minute average. Spot price is never read.
+///
+///         It also reports the open interest the pool's depth supports now: a share of the
+///         USDC it costs to move the pool's price 2%, from the last 30 minutes' mean tick and
+///         harmonic-mean liquidity, so liquidity pulled from the pool lowers the market's cap
+///         within 30 minutes.
 contract PoolTwapAdapter is CappedPriceAdapter {
     uint32 public constant MARK_WINDOW = PricingConstants.MARK_WINDOW;
     uint32 public constant ENTRY_WINDOW = PricingConstants.ENTRY_WINDOW;
@@ -21,17 +28,26 @@ contract PoolTwapAdapter is CappedPriceAdapter {
     bool internal immutable BASE_IS_TOKEN0;
     uint8 internal immutable BASE_DECIMALS;
     uint8 internal immutable QUOTE_DECIMALS;
+    uint256 internal immutable OPEN_INTEREST_SHARE_BPS;
 
     error ZeroAddress();
     error NotUsdcPool(address pool);
     error UnsupportedDecimals(uint8 decimals);
     error InsufficientHistory();
+    error InvalidOpenInterestShare(uint256 shareBps);
 
     /// @param pool_ The pool to pin. It must pair the token with `usdc_` and hold at least
     ///        MARK_WINDOW of price history.
     /// @param usdc_ USDC on Elysium.
     /// @param moveCapBps_ Per-update move cap from the market's tier.
-    constructor(IUniswapV3PoolOracle pool_, address usdc_, uint256 moveCapBps_)
+    /// @param openInterestShareBps_ Share of the cost to move the price 2% that open interest
+    ///        may reach, from the market's tier; above zero and at most 100%.
+    constructor(
+        IUniswapV3PoolOracle pool_,
+        address usdc_,
+        uint256 moveCapBps_,
+        uint256 openInterestShareBps_
+    )
         CappedPriceAdapter(
             bytes32(uint256(uint160(address(pool_)))),
             moveCapBps_,
@@ -41,6 +57,9 @@ contract PoolTwapAdapter is CappedPriceAdapter {
         )
     {
         if (usdc_ == address(0)) revert ZeroAddress();
+        if (openInterestShareBps_ == 0 || openInterestShareBps_ > BPS) {
+            revert InvalidOpenInterestShare(openInterestShareBps_);
+        }
         address token0 = pool_.token0();
         address token1 = pool_.token1();
         // Exactly one side must be USDC.
@@ -59,6 +78,7 @@ contract PoolTwapAdapter is CappedPriceAdapter {
         BASE_IS_TOKEN0 = baseIsToken0;
         BASE_DECIMALS = baseDecimals;
         QUOTE_DECIMALS = quoteDecimals;
+        OPEN_INTEREST_SHARE_BPS = openInterestShareBps_;
 
         (bool ok, uint256 price) = _twap(MARK_WINDOW);
         if (!ok) revert InsufficientHistory();
@@ -80,6 +100,11 @@ contract PoolTwapAdapter is CappedPriceAdapter {
         return BASE_TOKEN;
     }
 
+    /// @notice Share of the cost to move the price 2% that open interest may reach.
+    function openInterestShareBps() external view returns (uint256) {
+        return OPEN_INTEREST_SHARE_BPS;
+    }
+
     /// @notice The 5-minute average used as the entry refPrice. ok = false if unreadable.
     function entryTwap(bytes32 expectedSource) external view returns (bool ok, uint256 price) {
         _checkSource(expectedSource);
@@ -89,6 +114,16 @@ contract PoolTwapAdapter is CappedPriceAdapter {
     /// @dev The entry reference is the 5-minute average.
     function _entryReference() internal view override returns (bool ok, uint256 price) {
         return _twap(ENTRY_WINDOW);
+    }
+
+    /// @dev The share of the USDC it costs to move the price 2%, at the mark window's mean
+    ///      tick and harmonic-mean liquidity.
+    function _openInterestCap() internal view override returns (bool ok, uint256 cap) {
+        (bool read, int24 tick, uint128 liquidity) = PoolDepth.read(POOL, MARK_WINDOW);
+        if (!read) return (false, 0);
+        // The priced token is token0 exactly when USDC is token1.
+        uint256 cost = PoolDepth.moveCost(tick, liquidity, BASE_IS_TOKEN0);
+        return (true, Math.mulDiv(cost, OPEN_INTEREST_SHARE_BPS, BPS));
     }
 
     function _read() internal view override returns (bool ok, uint256 price, uint256 priceTime) {

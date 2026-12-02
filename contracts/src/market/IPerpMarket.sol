@@ -141,4 +141,9 @@ interface IPerpMarket is IMarketVault {
     function maintenanceMargin(address account) external view returns (uint256);
 
     function skewCap() external view returns (uint256);
+
+    /// @notice Open interest each side may reach through opens and size increases: the lower
+    ///         of the cap set at launch and the live cap from the price source's depth (zero
+    ///         while that cannot be read). Reducing and closing are never limited by it.
+    function openInterestCap() external view returns (uint256);
 }

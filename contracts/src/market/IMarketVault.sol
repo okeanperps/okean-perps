@@ -13,6 +13,7 @@ interface IMarketVault {
     error ZeroAmount();
     error SelfTrade(address account);
     error NotCreator(address caller);
+    error NotDeployer(address caller);
     error DepositsPaused();
     error VaultEmpty();
     error ZeroShares();
@@ -43,6 +44,14 @@ interface IMarketVault {
 
     /// @notice Adds to the creator's first-loss stake. Creator only.
     function depositCreatorStake(uint256 amount) external;
+
+    /// @notice Adds `amount`, pulled from the caller, to the creator's stake. Only the
+    ///         contract that deployed the market may call it, so a market factory can take the
+    ///         creator's stake in the launch transaction. It can only add to the stake.
+    function seedCreatorStake(uint256 amount) external;
+
+    /// @notice The contract that deployed this market: the only caller of seedCreatorStake.
+    function deployer() external view returns (address);
 
     /// @notice Starts the cooldown to take `amount` of stake out. Creator only.
     function requestStakeWithdrawal(uint256 amount) external;

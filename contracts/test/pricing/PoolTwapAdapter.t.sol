@@ -10,11 +10,14 @@ import {IUniswapV3PoolOracle} from "../../src/pricing/interfaces/IUniswapV3PoolO
 import {TickPrice} from "../../src/pricing/TickPrice.sol";
 import {TestUSDC} from "../../src/test-tokens/TestUSDC.sol";
 import {MockTwapPool} from "../mocks/MockTwapPool.sol";
+import {MockLaunchPool} from "../mocks/MockLaunchPool.sol";
+import {PoolDepth} from "../../src/pricing/PoolDepth.sol";
 import {MockERC20Decimals} from "../mocks/MockERC20Decimals.sol";
 
 contract PoolTwapAdapterTest is Test {
     uint256 internal constant BPS = 10_000;
     uint256 internal constant CAP = 200; // 2% per update
+    uint256 internal constant SHARE = 5000; // open-interest cap: half the cost to move 2%
     int24 internal constant ONE_DOLLAR = -276_324; // 18-decimal token, USDC as token1
     int24 internal constant HALF = -6932; // ticks for roughly -50%
 
@@ -39,7 +42,7 @@ contract PoolTwapAdapterTest is Test {
     // ------------------------------------------------------------------ helpers
 
     function _deploy(MockTwapPool p, uint256 cap) internal returns (PoolTwapAdapter) {
-        return new PoolTwapAdapter(IUniswapV3PoolOracle(address(p)), address(usdc), cap);
+        return new PoolTwapAdapter(IUniswapV3PoolOracle(address(p)), address(usdc), cap, SHARE);
     }
 
     function _price(int24 tick) internal pure returns (uint256) {
@@ -142,12 +145,12 @@ contract PoolTwapAdapterTest is Test {
 
     function test_RevertsOnZeroPool() public {
         vm.expectRevert(CappedPriceAdapter.ZeroSource.selector);
-        new PoolTwapAdapter(IUniswapV3PoolOracle(address(0)), address(usdc), CAP);
+        new PoolTwapAdapter(IUniswapV3PoolOracle(address(0)), address(usdc), CAP, SHARE);
     }
 
     function test_RevertsOnZeroUsdc() public {
         vm.expectRevert(PoolTwapAdapter.ZeroAddress.selector);
-        new PoolTwapAdapter(IUniswapV3PoolOracle(address(pool)), address(0), CAP);
+        new PoolTwapAdapter(IUniswapV3PoolOracle(address(pool)), address(0), CAP, SHARE);
     }
 
     function test_RevertsWhenPoolHasNoUsdcSide() public {
@@ -607,11 +610,64 @@ contract PoolTwapAdapterTest is Test {
         }
     }
 
+    // ------------------------------------------------------ live open-interest cap
+
+    function _launchPool(uint128 l) internal returns (MockLaunchPool p, PoolTwapAdapter a) {
+        p = new MockLaunchPool(address(token), address(usdc), address(1), 3000, ONE_DOLLAR, l);
+        _hold(30 minutes);
+        a = new PoolTwapAdapter(IUniswapV3PoolOracle(address(p)), address(usdc), CAP, SHARE);
+    }
+
+    function test_RejectsOpenInterestShareOutOfRange() public {
+        vm.expectRevert(
+            abi.encodeWithSelector(PoolTwapAdapter.InvalidOpenInterestShare.selector, 0)
+        );
+        new PoolTwapAdapter(IUniswapV3PoolOracle(address(pool)), address(usdc), CAP, 0);
+        vm.expectRevert(
+            abi.encodeWithSelector(PoolTwapAdapter.InvalidOpenInterestShare.selector, 10_001)
+        );
+        new PoolTwapAdapter(IUniswapV3PoolOracle(address(pool)), address(usdc), CAP, 10_001);
+        assertEq(adapter.openInterestShareBps(), SHARE);
+    }
+
+    /// The live cap is the share of the cost to move 2% at the last 30 minutes' mean tick and
+    /// harmonic liquidity.
+    function test_OpenInterestCapFollowsRecentLiquidity() public {
+        (MockLaunchPool p, PoolTwapAdapter a) = _launchPool(2e19);
+        bytes32 src = a.source();
+        (bool ok, uint256 cap) = a.openInterestCap(src);
+        assertTrue(ok);
+        (, int24 tick, uint128 l) = PoolDepth.read(IUniswapV3PoolOracle(address(p)), 30 minutes);
+        assertEq(cap, PoolDepth.moveCost(tick, l, true) * SHARE / BPS);
+        assertApproxEqRel(cap, 99_500e6, 0.01e18);
+
+        // Liquidity pulled: the cap falls with the 30-minute mean, fully after 30 minutes.
+        p.setLiquidity(1e18);
+        _hold(15 minutes);
+        (, uint256 half) = a.openInterestCap(src);
+        assertLt(half, cap);
+        _hold(15 minutes);
+        (, uint256 low) = a.openInterestCap(src);
+        assertApproxEqRel(low, 4975e6, 0.01e18);
+    }
+
+    function test_OpenInterestCapUnreadable() public {
+        (MockLaunchPool p, PoolTwapAdapter a) = _launchPool(2e19);
+        p.setObserveFails(true);
+        (bool ok, uint256 cap) = a.openInterestCap(a.source());
+        assertFalse(ok);
+        assertEq(cap, 0);
+    }
+
     function testFuzz_ForeignSourceAlwaysReverts(bytes32 foreign) public {
         vm.assume(foreign != source);
         vm.expectRevert(
             abi.encodeWithSelector(IPriceAdapter.SourceMismatch.selector, source, foreign)
         );
         adapter.markPrice(foreign);
+        vm.expectRevert(
+            abi.encodeWithSelector(IPriceAdapter.SourceMismatch.selector, source, foreign)
+        );
+        adapter.openInterestCap(foreign);
     }
 }
