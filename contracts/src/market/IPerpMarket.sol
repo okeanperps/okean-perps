@@ -122,6 +122,34 @@ interface IPerpMarket is IMarketVault {
     ///         not paused, and equity below maintenance.
     function isLiquidatable(address account) external view returns (bool);
 
+    /// @notice Largest leverage, in basis points (10,000 = 1x), an open on the long or short
+    ///         side gets at the current skew: the tier's maximum for the thin side or an empty
+    ///         book, stepping down towards 1x at the skew cap for the crowded side. A trade
+    ///         that widens the skew is checked at the skew after it.
+    function maxLeverageBps(bool long) external view returns (uint256);
+
+    /// @notice Current funding rate per hour as a share of price, 1e18 = 100%, from the same
+    ///         maths as the funding index. Positive: longs pay shorts and the vault; negative:
+    ///         shorts pay. Zero on a balanced book. Funding accrues per second at this rate
+    ///         while the skew and backing stay as they are.
+    function fundingRate() external view returns (int256);
+
+    /// @notice The mark at which `account` becomes liquidatable, with its funding settled to
+    ///         now at the current mark: liquidatable at or below it for a long, at or above it
+    ///         for a short. Moves as funding accrues and margin changes. Does not include the
+    ///         1% liquidation fee, charged after the trigger, nor the pause: no liquidation
+    ///         runs while the price is paused. ok = false with no position, for a long whose
+    ///         margin covers its whole entry notional, or above the largest price.
+    function liquidationPrice(address account) external view returns (bool ok, uint256 price);
+
+    /// @notice liquidationPrice for a position of `size` (signed, 18 decimals) entered at
+    ///         `entry` (USDC per token, 18 decimals) with `margin_` USDC, on this market's
+    ///         tier: the price a trade would leave before it is made.
+    function liquidationPriceFor(int256 size, uint256 entry, uint256 margin_)
+        external
+        view
+        returns (bool ok, uint256 price);
+
     /// @notice Equity, as a share of notional, a partial liquidation restores.
     function liquidationTargetBps() external view returns (uint256);
 

@@ -745,7 +745,7 @@ contract SurfaceTest is Test {
     }
 
     function test_FactorySurface() public view {
-        string[] memory s = new string[](15);
+        string[] memory s = new string[](16);
         s[0] = "BPS()";
         s[1] = "HISTORY_WINDOW()";
         s[2] = "createMarket(address,uint8,uint256)";
@@ -759,8 +759,9 @@ contract SurfaceTest is Test {
         s[10] = "preview(address,uint8)";
         s[11] = "registerPool(address,uint16)";
         s[12] = "registration(address)";
-        s[13] = "treasury()";
-        s[14] = "usdc()";
+        s[13] = "tierParams(uint8)";
+        s[14] = "treasury()";
+        s[15] = "usdc()";
         _assertSurface("MarketFactory", s);
     }
 
@@ -775,8 +776,8 @@ contract SurfaceTest is Test {
     /// The state-changing functions are the trader's, the backer's, the creator's, the
     /// deployer's one-time seed, and the two fee claims to fixed addresses.
     function test_MarketSurface() public view {
-        string[] memory s = new string[](73);
-        string[73] memory names = [
+        string[] memory s = new string[](77);
+        string[77] memory names = [
             "BPS()",
             "INSURANCE_TARGET_BPS()",
             "LIQUIDATION_BOUNTY_CAP()",
@@ -804,6 +805,7 @@ contract SurfaceTest is Test {
             "equity(address)",
             "freeCapital()",
             "fundingPaidByCrowded()",
+            "fundingRate()",
             "fundingToBacking()",
             "fundingToThin()",
             "haircutRatio()",
@@ -813,12 +815,15 @@ contract SurfaceTest is Test {
             "isLiquidatable(address)",
             "lastFundingTime()",
             "liquidate(address)",
+            "liquidationPrice(address)",
+            "liquidationPriceFor(int256,uint256,uint256)",
             "liquidationTargetBps()",
             "longFundingIndex()",
             "longSize()",
             "lpAssets()",
             "maintenanceMargin(address)",
             "margin(address)",
+            "maxLeverageBps(bool)",
             "maxOpenInterest()",
             "minCreatorStake()",
             "navForDeposit()",
@@ -851,7 +856,7 @@ contract SurfaceTest is Test {
             "withdrawable(address)",
             "withdrawalRequest(address)"
         ];
-        for (uint256 i; i < 73; ++i) {
+        for (uint256 i; i < 77; ++i) {
             s[i] = names[i];
         }
         _assertSurface("PerpMarket", s);

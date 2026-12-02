@@ -182,6 +182,20 @@ contract MarketFactoryTest is MarketFactoryTestBase {
         }
     }
 
+    /// The factory reports every tier's presets exactly as markets on that tier use them.
+    function test_TierParamsView() public {
+        for (uint256 i; i < 2; ++i) {
+            MarketTiers.Tier tier = MarketTiers.Tier(i);
+            assertEq(abi.encode(factory.tierParams(tier)), abi.encode(MarketTiers.params(tier)));
+        }
+        (PerpMarket market,) =
+            _launch(pool, MarketTiers.Tier.Standard, _min(MarketTiers.Tier.Standard));
+        MarketTiers.Params memory p = factory.tierParams(MarketTiers.Tier.Standard);
+        assertEq(market.minCreatorStake(), p.minCreatorStake);
+        assertEq(market.liquidationTargetBps(), p.liquidationTargetBps);
+        assertEq(market.maxLeverageBps(true), p.maxLeverage * 10_000);
+    }
+
     // ----------------------------------------------------------- registration
 
     function test_RegisterRecordsSnapshot() public {

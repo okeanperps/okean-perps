@@ -351,6 +351,46 @@ contract PerpMarket is IPerpMarket, MarketVault {
         return eq < SafeCast.toInt256(maint);
     }
 
+    /// @inheritdoc IPerpMarket
+    function maxLeverageBps(bool long) external view returns (uint256) {
+        return _leverageBps(long, _viewPrices().mark, _skewCap(backing()));
+    }
+
+    /// @inheritdoc IPerpMarket
+    function fundingRate() external view returns (int256) {
+        uint256 l = longSize;
+        uint256 s = shortSize;
+        if (l == s) return 0;
+        // The index move _accrue would make over one hour at a price of 1e18: the hourly
+        // rate as a share of price.
+        int256 rate = SafeCast.toInt256(
+            MarketMath.fundingIndexDelta(
+                1e18,
+                MAX_FUNDING_BPS_PER_HOUR,
+                1 hours,
+                _skewNotional(_viewPrices().mark),
+                _skewCap(backing())
+            )
+        );
+        return l > s ? rate : -rate;
+    }
+
+    /// @inheritdoc IPerpMarket
+    function liquidationPrice(address account) external view returns (bool ok, uint256 price) {
+        Position memory pos = _positions[account];
+        (uint256 m,) = _afterFunding(margin[account], backing(), insurance, pendingFunding(account));
+        return _liquidationPrice(pos.size, pos.entryPrice, m);
+    }
+
+    /// @inheritdoc IPerpMarket
+    function liquidationPriceFor(int256 size, uint256 entry, uint256 margin_)
+        external
+        view
+        returns (bool ok, uint256 price)
+    {
+        return _liquidationPrice(size, entry, margin_);
+    }
+
     // -------------------------------------------------------------- internals
 
     /// @dev Equity (margin plus unrealized PnL at the mark: gains rounded down, losses up) and
@@ -671,13 +711,48 @@ contract PerpMarket is IPerpMarket, MarketVault {
         view
         returns (uint256)
     {
-        int256 skew = _signedSkew();
-        bool crowded = skew != 0 && (skew > 0) == (size > 0);
-        uint256 lev = crowded
-            ? MarketMath.maxLeverageBps(MAX_LEVERAGE, _skewNotional(mark), cap)
-            : MAX_LEVERAGE * BPS;
         uint256 n = MarketMath.notional(SignedMath.abs(size), price, Math.Rounding.Ceil);
-        return MarketMath.requiredMargin(n, lev);
+        return MarketMath.requiredMargin(n, _leverageBps(size > 0, mark, cap));
+    }
+
+    /// @dev Largest leverage (bps) for the long or short side at the current skew: full tier
+    ///      leverage for the thin side or an empty book, stepped down towards 1x at `cap` for
+    ///      the crowded side.
+    function _leverageBps(bool long, uint256 mark, uint256 cap) internal view returns (uint256) {
+        int256 skew = _signedSkew();
+        if (skew == 0 || (skew > 0) != long) return MAX_LEVERAGE * BPS;
+        return MarketMath.maxLeverageBps(MAX_LEVERAGE, _skewNotional(mark), cap);
+    }
+
+    /// @dev The mark at which a position of `size` entered at `entry` with margin `m` turns
+    ///      liquidatable under _health, from `m + pnl = notional * maintenance`: a long is
+    ///      liquidatable below `(size * entry - m * SCALE) / (size * (1 - maintenance))`, a
+    ///      short above `(size * entry + m * SCALE) / (size * (1 + maintenance))`. Returns the
+    ///      nearest whole price strictly past that boundary, where _health's own rounding
+    ///      (losses up, maintenance up) can only make the account less healthy, so the account
+    ///      is liquidatable there. ok = false with no position, for a long whose margin covers
+    ///      its whole entry notional, or when the price would exceed MAX_PRICE.
+    function _liquidationPrice(int256 size, uint256 entry, uint256 m)
+        internal
+        view
+        returns (bool ok, uint256 price)
+    {
+        if (size == 0) return (false, 0);
+        uint256 abs = SignedMath.abs(size);
+        uint256 cover = m * MarketMath.SCALE;
+        uint256 owed = abs * entry;
+        if (size > 0) {
+            if (owed <= cover) return (false, 0);
+            uint256 den = abs * (BPS - MAINTENANCE_MARGIN_BPS);
+            // Largest whole price strictly below the boundary.
+            price = Math.mulDiv(owed - cover, BPS, den, Math.Rounding.Ceil) - 1;
+        } else {
+            uint256 den = abs * (BPS + MAINTENANCE_MARGIN_BPS);
+            // Smallest whole price strictly above the boundary.
+            price = Math.mulDiv(owed + cover, BPS, den) + 1;
+        }
+        if (price == 0 || price > MAX_PRICE) return (false, 0);
+        return (true, price);
     }
 
     function _skewNotional(uint256 mark) internal view returns (uint256) {

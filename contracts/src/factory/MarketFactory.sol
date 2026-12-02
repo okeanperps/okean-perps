@@ -149,6 +149,11 @@ contract MarketFactory is IMarketFactory, ReentrancyGuard {
     }
 
     /// @inheritdoc IMarketFactory
+    function tierParams(MarketTiers.Tier tier) external pure returns (MarketTiers.Params memory) {
+        return MarketTiers.params(tier);
+    }
+
+    /// @inheritdoc IMarketFactory
     function registration(address pool) external view returns (Registration memory) {
         return _registrations[pool];
     }

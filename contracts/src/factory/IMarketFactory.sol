@@ -86,6 +86,9 @@ interface IMarketFactory {
         view
         returns (uint256 moveCost, uint256 maxOpenInterest);
 
+    /// @notice The preset parameters of `tier`, as every market on it uses them.
+    function tierParams(MarketTiers.Tier tier) external pure returns (MarketTiers.Params memory);
+
     function registration(address pool) external view returns (Registration memory);
 
     /// @notice The current market of `pool`, or zero.
