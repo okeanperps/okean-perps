@@ -1,0 +1,5 @@
+# Made at build time
+src/generated/
+next-env.d.ts
+*.tsbuildinfo
+.lighthouseci/

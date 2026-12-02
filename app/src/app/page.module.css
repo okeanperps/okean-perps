@@ -1,0 +1,86 @@
+.hero {
+  --art-height: clamp(5.5rem, 15vw, 9rem);
+  position: relative;
+  display: grid;
+  padding-bottom: var(--art-height);
+  border: 1px solid var(--line);
+  border-radius: calc(var(--radius) * 1.5);
+  background: linear-gradient(180deg, var(--bg-raised), var(--bg-sunken));
+  overflow: hidden;
+}
+
+/* The art sits in its own band under the text, so text never lies over it. */
+.heroArt {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: var(--art-height);
+}
+
+.heroText {
+  align-self: start;
+  display: grid;
+  gap: 1rem;
+  max-width: 40rem;
+  padding: clamp(1.5rem, 5vw, 3.5rem);
+}
+
+.heroText h1 {
+  font-size: clamp(2rem, 5vw, 3.4rem);
+  font-weight: 650;
+}
+
+.lead {
+  font-size: clamp(1.02rem, 1.6vw, 1.2rem);
+  color: var(--ink-muted);
+  max-width: 34rem;
+}
+
+.pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.features {
+  margin-top: clamp(2rem, 5vw, 3.5rem);
+}
+
+.sectionTitle {
+  font-size: 1.35rem;
+  font-weight: 600;
+  margin-bottom: 1rem;
+}
+
+.featureGrid {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 1rem;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr));
+}
+
+.feature {
+  display: grid;
+  gap: 0.5rem;
+  align-content: start;
+  padding: 1.25rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--bg-raised);
+}
+
+.feature h3 {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 1.05rem;
+  font-weight: 600;
+}
+
+.feature p {
+  color: var(--ink-muted);
+}

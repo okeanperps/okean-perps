@@ -132,6 +132,10 @@ Without a fork, the fork tests are skipped.
 
 Indexes every market event on Elysium testnet or mainnet and serves it over a read-only HTTP API: see [indexer/README.md](indexer/README.md).
 
+## Web app
+
+The web app is a static Next.js site in `app/`; see `app/README.md`.
+
 ## Security
 
 Every security rule has a Foundry invariant test, and parts of the maths are proven symbolically:

@@ -1,0 +1,137 @@
+name: App
+
+on:
+  push:
+    branches: [dev, main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    name: App lint
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+
+      - name: Install
+        run: npm ci
+
+      - name: Lint and format
+        run: npm run lint
+
+  typecheck:
+    name: App typecheck
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - uses: foundry-rs/foundry-toolchain@v1
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+
+      - name: Build contracts
+        working-directory: contracts
+        run: forge build
+
+      - name: Install
+        run: npm ci
+
+      - name: Generate ABIs
+        run: npm run abis
+
+      - name: Typecheck
+        run: npm run typecheck
+
+  build:
+    name: App build
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - uses: foundry-rs/foundry-toolchain@v1
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+
+      - name: Build contracts
+        working-directory: contracts
+        run: forge build
+
+      - name: Install
+        run: npm ci
+
+      - name: Generate ABIs
+        run: npm run abis
+
+      - name: Build
+        run: |
+          cp .env.example .env.local
+          npm run build
+
+  tests:
+    name: App tests
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - uses: foundry-rs/foundry-toolchain@v1
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+
+      - name: Build contracts
+        working-directory: contracts
+        run: forge build
+
+      - name: Install
+        run: npm ci
+
+      - name: Generate ABIs
+        run: npm run abis
+
+      - name: Unit and component tests
+        run: npm test
+
+      - name: Build for Lighthouse
+        run: |
+          cp .env.example .env.local
+          npm run build
+
+      - name: Lighthouse (performance and accessibility at least 90)
+        run: npx --yes @lhci/cli@0.16.1 autorun
