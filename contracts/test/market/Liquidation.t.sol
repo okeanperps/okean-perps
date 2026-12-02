@@ -453,6 +453,58 @@ contract LiquidationTest is PerpMarketTestBase {
         assertEq(market.lpAssets(), v0 + m0 + ins0);
     }
 
+    // ------------------------------------------------------------- haircut
+
+    /// A partial cut whose profit is paid under a haircut can leave the account below
+    /// maintenance. The liquidation must then close in full with a single payout at the ratio
+    /// from before the call, as a close of the whole position would. A cut followed by a
+    /// second payout for the rest pays the second part at a better ratio, because the first
+    /// payout lowers claims by more than it lowers backing, and so overpays the winner.
+    function test_HaircutProfitPaidOnceAtPreCallRatio() public {
+        address erin = makeAddr("erin");
+        PerpMarket m = _newMarket(MarketTiers.Tier.Standard, MAX_OI);
+        _stake(m, 5000e6);
+        // dave long 10 at 100; erin long 300 at 10; bob short 300 at 100.
+        _deposit(m, dave, 320e6);
+        _buy(m, dave, 10e18);
+        adapter.setPrice(10e18);
+        _deposit(m, erin, 50_000e6);
+        _buy(m, erin, 300e18);
+        adapter.setPrice(100e18);
+        _deposit(m, bob, 10_000e6);
+        _sell(m, bob, 300e18);
+        // Funding drains dave's margin to zero.
+        vm.warp(block.timestamp + 1700 hours);
+        m.settleFunding(erin);
+        m.settleFunding(bob);
+        m.settleFunding(dave);
+        assertEq(m.margin(dave), 0);
+
+        // At 109 dave's only equity is 90 of profit, under 109 of maintenance; a close fills
+        // at 108. Winners' claims are about five times what can pay them.
+        adapter.setMark(109e18);
+        adapter.setRef(true, 108e18);
+        uint256 b = m.creatorStake() + m.lpAssets() + m.insurance();
+        uint256 c = m.traderClaims();
+        assertGt(c, 5 * b);
+        assertEq(m.equity(dave), 90e6);
+        assertTrue(m.isLiquidatable(dave));
+        // Before the haircut is counted, a partial cut would be enough.
+        uint256 n = _notional(10e18, 109e18);
+        uint256 cost = 100 + MarketMath.slippageBps(109e18, 108e18);
+        assertLt(MarketMath.liquidationCut(90e6, n, 1500, cost), n);
+
+        vm.prank(keeper);
+        IPerpMarket.LiquidationResult memory r = m.liquidate(dave);
+
+        // Never more than backing / claims from before the call, and exactly one payout at it.
+        assertLe(r.profitPaid * c, uint256(r.realizedPnl) * b, "winner overpaid");
+        assertEq(r.profitPaid, MarketMath.haircutPayout(80e6, b, c), "not one payout");
+        assertEq(r.sizeClosed, 10e18);
+        assertEq(r.sizeLeft, 0);
+        assertEq(r.realizedPnl, 80e6);
+    }
+
     // -------------------------------------------------------------- callers
 
     function test_AnyoneCanLiquidate() public {
@@ -520,8 +572,8 @@ contract LiquidationTest is PerpMarketTestBase {
             IPerpMarket.TradeResult memory c
         ) {
             assertEq(c.fillPrice, r.price, "different fill");
-            // A cut and its follow-up each round a loss up by at most one unit.
-            assertApproxEqAbs(c.realizedPnl, r.realizedPnl, 1, "different pnl");
+            assertEq(c.realizedPnl, r.realizedPnl, "different pnl");
+            assertEq(c.profitPaid, r.profitPaid, "different payout");
             assertGe(afterLiquidation + r.fee, market.margin(dave), "worse than own close");
         } catch {}
     }

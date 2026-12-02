@@ -599,9 +599,9 @@ contract MarketHandler is Test {
             r.sizeClosed * (int256(r.price) - int256(snap.entry));
         if (r.realizedPnl * SCALE > exact) ++worseThanCloseViolations;
         if (!snap.refOk && r.realizedPnl > 0) ++worseThanCloseViolations;
-        // Two cuts at most, each rounding a loss up by under one unit.
+        // Realized once, like a close: a loss rounds up by under one unit.
         bool clamped = !snap.refOk && exact > 0;
-        if (!clamped && r.realizedPnl * SCALE + 2 * SCALE <= exact) {
+        if (!clamped && r.realizedPnl * SCALE + SCALE <= exact) {
             ++worseThanCloseViolations;
         }
         int256 effect = r.realizedPnl > 0 ? int256(r.profitPaid) : r.realizedPnl;

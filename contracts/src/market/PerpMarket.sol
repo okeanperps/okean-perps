@@ -268,17 +268,14 @@ contract PerpMarket is IPerpMarket, MarketVault {
         (int256 eq, uint256 maint) = _health(pos.size, pos.entryPrice, margin[account], p.mark);
         if (eq >= SafeCast.toInt256(maint)) revert AccountHealthy(eq, maint);
 
-        // Cut back to the target. If a haircut or a clamped profit leaves the account below
-        // maintenance once the fee is paid, close the rest in the same call.
+        // Cut back to the target, or close in full if a haircut or a clamped profit would
+        // leave the account below maintenance once the fee is paid. The size is settled first
+        // and realized once, exactly as a close of that size would be.
         r.price = _worsePrice(pos.size, p);
-        _cut(account, pos, _cutSize(eq, pos.size, p.mark, r.price), p, r);
-        if (pos.size != 0) {
-            uint256 fee = Math.min(_liquidationFee(r.sizeClosed, p.mark), margin[account]);
-            (eq, maint) = _health(pos.size, pos.entryPrice, margin[account] - fee, p.mark);
-            if (eq < SafeCast.toInt256(maint)) {
-                _cut(account, pos, SignedMath.abs(pos.size), p, r);
-            }
-        }
+        uint256 abs = SignedMath.abs(pos.size);
+        uint256 cut = _cutSize(eq, pos.size, p.mark, r.price);
+        if (cut < abs && !_healthyAfterCut(account, pos, cut, p, r.price)) cut = abs;
+        _cut(account, pos, cut, p, r);
         r.sizeLeft = pos.size;
         _chargeLiquidationFee(account, p.mark, r);
 
@@ -374,6 +371,31 @@ contract PerpMarket is IPerpMarket, MarketVault {
         if (cut >= abs) return abs;
         uint256 left = MarketMath.notional(abs - cut, mark, Math.Rounding.Floor);
         return left < MIN_POSITION_NOTIONAL ? abs : cut;
+    }
+
+    /// @dev Whether cutting `amount` at `fill` leaves the account at or above maintenance
+    ///      after the fee, with profit clamped and paid under the haircut exactly as _cut
+    ///      would pay it. Changes nothing.
+    function _healthyAfterCut(
+        address account,
+        Position storage pos,
+        uint256 amount,
+        Prices memory p,
+        uint256 fill
+    ) internal view returns (bool) {
+        int256 closed = pos.size > 0 ? SafeCast.toInt256(amount) : -SafeCast.toInt256(amount);
+        int256 pnl = MarketMath.pnl(closed, pos.entryPrice, fill);
+        uint256 m = margin[account];
+        if (pnl > 0 && p.refOk) {
+            uint256 b = creatorStake + lpAssets + insurance;
+            m += MarketMath.haircutPayout(SignedMath.abs(pnl), b, traderClaims());
+        } else if (pnl < 0) {
+            uint256 loss = SignedMath.abs(pnl);
+            m = m > loss ? m - loss : 0;
+        }
+        m -= Math.min(_liquidationFee(closed, p.mark), m);
+        (int256 eq, uint256 maint) = _health(pos.size - closed, pos.entryPrice, m, p.mark);
+        return eq >= SafeCast.toInt256(maint);
     }
 
     /// @dev Closes `amount` of the account's position at `r.price`, realizing its PnL as a
