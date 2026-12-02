@@ -19,6 +19,15 @@ library MarketMath {
     uint256 internal constant FEE_TREASURY_BPS = 2000;
     uint256 internal constant FEE_CREATOR_BPS = 1000;
 
+    /// @notice Liquidation fee: 1% of the liquidated notional at the mark.
+    uint256 internal constant LIQUIDATION_FEE_BPS = 100;
+    /// @notice The caller's half of a liquidation fee is capped at 100 USDC; the rest goes to
+    ///         insurance.
+    uint256 internal constant LIQUIDATION_BOUNTY_CAP = 100e6;
+    /// @notice Paid from insurance, when it holds it, to whoever liquidates an account whose
+    ///         margin cannot pay a fee: 5 USDC.
+    uint256 internal constant UNDERWATER_BOUNTY = 5e6;
+
     /// @notice USDC value of `absSize` tokens at `price`.
     function notional(uint256 absSize, uint256 price, Math.Rounding rounding)
         internal
@@ -150,5 +159,46 @@ library MarketMath {
     {
         if (claims <= backing) return Math.min(owed, backing);
         return Math.min(Math.mulDiv(owed, backing, claims), backing);
+    }
+
+    /// @notice Notional to cut from a position of `notional_` with `equity`, so what is left
+    ///         holds `targetBps` of its notional after paying `costBps` on the cut (fee plus
+    ///         fill below the mark): the smallest `x` with
+    ///         `equity - cost * x >= target * (notional_ - x)`, rounded up. Returns the whole
+    ///         `notional_` when equity is gone, when cutting costs as much as it frees, or when
+    ///         no partial cut is enough.
+    function liquidationCut(int256 equity, uint256 notional_, uint256 targetBps, uint256 costBps)
+        internal
+        pure
+        returns (uint256)
+    {
+        if (equity <= 0) return notional_;
+        uint256 held = SafeCast.toUint256(equity) * BPS;
+        uint256 required = targetBps * notional_;
+        if (held >= required) return 0;
+        if (targetBps <= costBps) return notional_;
+        return Math.min(Math.ceilDiv(required - held, targetBps - costBps), notional_);
+    }
+
+    /// @notice Liquidation fee on `notional_`. Rounded up.
+    function liquidationFee(uint256 notional_) internal pure returns (uint256) {
+        return Math.mulDiv(notional_, LIQUIDATION_FEE_BPS, BPS, Math.Rounding.Ceil);
+    }
+
+    /// @notice Splits a liquidation fee: half to the caller, capped, and the rest (with the odd
+    ///         unit) to insurance.
+    function splitLiquidationFee(uint256 fee)
+        internal
+        pure
+        returns (uint256 bounty, uint256 toInsurance)
+    {
+        bounty = Math.min(fee / 2, LIQUIDATION_BOUNTY_CAP);
+        toInsurance = fee - bounty;
+    }
+
+    /// @notice Distance of `fill` from `mark`, in basis points of the mark. Rounded up.
+    function slippageBps(uint256 mark, uint256 fill) internal pure returns (uint256) {
+        uint256 diff = mark > fill ? mark - fill : fill - mark;
+        return Math.mulDiv(diff, BPS, mark, Math.Rounding.Ceil);
     }
 }

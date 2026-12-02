@@ -24,6 +24,25 @@ interface IPerpMarket is IMarketVault {
         uint256 skewFee;
     }
 
+    struct LiquidationResult {
+        /// Size taken off, signed like the position (positive when a long was cut).
+        int256 sizeClosed;
+        /// Size the account holds afterwards; zero after a full close.
+        int256 sizeLeft;
+        /// Price the cut filled at: the price the trader's own close would get.
+        uint256 price;
+        /// PnL realized on the cut, after any clamp, before any haircut.
+        int256 realizedPnl;
+        /// Profit actually paid: realizedPnl, or less under a haircut. Zero for a loss.
+        uint256 profitPaid;
+        /// Liquidation fee taken from the account's margin.
+        uint256 fee;
+        /// Paid to the caller: its share of the fee, or the underwater bounty.
+        uint256 bounty;
+        /// Part of the bounty paid from insurance (the underwater bounty), else zero.
+        uint256 insuranceBounty;
+    }
+
     error UnsupportedCollateral();
     error InvalidMaxOpenInterest(uint256 maxOpenInterest);
     error ZeroSize();
@@ -38,6 +57,8 @@ interface IPerpMarket is IMarketVault {
     error PositionBelowMinimum(uint256 notional);
     error WithdrawTooLarge(uint256 requested, uint256 available);
     error CreatorStakeBelowMinimum(uint256 stake, uint256 minimum);
+    error LiquidationsPaused();
+    error AccountHealthy(int256 equity, uint256 maintenance);
 
     event MarginDeposited(address indexed account, uint256 amount);
     event MarginWithdrawn(address indexed account, uint256 amount);
@@ -52,6 +73,17 @@ interface IPerpMarket is IMarketVault {
         uint256 skewFee
     );
     event FundingSettled(address indexed account, int256 owed);
+    event Liquidated(
+        address indexed account,
+        address indexed liquidator,
+        int256 sizeClosed,
+        int256 sizeLeft,
+        uint256 price,
+        int256 realizedPnl,
+        uint256 fee,
+        uint256 bounty,
+        uint256 insuranceBounty
+    );
 
     /// @notice Adds USDC margin to the caller's account.
     function depositMargin(uint256 amount) external;
@@ -70,6 +102,27 @@ interface IPerpMarket is IMarketVault {
     /// @notice Brings `account`'s funding up to date. Anyone may call it.
     function settleFunding(address account) external;
 
+    /// @notice Liquidates `account` if its equity is below maintenance at the mark, after
+    ///         settling its funding. Anyone may call it, the account itself included; runs in
+    ///         every price state except paused.
+    ///
+    ///         The position is cut back to the tier's liquidation target (equity as a share
+    ///         of what is left), or closed in full when no partial cut is enough or the rest
+    ///         would be under the minimum position. The cut fills at the price the trader's
+    ///         own close would get, with the same profit clamp, and pays a 1% fee on the cut
+    ///         notional at the mark instead of trading and skew fees, capped at the margin
+    ///         left. Half the fee, up to 100 USDC, goes to the caller, the rest to insurance.
+    ///         When no fee can be charged, the caller is paid 5 USDC from insurance if it
+    ///         holds it after covering the account's bad debt.
+    function liquidate(address account) external returns (LiquidationResult memory);
+
+    /// @notice True when liquidate(account) would succeed now: a position, a price that is
+    ///         not paused, and equity below maintenance.
+    function isLiquidatable(address account) external view returns (bool);
+
+    /// @notice Equity, as a share of notional, a partial liquidation restores.
+    function liquidationTargetBps() external view returns (uint256);
+
     function positions(address account)
         external
         view
@@ -81,8 +134,10 @@ interface IPerpMarket is IMarketVault {
 
     function pendingFunding(address account) external view returns (int256);
 
+    /// @notice Margin as settling funding now would leave it, plus unrealized PnL at the mark.
     function equity(address account) external view returns (int256);
 
+    /// @notice Position notional at the mark times the tier's maintenance rate, rounded up.
     function maintenanceMargin(address account) external view returns (uint256);
 
     function skewCap() external view returns (uint256);

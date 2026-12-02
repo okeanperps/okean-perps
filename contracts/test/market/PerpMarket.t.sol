@@ -136,6 +136,7 @@ contract PerpMarketTest is PerpMarketTestBase {
         assertEq(g.maxFundingBpsPerHour, 10);
         assertEq(g.maxSkewFeeBps, 50);
         assertEq(g.minCreatorStake, 2000e6);
+        assertEq(g.liquidationTargetBps, 2500);
         MarketTiers.Params memory s = MarketTiers.params(MarketTiers.Tier.Standard);
         assertEq(s.maxLeverage, 5);
         assertEq(s.maintenanceMarginBps, 1000);
@@ -143,6 +144,7 @@ contract PerpMarketTest is PerpMarketTestBase {
         assertEq(s.maxFundingBpsPerHour, 10);
         assertEq(s.maxSkewFeeBps, 50);
         assertEq(s.minCreatorStake, 5000e6);
+        assertEq(s.liquidationTargetBps, 1500);
     }
 
     function test_RevertsOnZeroAddresses() public {

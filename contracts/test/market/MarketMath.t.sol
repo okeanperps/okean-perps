@@ -266,4 +266,132 @@ contract MarketMathTest is Test {
             MarketMath.haircutPayout(owed, bLow, cHigh), MarketMath.haircutPayout(owed, bLow, cLow)
         );
     }
+
+    // ----------------------------------------------------------- liquidation
+
+    function test_LiquidationConstants() public pure {
+        assertEq(MarketMath.LIQUIDATION_FEE_BPS, 100);
+        assertEq(MarketMath.LIQUIDATION_BOUNTY_CAP, 100e6);
+        assertEq(MarketMath.UNDERWATER_BOUNTY, 5e6);
+    }
+
+    function test_LiquidationCut() public pure {
+        // 791.5 of equity on 8,300 of notional, restored to 15% with 1% of cost per unit cut:
+        // (0.15 * 8,300 - 791.5) / 0.14 = 3,239.285714..., rounded up.
+        assertEq(MarketMath.liquidationCut(791.5e6, 8300e6, 1500, 100), 3_239_285_715);
+        // No equity left: the whole position.
+        assertEq(MarketMath.liquidationCut(0, 8300e6, 1500, 100), 8300e6);
+        assertEq(MarketMath.liquidationCut(-1, 8300e6, 1500, 100), 8300e6);
+        // Each unit cut costs at least what it frees: the whole position.
+        assertEq(MarketMath.liquidationCut(500e6, 8300e6, 1500, 1500), 8300e6);
+        assertEq(MarketMath.liquidationCut(500e6, 8300e6, 1500, 1600), 8300e6);
+        // Equity below the cost of cutting everything: the whole position.
+        assertEq(MarketMath.liquidationCut(80e6, 8300e6, 1500, 100), 8300e6);
+        // Already at the target: nothing to cut.
+        assertEq(MarketMath.liquidationCut(1245e6, 8300e6, 1500, 100), 0);
+    }
+
+    /// A partial cut restores the target exactly as the maths sees it, and is the smallest
+    /// cut that does; a full cut only when no partial cut can.
+    function testFuzz_LiquidationCutRestoresTarget(
+        int64 equity,
+        uint64 notional,
+        uint16 targetBps,
+        uint16 costBps
+    ) public pure {
+        uint256 n = bound(notional, 1, type(uint64).max);
+        uint256 t = bound(targetBps, 1, 5000);
+        uint256 c = bound(costBps, 0, 6000);
+        int256 e = bound(int256(equity), -int256(n), int256(n));
+        uint256 x = MarketMath.liquidationCut(e, n, t, c);
+
+        assertLe(x, n, "cut exceeds position");
+        int256 lhs = e * int256(BPS);
+        int256 tn = int256(t * n);
+        if (x == 0) {
+            // Nothing to cut only when the target already holds.
+            assertGe(lhs, tn, "target not met without a cut");
+        } else if (x < n) {
+            assertGt(e, 0);
+            assertGt(t, c);
+            // E - c x >= T (N - x), in basis points.
+            assertGe(lhs + int256((t - c) * x), tn, "target not restored");
+            assertLt(lhs + int256((t - c) * (x - 1)), tn, "cut not minimal");
+        } else if (e > 0 && t > c) {
+            // Full only when even cutting everything would not reach the target.
+            assertLt(lhs + int256((t - c) * (n - 1)), tn, "full cut without need");
+        }
+    }
+
+    /// The cut never shrinks as equity falls or as the cost of cutting rises.
+    function testFuzz_LiquidationCutGrowsAsEquityFalls(
+        int64 e1,
+        int64 e2,
+        uint64 notional,
+        uint16 cost1,
+        uint16 cost2
+    ) public pure {
+        uint256 n = bound(notional, 1, type(uint64).max);
+        int256 a = bound(int256(e1), -int256(n), int256(n));
+        int256 b = bound(int256(e2), -int256(n), int256(n));
+        (int256 lo, int256 hi) = a < b ? (a, b) : (b, a);
+        uint256 c1 = bound(cost1, 0, 2000);
+        uint256 c2 = bound(cost2, 0, 2000);
+        (uint256 cLo, uint256 cHi) = c1 < c2 ? (c1, c2) : (c2, c1);
+        assertGe(
+            MarketMath.liquidationCut(lo, n, 1500, cLo), MarketMath.liquidationCut(hi, n, 1500, cLo)
+        );
+        assertGe(
+            MarketMath.liquidationCut(lo, n, 1500, cHi), MarketMath.liquidationCut(lo, n, 1500, cLo)
+        );
+    }
+
+    function test_LiquidationFee() public pure {
+        assertEq(MarketMath.liquidationFee(10_000e6), 100e6);
+        assertEq(MarketMath.liquidationFee(1), 1); // rounds up
+        assertEq(MarketMath.liquidationFee(0), 0);
+    }
+
+    function testFuzz_LiquidationFeeRoundsUp(uint128 notional) public pure {
+        uint256 fee = MarketMath.liquidationFee(notional);
+        assertGe(fee * BPS, uint256(notional) * 100);
+        if (fee > 0) assertLt((fee - 1) * BPS, uint256(notional) * 100);
+    }
+
+    function test_LiquidationFeeSplit() public pure {
+        (uint256 bounty, uint256 toInsurance) = MarketMath.splitLiquidationFee(32_392_858);
+        assertEq(bounty, 16_196_429);
+        assertEq(toInsurance, 16_196_429);
+        // Odd unit to insurance.
+        (bounty, toInsurance) = MarketMath.splitLiquidationFee(3);
+        assertEq(bounty, 1);
+        assertEq(toInsurance, 2);
+        // Bounty capped at 100 USDC, the rest to insurance.
+        (bounty, toInsurance) = MarketMath.splitLiquidationFee(500e6);
+        assertEq(bounty, 100e6);
+        assertEq(toInsurance, 400e6);
+    }
+
+    function testFuzz_LiquidationFeeSplit(uint128 fee) public pure {
+        (uint256 bounty, uint256 toInsurance) = MarketMath.splitLiquidationFee(fee);
+        assertEq(bounty + toInsurance, fee);
+        assertLe(bounty * 2, fee);
+        assertLe(bounty, 100e6);
+        assertGe(toInsurance, bounty);
+    }
+
+    function test_SlippageBps() public pure {
+        assertEq(MarketMath.slippageBps(100e18, 100e18), 0);
+        assertEq(MarketMath.slippageBps(100e18, 98e18), 200);
+        assertEq(MarketMath.slippageBps(100e18, 102e18), 200);
+        assertEq(MarketMath.slippageBps(100e18, 100e18 - 1), 1); // rounds up
+    }
+
+    function testFuzz_SlippageBpsRoundsUp(uint96 mark, uint96 fill) public pure {
+        vm.assume(mark > 0);
+        uint256 s = MarketMath.slippageBps(mark, fill);
+        uint256 diff = mark > fill ? uint256(mark) - fill : uint256(fill) - mark;
+        assertGe(s * uint256(mark), diff * BPS);
+        if (s > 0) assertLt((s - 1) * uint256(mark), diff * BPS);
+    }
 }

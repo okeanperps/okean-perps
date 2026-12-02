@@ -23,6 +23,9 @@ library MarketTiers {
         uint256 maxSkewFeeBps;
         /// Creator's first-loss stake (USDC) the market needs before any position can open.
         uint256 minCreatorStake;
+        /// Equity, as a share of notional, a partial liquidation restores: midway between
+        /// maintenance and initial margin.
+        uint256 liquidationTargetBps;
     }
 
     function params(Tier tier) internal pure returns (Params memory) {
@@ -33,7 +36,8 @@ library MarketTiers {
                 skewCapRatioBps: 5000,
                 maxFundingBpsPerHour: 10,
                 maxSkewFeeBps: 50,
-                minCreatorStake: 2000e6
+                minCreatorStake: 2000e6,
+                liquidationTargetBps: 2500
             });
         }
         return Params({
@@ -42,7 +46,8 @@ library MarketTiers {
             skewCapRatioBps: 10_000,
             maxFundingBpsPerHour: 10,
             maxSkewFeeBps: 50,
-            minCreatorStake: 5000e6
+            minCreatorStake: 5000e6,
+            liquidationTargetBps: 1500
         });
     }
 }

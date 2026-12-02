@@ -8,17 +8,36 @@ import {PerpMarket} from "../../src/market/PerpMarket.sol";
 import {IPerpMarket} from "../../src/market/IPerpMarket.sol";
 import {IMarketVault} from "../../src/market/IMarketVault.sol";
 import {MarketTiers} from "../../src/market/MarketTiers.sol";
+import {MarketMath} from "../../src/market/MarketMath.sol";
 import {IPriceAdapter, PriceStatus} from "../../src/pricing/IPriceAdapter.sol";
 import {TestUSDC} from "../../src/test-tokens/TestUSDC.sol";
 import {MockPriceAdapter} from "../mocks/MockPriceAdapter.sol";
 
 /// @notice Drives one market through random deposits, trades, closes, withdrawals, funding
-///         settlements, creator stake and liquidity moves, fee claims, price moves,
-///         price-status changes and time. Checks rounding, fill and payout rules on every
-///         call and counts anything that breaks them.
+///         settlements, liquidations, creator stake and liquidity moves, fee claims, price
+///         moves, price-status changes and time. Checks rounding, fill and payout rules on
+///         every call and counts anything that breaks them.
 contract MarketHandler is Test {
     int256 internal constant SCALE = 1e30;
     uint256 internal constant BPS = 10_000;
+    /// Standard tier maintenance margin.
+    uint256 internal constant MAINTENANCE_BPS = 1000;
+
+    struct LiquidationSnapshot {
+        int256 size;
+        uint256 entry;
+        uint256 margin;
+        uint256 insurance;
+        uint256 badDebt;
+        uint256 callerBalance;
+        uint256 mark;
+        bool refOk;
+        uint256 ref;
+        PriceStatus status;
+        bool unhealthy;
+        uint256 backing;
+        uint256 claims;
+    }
 
     PerpMarket public market;
     TestUSDC public usdc;
@@ -44,6 +63,21 @@ contract MarketHandler is Test {
     uint256 public capitalOut;
     uint256 public payoutViolations;
 
+    address public keeper;
+    uint256 public liquidations;
+    uint256 public partialLiquidations;
+    uint256 public fullLiquidations;
+    uint256 public underwaterLiquidations;
+    uint256 public healthyLiquidations;
+    uint256 public missedLiquidations;
+    uint256 public healthViewViolations;
+    uint256 public partialHealthViolations;
+    uint256 public worseThanCloseViolations;
+    uint256 public liquidationPayoutViolations;
+    uint256 public liquidationFees;
+    uint256 public liquidationBountiesPaid;
+    uint256 public insuranceBountiesPaid;
+
     constructor(
         PerpMarket market_,
         TestUSDC usdc_,
@@ -58,6 +92,7 @@ contract MarketHandler is Test {
         creator = creator_;
         traders = [makeAddr("trader0"), makeAddr("trader1"), makeAddr("trader2")];
         lps = [backer_, makeAddr("lp1")];
+        keeper = makeAddr("keeper");
     }
 
     function lp(uint256 i) public view returns (address) {
@@ -218,9 +253,14 @@ contract MarketHandler is Test {
         } catch {}
     }
 
+    /// Closes `who`'s position, or the next trader's that holds one.
     function close(uint256 who) external {
         address t = trader(who);
         (int256 s0,,) = market.positions(t);
+        for (uint256 i = 1; i < 3 && s0 == 0; ++i) {
+            t = trader(who + i);
+            (s0,,) = market.positions(t);
+        }
         if (s0 == 0) return;
         (uint256 b, uint256 c) = _backingAndClaims(t);
         uint256 e0;
@@ -291,6 +331,309 @@ contract MarketHandler is Test {
             ++forbiddenSuccesses;
         } catch {}
         vm.stopPrank();
+    }
+
+    // --------------------------------------------------------- liquidation
+
+    /// Anyone may call: a keeper, a backer, the creator, another backer or the account itself.
+    function _caller(uint256 seed, address t) internal view returns (address) {
+        uint256 r = seed % 5;
+        if (r == 0) return keeper;
+        if (r == 1) return backer;
+        if (r == 2) return creator;
+        if (r == 3) return lp(1);
+        return t;
+    }
+
+    function liquidate(uint256 who, uint256 callerSeed) external {
+        address t = trader(who);
+        _liquidate(t, _caller(callerSeed, t));
+    }
+
+    /// Moves the price so the largest position's equity lands at `kBps` of maintenance, lags
+    /// the reference, then liquidates. A third of the time underwater (-150% to -0.01%), a
+    /// third between 30% and 95% where a partial cut is possible, a third anywhere up to 99%.
+    /// Opens a position first if nobody holds one, and lifts a pause, so every call reaches a
+    /// liquidation; the paused path is left to `liquidate` and `setStatus`.
+    function pushAndLiquidate(
+        uint256 who,
+        uint256 mode,
+        int256 kBps,
+        uint256 refBps,
+        uint256 callerSeed
+    ) external {
+        if (adapter.status() == PriceStatus.Paused) {
+            adapter.setStatus(callerSeed % 2 == 0 ? PriceStatus.Live : PriceStatus.CloseOnly);
+        }
+        address t = _largestPosition();
+        if (t == address(0)) t = _openFor(trader(who), refBps);
+        if (t == address(0)) return;
+        _withdrawFree(t);
+        uint256 r = mode % 3;
+        int256 k = r == 0
+            ? bound(kBps, -15_000, -1)
+            : (r == 1 ? bound(kBps, 3000, 9500) : bound(kBps, -15_000, 9900));
+        uint256 price = _priceForEquity(t, k);
+        if (price < 1e18 || price > 1e21) return;
+        adapter.setPrice(price);
+        uint256 off = Math.mulDiv(price, bound(refBps, 0, 300), BPS);
+        if (refBps % 4 != 0) {
+            adapter.setRef(true, refBps % 2 == 0 ? price + off : price - off);
+        } else if (refBps % 8 == 0) {
+            adapter.setRef(false, 0);
+        }
+        _liquidate(t, _caller(callerSeed, t));
+    }
+
+    /// A partial liquidation in every run: opens a fresh 3x position for `who` on the side
+    /// that does not widen skew, takes out its free margin, moves the price until equity is
+    /// 80% to 99% of maintenance (just below it), with the reference at the mark, and
+    /// liquidates. At that depth the cut is about 35% to 50% of a position of at least 3,000
+    /// USDC, so it is always partial. Price, creator stake and backing are first brought back
+    /// to a state where a position can open.
+    function liquidateJustBelowMaintenance(
+        uint256 who,
+        uint256 amount,
+        int256 depthBps,
+        uint256 callerSeed
+    ) external {
+        address t = trader(who);
+        adapter.setStatus(PriceStatus.Live);
+        adapter.setPrice(adapter.lastPrice());
+        _readyToOpen(who);
+        (int256 s,,) = market.positions(t);
+        if (s != 0) this.close(who);
+
+        amount = bound(amount, 1000e6, 10_000e6);
+        deal(address(usdc), t, amount);
+        vm.startPrank(t);
+        usdc.approve(address(market), amount);
+        market.depositMargin(amount);
+        vm.stopPrank();
+        usdcIn += amount;
+
+        // A long needs room for the price to fall, a short for it to rise; otherwise take
+        // the thin side.
+        uint256 mark = adapter.lastPrice();
+        int256 skew = int256(market.longSize()) - int256(market.shortSize());
+        bool buy = skew == 0 ? callerSeed % 2 == 0 : skew < 0;
+        if (mark < 2e18) buy = false;
+        else if (mark > 5e20) buy = true;
+        uint256 size = Math.mulDiv(amount * 3, 1e30, adapter.lastPrice());
+        _trade(t, buy ? int256(size) : -int256(size));
+        (s,,) = market.positions(t);
+        if (s == 0) return;
+
+        _withdrawFree(t);
+        uint256 price = _priceForEquity(t, bound(depthBps, 8000, 9900));
+        if (price < 1e18 || price > 1e21) return;
+        adapter.setPrice(price);
+        _liquidate(t, _caller(callerSeed, t));
+    }
+
+    /// Tops the creator stake up to the tier minimum and backing up to 50,000 USDC, so a
+    /// position can open after losses have drained the vault.
+    function _readyToOpen(uint256 who) internal {
+        uint256 held = market.creatorStake();
+        if (held < 5000e6) this.stake(5000e6 - held);
+        if (market.backing() < 50_000e6) this.provideLiquidity(who, 100_000e6);
+    }
+
+    /// Takes out all of `t`'s free margin, leaving it at initial margin, so a price move in
+    /// range can bring it to any point around maintenance.
+    function _withdrawFree(address t) internal {
+        uint256 free = market.withdrawable(t);
+        if (free == 0) return;
+        vm.prank(t);
+        try market.withdrawMargin(free) {
+            usdcOut += free;
+        } catch {
+            ++withdrawReverts;
+        }
+    }
+
+    /// Deposits for `t` and opens a long or short of 3x its margin at a live price.
+    function _openFor(address t, uint256 seed) internal returns (address) {
+        uint256 amount = bound(seed, 1000e6, 20_000e6);
+        deal(address(usdc), t, amount);
+        vm.startPrank(t);
+        usdc.approve(address(market), amount);
+        market.depositMargin(amount);
+        vm.stopPrank();
+        usdcIn += amount;
+        adapter.setStatus(PriceStatus.Live);
+        adapter.setPrice(adapter.lastPrice());
+        uint256 size = Math.mulDiv(market.margin(t) * 3, 1e30, adapter.lastPrice());
+        _trade(t, seed % 2 == 0 ? int256(size) : -int256(size));
+        (int256 s,,) = market.positions(t);
+        return s == 0 ? address(0) : t;
+    }
+
+    function _largestPosition() internal view returns (address largest) {
+        uint256 most;
+        for (uint256 i; i < 3; ++i) {
+            (int256 s,,) = market.positions(traders[i]);
+            uint256 abs = uint256(s > 0 ? s : -s);
+            if (abs > most) (most, largest) = (abs, traders[i]);
+        }
+    }
+
+    /// The mark at which `t`'s equity, after settling funding, is `kBps` of maintenance.
+    /// Zero when there is no such price.
+    function _priceForEquity(address t, int256 kBps) internal returns (uint256) {
+        (int256 s, uint256 e,) = market.positions(t);
+        if (s == 0) return 0;
+        market.settleFunding(t);
+        int256 m = int256(market.margin(t)) * SCALE;
+        int256 k = kBps * int256(MAINTENANCE_BPS);
+        int256 abs = s > 0 ? s : -s;
+        int256 bps2 = int256(BPS * BPS);
+        // Long:  m + S (P - e) = k r S P  =>  P = (S e - m) / (S (1 - k r)).
+        // Short: m - S (P - e) = k r S P  =>  P = (m + S e) / (S (1 + k r)).
+        int256 num = s > 0 ? abs * int256(e) - m : m + abs * int256(e);
+        if (num <= 0) return 0;
+        return uint256(num * bps2 / (abs * (s > 0 ? bps2 - k : bps2 + k)));
+    }
+
+    function _liquidate(address t, address caller) internal {
+        (int256 s0,,) = market.positions(t);
+        if (s0 == 0) return;
+        LiquidationSnapshot memory snap = _snapshot(t, caller);
+
+        vm.prank(caller);
+        try market.liquidate(t) returns (IPerpMarket.LiquidationResult memory r) {
+            ++liquidations;
+            if (!snap.unhealthy || snap.status == PriceStatus.Paused) ++healthyLiquidations;
+            uint256 paid = usdc.balanceOf(caller) - snap.callerBalance;
+            usdcOut += paid;
+            liquidationBountiesPaid += paid;
+            liquidationFees += r.fee;
+            insuranceBountiesPaid += r.insuranceBounty;
+            if (paid != r.bounty) ++liquidationPayoutViolations;
+            _checkLiquidationShape(t, snap, r);
+            _checkLiquidationPnl(t, snap, r);
+            _checkLiquidationFee(snap, r);
+            IPerpMarket.TradeResult memory asTrade;
+            asTrade.realizedPnl = r.realizedPnl;
+            asTrade.profitPaid = r.profitPaid;
+            _checkPayout(asTrade, snap.backing, snap.claims);
+        } catch {
+            if (snap.unhealthy && snap.status != PriceStatus.Paused) ++missedLiquidations;
+        }
+    }
+
+    /// Settles funding, then records everything a liquidation in this block will see. Health
+    /// is recomputed here from the position and the mark, and must match the market's views.
+    function _snapshot(address t, address caller)
+        internal
+        returns (LiquidationSnapshot memory snap)
+    {
+        (snap.backing, snap.claims) = _backingAndClaims(t);
+        (snap.size, snap.entry,) = market.positions(t);
+        snap.margin = market.margin(t);
+        snap.insurance = market.insurance();
+        snap.badDebt = market.badDebt();
+        snap.callerBalance = usdc.balanceOf(caller);
+        snap.mark = adapter.lastPrice();
+        snap.refOk = adapter.refOk() && adapter.refPrice() != 0;
+        snap.ref = adapter.refPrice();
+        snap.status = adapter.status();
+
+        (int256 eq, uint256 maint) = _health(snap.size, snap.entry, snap.margin, snap.mark);
+        if (market.equity(t) != eq || market.maintenanceMargin(t) != maint) {
+            ++healthViewViolations;
+        }
+        snap.unhealthy = eq < int256(maint);
+        if (market.isLiquidatable(t) != (snap.unhealthy && snap.status != PriceStatus.Paused)) {
+            ++healthViewViolations;
+        }
+    }
+
+    function _health(int256 size, uint256 entry, uint256 m, uint256 mark)
+        internal
+        pure
+        returns (int256 eq, uint256 maint)
+    {
+        uint256 abs = uint256(size > 0 ? size : -size);
+        eq = int256(m) + MarketMath.pnl(size, entry, mark);
+        uint256 n = Math.mulDiv(abs, mark, 1e30, Math.Rounding.Ceil);
+        maint = Math.mulDiv(n, MAINTENANCE_BPS, BPS, Math.Rounding.Ceil);
+    }
+
+    /// Sizes add up, the fill is the close price, and a partial cut leaves the account at or
+    /// above maintenance with at least the minimum position.
+    function _checkLiquidationShape(
+        address t,
+        LiquidationSnapshot memory snap,
+        IPerpMarket.LiquidationResult memory r
+    ) internal {
+        (int256 s1, uint256 e1,) = market.positions(t);
+        bool sameSide = snap.size > 0 ? r.sizeClosed > 0 : r.sizeClosed < 0;
+        bool leftSide = r.sizeLeft == 0 || (snap.size > 0) == (r.sizeLeft > 0);
+        if (r.sizeClosed + r.sizeLeft != snap.size || s1 != r.sizeLeft || !sameSide || !leftSide) {
+            ++worseThanCloseViolations;
+        }
+        _checkFill(snap.size < 0, r.price, snap.mark, snap.refOk, snap.ref);
+
+        if (r.sizeLeft == 0) {
+            ++fullLiquidations;
+            if (market.margin(t) == 0 && r.fee == 0) ++underwaterLiquidations;
+            return;
+        }
+        ++partialLiquidations;
+        (int256 eq1, uint256 maint1) = _health(r.sizeLeft, e1, market.margin(t), snap.mark);
+        if (eq1 < int256(maint1)) ++partialHealthViolations;
+        uint256 left = uint256(r.sizeLeft > 0 ? r.sizeLeft : -r.sizeLeft);
+        if (Math.mulDiv(left, snap.mark, 1e30) < 10e6) ++partialHealthViolations;
+    }
+
+    /// Never worse than the trader closing the same size at the same moment, plus the fee:
+    /// PnL is realized at the close price within rounding (profit clamped without a readable
+    /// reference), and margin changes by exactly that PnL, as paid, minus the fee.
+    function _checkLiquidationPnl(
+        address t,
+        LiquidationSnapshot memory snap,
+        IPerpMarket.LiquidationResult memory r
+    ) internal {
+        int256 exact =
+            r.sizeClosed * (int256(r.price) - int256(snap.entry));
+        if (r.realizedPnl * SCALE > exact) ++worseThanCloseViolations;
+        if (!snap.refOk && r.realizedPnl > 0) ++worseThanCloseViolations;
+        // Two cuts at most, each rounding a loss up by under one unit.
+        bool clamped = !snap.refOk && exact > 0;
+        if (!clamped && r.realizedPnl * SCALE + 2 * SCALE <= exact) {
+            ++worseThanCloseViolations;
+        }
+        int256 effect = r.realizedPnl > 0 ? int256(r.profitPaid) : r.realizedPnl;
+        int256 expected = int256(snap.margin) + effect;
+        if (expected < 0) expected = 0;
+        if (int256(market.margin(t)) + int256(r.fee) != expected) ++worseThanCloseViolations;
+    }
+
+    /// The fee is 1% of the liquidated notional at the mark at most; the bounty is half of it,
+    /// capped, or the flat underwater bounty when no fee could be charged and insurance
+    /// still holds it after covering bad debt. Insurance receives exactly the rest.
+    function _checkLiquidationFee(
+        LiquidationSnapshot memory snap,
+        IPerpMarket.LiquidationResult memory r
+    ) internal {
+        uint256 closed = uint256(r.sizeClosed > 0 ? r.sizeClosed : -r.sizeClosed);
+        uint256 n = Math.mulDiv(closed, snap.mark, 1e30, Math.Rounding.Ceil);
+        if (r.fee * BPS > n * 100 + BPS) ++liquidationPayoutViolations;
+        uint256 feeBounty = r.bounty - r.insuranceBounty;
+        if (feeBounty * 2 > r.fee || feeBounty > 100e6) ++liquidationPayoutViolations;
+        if (r.insuranceBounty != 0 && (r.insuranceBounty != 5e6 || r.fee != 0)) {
+            ++liquidationPayoutViolations;
+        }
+        if (r.realizedPnl > 0) return; // a paid profit may draw on insurance too
+
+        uint256 debt = market.badDebt() - snap.badDebt;
+        uint256 mid = snap.insurance - Math.min(debt, snap.insurance);
+        bool flat = r.fee == 0 && mid >= 5e6;
+        if (r.insuranceBounty != (flat ? 5e6 : 0)) ++liquidationPayoutViolations;
+        if (market.insurance() != mid + r.fee - feeBounty - r.insuranceBounty) {
+            ++liquidationPayoutViolations;
+        }
     }
 
     // ------------------------------------------------------- price and time
@@ -542,16 +885,49 @@ contract PerpMarketInvariantTest is Test {
         assertLe(market.haircutRatio(), 1e18);
     }
 
-    /// Every run must open and close real positions and take liquidity, so the invariants
-    /// above can never pass on an empty book.
+    function invariant_OpenInterestWithinCap() public view {
+        assertEq(handler.capViolations(), 0);
+    }
+
+    /// Only an account below maintenance at the mark is ever liquidated, every such account
+    /// can be, and the market's health views match health recomputed from the position.
+    function invariant_NeverLiquidatedWhileHealthy() public view {
+        assertEq(handler.healthyLiquidations(), 0, "healthy account liquidated");
+        assertEq(handler.missedLiquidations(), 0, "unhealthy account could not be liquidated");
+        assertEq(handler.healthViewViolations(), 0, "health views disagree");
+    }
+
+    /// A partial liquidation leaves the account at or above maintenance, above the minimum.
+    function invariant_PartialLiquidationRestoresMaintenance() public view {
+        assertEq(handler.partialHealthViolations(), 0);
+    }
+
+    /// A liquidation fills at the close price and costs the trader nothing beyond what
+    /// closing the same size would, plus the liquidation fee.
+    function invariant_LiquidationNeverWorseThanClose() public view {
+        assertEq(handler.worseThanCloseViolations(), 0);
+    }
+
+    /// Liquidation payouts never exceed the fees collected plus insurance used for flat
+    /// underwater bounties, and a flat bounty is only paid from insurance that holds it.
+    function invariant_LiquidationPayoutsCovered() public view {
+        assertEq(handler.liquidationPayoutViolations(), 0);
+        assertLe(
+            handler.liquidationBountiesPaid(),
+            handler.liquidationFees() + handler.insuranceBountiesPaid(),
+            "bounties exceed fees and flat bounties"
+        );
+    }
+
+    /// Every run must open and close real positions, take liquidity, and liquidate in part,
+    /// in full and underwater, so no invariant above can pass without exercising them.
     function afterInvariant() public view {
         assertGt(handler.trades(), 0, "no successful trade in this run");
         assertGt(handler.closes(), 0, "no successful close in this run");
         assertGt(handler.lpDeposits(), 0, "no liquidity deposit in this run");
-    }
-
-    function invariant_OpenInterestWithinCap() public view {
-        assertEq(handler.capViolations(), 0);
+        assertGt(handler.partialLiquidations(), 0, "no partial liquidation in this run");
+        assertGt(handler.fullLiquidations(), 0, "no full liquidation in this run");
+        assertGt(handler.underwaterLiquidations(), 0, "no underwater liquidation in this run");
     }
 }
 

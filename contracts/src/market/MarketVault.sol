@@ -376,6 +376,18 @@ abstract contract MarketVault is IMarketVault, ReentrancyGuard {
         emit StakeCoveredLiquidity(moved);
     }
 
+    /// @dev Credits insurance with a liquidation fee's share, not limited by the target.
+    function _creditInsurance(uint256 amount) internal {
+        insurance += amount;
+    }
+
+    /// @dev Takes `amount` from insurance only if it holds all of it; returns what was taken.
+    function _takeFromInsurance(uint256 amount) internal returns (uint256) {
+        if (insurance < amount) return 0;
+        insurance -= amount;
+        return amount;
+    }
+
     /// @dev Splits a trading fee: insurance up to its target, treasury, creator, and the rest
     ///      to the vault.
     function _distributeTradingFee(uint256 fee) internal {

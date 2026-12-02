@@ -27,6 +27,11 @@ import {MarketVault} from "./MarketVault.sol";
 ///         reference. Opens and size increases need a live price whose mark is inside the
 ///         entry band; reducing and closing are always possible. Every amount rounds against
 ///         the trader.
+///
+///         Anyone can liquidate an account whose equity is below maintenance at the mark. The
+///         position is cut back to the tier's target first and closed in full only when that
+///         is not enough; the cut fills at the trader's own close price and pays a fee shared
+///         between the caller and insurance.
 /// @dev Price reads (including the adapter's permissionless update) happen first, then state
 ///      changes, then USDC transfers. Every external function that can reach a transfer, or
 ///      the adapter, is nonReentrant.
@@ -48,6 +53,12 @@ contract PerpMarket is IPerpMarket, MarketVault {
     uint256 public constant TRADING_FEE_BPS = 6;
     /// @notice Smallest open position: 10 USDC of notional.
     uint256 public constant MIN_POSITION_NOTIONAL = 10e6;
+    /// @notice Liquidation fee: 1% of the liquidated notional at the mark.
+    uint256 public constant LIQUIDATION_FEE_BPS = MarketMath.LIQUIDATION_FEE_BPS;
+    /// @notice Most a caller earns from one liquidation's fee: 100 USDC.
+    uint256 public constant LIQUIDATION_BOUNTY_CAP = MarketMath.LIQUIDATION_BOUNTY_CAP;
+    /// @notice Paid from insurance for liquidating an account that cannot pay a fee: 5 USDC.
+    uint256 public constant UNDERWATER_BOUNTY = MarketMath.UNDERWATER_BOUNTY;
 
     struct Position {
         int256 size;
@@ -77,6 +88,7 @@ contract PerpMarket is IPerpMarket, MarketVault {
     uint256 internal immutable SKEW_CAP_RATIO_BPS;
     uint256 internal immutable MAX_FUNDING_BPS_PER_HOUR;
     uint256 internal immutable MAX_SKEW_FEE_BPS;
+    uint256 internal immutable LIQUIDATION_TARGET_BPS;
 
     mapping(address account => Position position) internal _positions;
     /// @inheritdoc IPerpMarket
@@ -133,6 +145,7 @@ contract PerpMarket is IPerpMarket, MarketVault {
         SKEW_CAP_RATIO_BPS = p.skewCapRatioBps;
         MAX_FUNDING_BPS_PER_HOUR = p.maxFundingBpsPerHour;
         MAX_SKEW_FEE_BPS = p.maxSkewFeeBps;
+        LIQUIDATION_TARGET_BPS = p.liquidationTargetBps;
         lastFundingTime = block.timestamp;
     }
 
@@ -171,6 +184,11 @@ contract PerpMarket is IPerpMarket, MarketVault {
     {
         Position storage pos = _positions[account];
         return (pos.size, pos.entryPrice, pos.fundingSnapshot);
+    }
+
+    /// @inheritdoc IPerpMarket
+    function liquidationTargetBps() external view returns (uint256) {
+        return LIQUIDATION_TARGET_BPS;
     }
 
     /// @inheritdoc IPerpMarket
@@ -236,6 +254,48 @@ contract PerpMarket is IPerpMarket, MarketVault {
         return _trade(msg.sender, -size, limitPrice);
     }
 
+    // ------------------------------------------------------------- liquidation
+
+    /// @inheritdoc IPerpMarket
+    function liquidate(address account) external nonReentrant returns (LiquidationResult memory r) {
+        Prices memory p = _readPrices();
+        if (p.status == PriceStatus.Paused) revert LiquidationsPaused();
+        _accrue(p.mark);
+        _settle(account);
+
+        Position storage pos = _positions[account];
+        if (pos.size == 0) revert NoPosition();
+        (int256 eq, uint256 maint) = _health(pos.size, pos.entryPrice, margin[account], p.mark);
+        if (eq >= SafeCast.toInt256(maint)) revert AccountHealthy(eq, maint);
+
+        // Cut back to the target. If a haircut or a clamped profit leaves the account below
+        // maintenance once the fee is paid, close the rest in the same call.
+        r.price = _worsePrice(pos.size, p);
+        _cut(account, pos, _cutSize(eq, pos.size, p.mark, r.price), p, r);
+        if (pos.size != 0) {
+            uint256 fee = Math.min(_liquidationFee(r.sizeClosed, p.mark), margin[account]);
+            (eq, maint) = _health(pos.size, pos.entryPrice, margin[account] - fee, p.mark);
+            if (eq < SafeCast.toInt256(maint)) {
+                _cut(account, pos, SignedMath.abs(pos.size), p, r);
+            }
+        }
+        r.sizeLeft = pos.size;
+        _chargeLiquidationFee(account, p.mark, r);
+
+        emit Liquidated(
+            account,
+            msg.sender,
+            r.sizeClosed,
+            r.sizeLeft,
+            r.price,
+            r.realizedPnl,
+            r.fee,
+            r.bounty,
+            r.insuranceBounty
+        );
+        if (r.bounty > 0) USDC.safeTransfer(msg.sender, r.bounty);
+    }
+
     // ------------------------------------------------------------------- views
 
     /// @inheritdoc IPerpMarket
@@ -257,22 +317,108 @@ contract PerpMarket is IPerpMarket, MarketVault {
     }
 
     /// @inheritdoc IPerpMarket
-    /// @dev Margin, minus pending funding, plus unrealized PnL at the mark (profit included).
-    function equity(address account) external view returns (int256) {
-        Position memory pos = _positions[account];
-        int256 upnl = MarketMath.pnl(pos.size, pos.entryPrice, _viewPrices().mark);
-        return SafeCast.toInt256(margin[account]) - pendingFunding(account) + upnl;
+    function equity(address account) external view returns (int256 eq) {
+        (eq,) = _healthNow(account, _viewPrices().mark);
     }
 
     /// @inheritdoc IPerpMarket
-    function maintenanceMargin(address account) external view returns (uint256) {
-        Position memory pos = _positions[account];
-        uint256 n =
-            MarketMath.notional(SignedMath.abs(pos.size), _viewPrices().mark, Math.Rounding.Ceil);
-        return Math.mulDiv(n, MAINTENANCE_MARGIN_BPS, BPS, Math.Rounding.Ceil);
+    function maintenanceMargin(address account) external view returns (uint256 maint) {
+        (, maint) = _healthNow(account, _viewPrices().mark);
+    }
+
+    /// @inheritdoc IPerpMarket
+    function isLiquidatable(address account) external view returns (bool) {
+        if (_positions[account].size == 0) return false;
+        Prices memory p = _viewPrices();
+        if (p.status == PriceStatus.Paused) return false;
+        (int256 eq, uint256 maint) = _healthNow(account, p.mark);
+        return eq < SafeCast.toInt256(maint);
     }
 
     // -------------------------------------------------------------- internals
+
+    /// @dev Equity (margin plus unrealized PnL at the mark: gains rounded down, losses up) and
+    ///      maintenance margin (notional at the mark times the tier's rate, rounded up). The
+    ///      one health rule for liquidations and the views.
+    function _health(int256 size, uint256 entry, uint256 m, uint256 mark)
+        internal
+        view
+        returns (int256 eq, uint256 maint)
+    {
+        eq = SafeCast.toInt256(m) + MarketMath.pnl(size, entry, mark);
+        uint256 n = MarketMath.notional(SignedMath.abs(size), mark, Math.Rounding.Ceil);
+        maint = Math.mulDiv(n, MAINTENANCE_MARGIN_BPS, BPS, Math.Rounding.Ceil);
+    }
+
+    /// @dev Health with margin as settling the account's funding now would leave it.
+    function _healthNow(address account, uint256 mark) internal view returns (int256, uint256) {
+        Position memory pos = _positions[account];
+        (uint256 m,) = _afterFunding(margin[account], backing(), insurance, pendingFunding(account));
+        return _health(pos.size, pos.entryPrice, m, mark);
+    }
+
+    /// @dev Size to cut so equity is back at the target after the fee and a fill at `fill`;
+    ///      the whole position when that cut is not partial or would leave less than the
+    ///      minimum position.
+    function _cutSize(int256 eq, int256 size, uint256 mark, uint256 fill)
+        internal
+        view
+        returns (uint256)
+    {
+        uint256 abs = SignedMath.abs(size);
+        uint256 n = MarketMath.notional(abs, mark, Math.Rounding.Ceil);
+        uint256 cost = MarketMath.LIQUIDATION_FEE_BPS + MarketMath.slippageBps(mark, fill);
+        uint256 cutN = MarketMath.liquidationCut(eq, n, LIQUIDATION_TARGET_BPS, cost);
+        if (cutN >= n) return abs;
+        uint256 cut = Math.mulDiv(cutN, MarketMath.SCALE, mark, Math.Rounding.Ceil);
+        if (cut >= abs) return abs;
+        uint256 left = MarketMath.notional(abs - cut, mark, Math.Rounding.Floor);
+        return left < MIN_POSITION_NOTIONAL ? abs : cut;
+    }
+
+    /// @dev Closes `amount` of the account's position at `r.price`, realizing its PnL as a
+    ///      close would: losses in full, profit through the haircut and clamped to zero when
+    ///      the reference cannot be read.
+    function _cut(
+        address account,
+        Position storage pos,
+        uint256 amount,
+        Prices memory p,
+        LiquidationResult memory r
+    ) internal {
+        int256 closed = pos.size > 0 ? SafeCast.toInt256(amount) : -SafeCast.toInt256(amount);
+        TradeState memory t = _newTradeState(pos.size, -closed);
+        t.fill = r.price;
+        int256 pnl = MarketMath.pnl(closed, pos.entryPrice, r.price);
+        if (!p.refOk && pnl > 0) pnl = 0;
+        r.realizedPnl += pnl;
+        r.profitPaid += _applyPnl(account, pnl);
+        r.sizeClosed += closed;
+        _setPosition(pos, t);
+    }
+
+    function _liquidationFee(int256 sizeClosed, uint256 mark) internal pure returns (uint256) {
+        uint256 n = MarketMath.notional(SignedMath.abs(sizeClosed), mark, Math.Rounding.Ceil);
+        return MarketMath.liquidationFee(n);
+    }
+
+    /// @dev Takes the fee from what margin is left, credits insurance, and sets the caller's
+    ///      bounty: its share of the fee, or the underwater bounty from insurance when no fee
+    ///      could be charged.
+    function _chargeLiquidationFee(address account, uint256 mark, LiquidationResult memory r)
+        internal
+    {
+        uint256 m = margin[account];
+        r.fee = Math.min(_liquidationFee(r.sizeClosed, mark), m);
+        margin[account] = m - r.fee;
+        (uint256 bounty, uint256 toInsurance) = MarketMath.splitLiquidationFee(r.fee);
+        _creditInsurance(toInsurance);
+        if (r.fee == 0) {
+            r.insuranceBounty = _takeFromInsurance(MarketMath.UNDERWATER_BOUNTY);
+            bounty = r.insuranceBounty;
+        }
+        r.bounty = bounty;
+    }
 
     function _trade(address account, int256 delta, uint256 limitPrice)
         internal
