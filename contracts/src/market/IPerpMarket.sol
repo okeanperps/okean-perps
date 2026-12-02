@@ -59,6 +59,8 @@ interface IPerpMarket is IMarketVault {
     error CreatorStakeBelowMinimum(uint256 stake, uint256 minimum);
     error LiquidationsPaused();
     error AccountHealthy(int256 equity, uint256 maintenance);
+    error PriceOutOfRange();
+    error SideSizeExceeded(uint256 size, uint256 maxSize);
 
     event MarginDeposited(address indexed account, uint256 amount);
     event MarginWithdrawn(address indexed account, uint256 amount);

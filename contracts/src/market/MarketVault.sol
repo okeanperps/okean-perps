@@ -43,6 +43,8 @@ abstract contract MarketVault is IMarketVault, ReentrancyGuard {
         bool band;
         bool refOk;
         uint256 ref;
+        /// Mark and reference are below the market's maximum price.
+        bool inRange;
     }
 
     struct Request {

@@ -589,8 +589,9 @@ contract MarketHandler is Test {
     }
 
     /// Never worse than the trader closing the same size at the same moment, plus the fee:
-    /// PnL is realized at the close price within rounding (profit clamped without a readable
-    /// reference), and margin changes by exactly that PnL, as paid, minus the fee.
+    /// PnL is realized at the close price within rounding (profit clamped unless the price is
+    /// live and the reference readable), and margin changes by exactly that PnL, as paid, minus
+    /// the fee.
     function _checkLiquidationPnl(
         address t,
         LiquidationSnapshot memory snap,
@@ -599,9 +600,10 @@ contract MarketHandler is Test {
         int256 exact =
             r.sizeClosed * (int256(r.price) - int256(snap.entry));
         if (r.realizedPnl * SCALE > exact) ++worseThanCloseViolations;
-        if (!snap.refOk && r.realizedPnl > 0) ++worseThanCloseViolations;
+        bool clamp = snap.status != PriceStatus.Live || !snap.refOk;
+        if (clamp && r.realizedPnl > 0) ++worseThanCloseViolations;
         // Realized once, like a close: a loss rounds up by under one unit.
-        bool clamped = !snap.refOk && exact > 0;
+        bool clamped = clamp && exact > 0;
         if (!clamped && r.realizedPnl * SCALE + SCALE <= exact) {
             ++worseThanCloseViolations;
         }
@@ -716,7 +718,7 @@ contract MarketHandler is Test {
             int256 reduced = int256(absDelta) < abs0 ? int256(absDelta) : abs0;
             int256 dir = s0 > 0 ? int256(1) : int256(-1);
             int256 exact = reduced * (fill - int256(e0)) * dir;
-            bool clamp = st == PriceStatus.Paused || !refOk;
+            bool clamp = st != PriceStatus.Live || !refOk;
             if (r.realizedPnl * SCALE > exact) ++roundingViolations;
             if (clamp && r.realizedPnl > 0) ++roundingViolations;
             if (exact > 0 && r.realizedPnl == 0) {

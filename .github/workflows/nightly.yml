@@ -1,0 +1,59 @@
+name: Nightly
+
+# Scheduled workflows run from the default branch only, so this one checks out dev itself.
+on:
+  schedule:
+    - cron: "0 2 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  invariants:
+    name: Invariants (${{ matrix.suite }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    strategy:
+      fail-fast: false
+      matrix:
+        suite:
+          - market/PerpMarketInvariants
+          - pricing/PriceAdapterInvariants
+          - factory/MarketFactoryInvariants
+          - security/NoPrivilegeInvariants
+    defaults:
+      run:
+        working-directory: contracts
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: dev
+          submodules: recursive
+
+      - uses: foundry-rs/foundry-toolchain@v1
+
+      - name: Invariants at high fuzz runs
+        env:
+          FOUNDRY_PROFILE: nightly
+        run: forge test -vvv --match-path "test/${{ matrix.suite }}.t.sol"
+
+  fuzz:
+    name: Unit fuzz
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    defaults:
+      run:
+        working-directory: contracts
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: dev
+          submodules: recursive
+
+      - uses: foundry-rs/foundry-toolchain@v1
+
+      - name: Unit fuzz at high runs
+        env:
+          FOUNDRY_PROFILE: nightly
+        run: forge test -vvv --no-match-path "test/**/*Invariants.t.sol"

@@ -807,6 +807,123 @@ contract PerpMarketTest is PerpMarketTestBase {
         assertEq(usdc.balanceOf(alice), before + all);
     }
 
+    // ------------------------------------------------------ stale-price closes
+
+    /// In CloseOnly the mark can be minutes old: a close realizes losses but no profit, so
+    /// nobody profits from a stale price.
+    function test_CloseOnlyCloseClampsProfit() public {
+        _buy(market, alice, 10e18);
+        uint256 marginAfterOpen = market.margin(alice);
+        adapter.setPrice(120e18);
+        adapter.setStatus(PriceStatus.CloseOnly);
+        IPerpMarket.TradeResult memory r = _close(market, alice);
+        assertEq(r.realizedPnl, 0);
+        assertEq(r.profitPaid, 0);
+        assertEq(market.margin(alice), marginAfterOpen - r.tradingFee);
+    }
+
+    function test_CloseOnlyCloseRealizesLoss() public {
+        _buy(market, alice, 10e18);
+        adapter.setPrice(80e18);
+        adapter.setStatus(PriceStatus.CloseOnly);
+        assertEq(_close(market, alice).realizedPnl, -200e6);
+    }
+
+    function test_CloseOnlyReduceClampsProfit() public {
+        _sell(market, alice, 10e18);
+        adapter.setPrice(90e18);
+        adapter.setStatus(PriceStatus.CloseOnly);
+        assertEq(_buy(market, alice, 4e18).realizedPnl, 0);
+        adapter.setStatus(PriceStatus.Live);
+        assertEq(_buy(market, alice, 4e18).realizedPnl, 40e6);
+    }
+
+    // --------------------------------------------------- price and size bounds
+
+    function test_Bounds() public view {
+        assertEq(market.MAX_PRICE(), 1e30);
+        assertEq(market.MAX_SIDE_SIZE(), 1e40);
+    }
+
+    function test_OpenRevertsAtMaxPrice() public {
+        adapter.setPrice(1e30);
+        vm.expectRevert(IPerpMarket.PriceOutOfRange.selector);
+        _buy(market, alice, 20e6);
+        adapter.setPrice(1e30 - 1);
+        _buy(market, alice, 20e6);
+    }
+
+    function test_OpenRevertsWhenReferenceAtMaxPrice() public {
+        adapter.setPrice(0.99e30);
+        adapter.setRef(true, 1e30);
+        vm.expectRevert(IPerpMarket.PriceOutOfRange.selector);
+        _sell(market, alice, 20e6);
+    }
+
+    /// Above the maximum the market values everything at the maximum, so a close still runs.
+    function test_MarkAboveMaxPriceValuedAtMax() public {
+        _buy(market, alice, 10e18);
+        adapter.setPrice(5e45);
+        IPerpMarket.TradeResult memory r = _close(market, alice);
+        assertEq(r.fillPrice, 1e30);
+        assertEq(_size(market, alice), 0);
+    }
+
+    function test_OpenBeyondSideSizeReverts() public {
+        // At a price of one unit, the largest side is 10,000 USDC of notional.
+        adapter.setPrice(1);
+        vm.expectRevert(
+            abi.encodeWithSelector(IPerpMarket.SideSizeExceeded.selector, 1e40 + 1, 1e40)
+        );
+        _buy(market, alice, 1e40 + 1);
+        _buy(market, alice, 6e39);
+        vm.expectRevert(abi.encodeWithSelector(IPerpMarket.SideSizeExceeded.selector, 1.1e40, 1e40));
+        _buy(market, bob, 5e39);
+        _buy(market, bob, 4e39);
+        assertEq(market.longSize(), 1e40);
+        // Reducing is never blocked.
+        _sell(market, alice, 1e39);
+    }
+
+    /// Exit never bricks: from any entry inside the bounds, to any later price, the position
+    /// can be liquidated if due, closed, and all margin withdrawn.
+    function testFuzz_ExitNeverBricksAtExtremePrices(
+        uint256 entry,
+        uint256 exit,
+        uint256 secs,
+        bool short
+    ) public {
+        entry = bound(entry, 1, 1e30 - 1);
+        exit = bound(exit, 1, type(uint192).max);
+        adapter.setPrice(entry);
+        // About 1,000 USDC of notional, whatever the price.
+        uint256 size = Math.min(Math.mulDiv(1000e6, 1e30, entry), 1e40);
+        if (MarketMath.notional(size, entry, Math.Rounding.Floor) < 20e6) return;
+        if (short) _sell(market, alice, size);
+        else _buy(market, alice, size);
+        _sell(market, bob, size / 2 + 1);
+
+        adapter.setPrice(exit);
+        vm.warp(block.timestamp + bound(secs, 0, 365 days));
+        market.navForWithdrawal();
+        market.navForDeposit();
+        market.traderClaims();
+        market.haircutRatio();
+        market.withdrawable(alice);
+        if (market.isLiquidatable(alice)) {
+            vm.prank(carol);
+            market.liquidate(alice);
+        }
+        if (_size(market, alice) != 0) _close(market, alice);
+        _close(market, bob);
+        uint256 all = market.margin(alice);
+        if (all > 0) {
+            vm.prank(alice);
+            market.withdrawMargin(all);
+        }
+        assertEq(market.margin(alice), 0);
+    }
+
     // -------------------------------------------------------- reentrancy
 
     function test_UsdcMovingFunctionsCannotBeReentered() public {

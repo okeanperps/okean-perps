@@ -244,6 +244,12 @@ contract FactoryHandler is Test {
     }
 }
 
+/// forge-config: default.invariant.runs = 64
+/// forge-config: default.invariant.depth = 128
+/// forge-config: ci.invariant.runs = 64
+/// forge-config: ci.invariant.depth = 128
+/// forge-config: nightly.invariant.runs = 1000
+/// forge-config: nightly.invariant.depth = 1000
 contract MarketFactoryInvariantTest is Test {
     TestUSDC internal usdc;
     MockDexFactory internal dex;

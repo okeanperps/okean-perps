@@ -404,6 +404,44 @@ contract LiquidationTest is PerpMarketTestBase {
         assertGt(r.sizeClosed, 0);
     }
 
+    /// In CloseOnly a liquidation realizes no profit on the cut, exactly as the trader's own
+    /// close would not.
+    function test_CloseOnlyLiquidationClampsProfit() public {
+        _openLong(dave, 2500e6, 100e18);
+        vm.warp(block.timestamp + 100 days);
+        adapter.setPrice(102e18);
+        assertTrue(market.isLiquidatable(dave));
+
+        uint256 snap = vm.snapshotState();
+        IPerpMarket.LiquidationResult memory live = _liquidate(dave, keeper);
+        assertGt(live.realizedPnl, 0);
+        vm.revertToState(snap);
+
+        adapter.setStatus(PriceStatus.CloseOnly);
+        IPerpMarket.LiquidationResult memory r = _liquidate(dave, keeper);
+        // Without the profit the cut can only be larger.
+        assertGe(r.sizeClosed, live.sizeClosed);
+        assertEq(r.realizedPnl, 0);
+        assertEq(r.profitPaid, 0);
+    }
+
+    /// A liquidation also reports the position change, so an indexer follows one event for
+    /// size and entry.
+    function test_EmitsPositionChanged() public {
+        _openLong(dave, 2500e6, 100e18);
+        adapter.setPrice(83e18);
+        uint256 entry = _entry(market, dave);
+        uint256 snap = vm.snapshotState();
+        IPerpMarket.LiquidationResult memory r = _liquidate(dave, keeper);
+        vm.revertToState(snap);
+
+        vm.expectEmit(address(market));
+        emit IPerpMarket.PositionChanged(
+            dave, -r.sizeClosed, r.sizeLeft, entry, r.price, r.realizedPnl, 0, 0
+        );
+        _liquidate(dave, keeper);
+    }
+
     // ------------------------------------------------------------------ fee
 
     function test_BountyCappedRestToInsurance() public {

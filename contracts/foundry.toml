@@ -4,6 +4,8 @@ test = "test"
 script = "script"
 out = "out"
 libs = ["lib"]
+# Tests read the build output to check every contract's external functions.
+fs_permissions = [{ access = "read", path = "./out" }]
 solc_version = "0.8.28"
 evm_version = "cancun"
 optimizer = true
@@ -18,6 +20,14 @@ runs = 1000
 
 [profile.ci.fuzz]
 runs = 10000
+
+# Nightly: every invariant suite and unit fuzz test at high runs.
+[profile.nightly.fuzz]
+runs = 100000
+
+[profile.nightly.invariant]
+runs = 1000
+depth = 1000
 
 [rpc_endpoints]
 elysium_testnet = "${ELYSIUM_TESTNET_RPC_URL}"

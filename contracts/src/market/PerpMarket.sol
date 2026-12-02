@@ -59,6 +59,13 @@ contract PerpMarket is IPerpMarket, MarketVault {
     uint256 public constant LIQUIDATION_BOUNTY_CAP = MarketMath.LIQUIDATION_BOUNTY_CAP;
     /// @notice Paid from insurance for liquidating an account that cannot pay a fee: 5 USDC.
     uint256 public constant UNDERWATER_BOUNTY = MarketMath.UNDERWATER_BOUNTY;
+    /// @notice Highest price the market works with: 1e12 USDC per token. A higher mark or
+    ///         reference counts as this price, and nothing opens at it, so every product of size
+    ///         and price stays far inside 256 bits and exit can never overflow.
+    uint256 public constant MAX_PRICE = 1e30;
+    /// @notice Largest total size either side can hold: 1e22 whole tokens. Bounds every
+    ///         position and every per-side sum; checked on opens only.
+    uint256 public constant MAX_SIDE_SIZE = 1e40;
 
     struct Position {
         int256 size;
@@ -288,6 +295,9 @@ contract PerpMarket is IPerpMarket, MarketVault {
         r.sizeLeft = pos.size;
         _chargeLiquidationFee(account, p.mark, r);
 
+        emit PositionChanged(
+            account, -r.sizeClosed, r.sizeLeft, pos.entryPrice, r.price, r.realizedPnl, 0, 0
+        );
         emit Liquidated(
             account,
             msg.sender,
@@ -395,7 +405,7 @@ contract PerpMarket is IPerpMarket, MarketVault {
         int256 closed = pos.size > 0 ? SafeCast.toInt256(amount) : -SafeCast.toInt256(amount);
         int256 pnl = MarketMath.pnl(closed, pos.entryPrice, fill);
         uint256 m = margin[account];
-        if (pnl > 0 && p.refOk) {
+        if (pnl > 0 && !_profitClamped(p)) {
             uint256 b = creatorStake + lpAssets + insurance;
             m += MarketMath.haircutPayout(SignedMath.abs(pnl), b, traderClaims());
         } else if (pnl < 0) {
@@ -409,7 +419,7 @@ contract PerpMarket is IPerpMarket, MarketVault {
 
     /// @dev Closes `amount` of the account's position at `r.price`, realizing its PnL as a
     ///      close would: losses in full, profit through the haircut and clamped to zero when
-    ///      the reference cannot be read.
+    ///      the price is not live or the reference cannot be read.
     function _cut(
         address account,
         Position storage pos,
@@ -421,7 +431,7 @@ contract PerpMarket is IPerpMarket, MarketVault {
         TradeState memory t = _newTradeState(pos.size, -closed);
         t.fill = r.price;
         int256 pnl = MarketMath.pnl(closed, pos.entryPrice, r.price);
-        if (!p.refOk && pnl > 0) pnl = 0;
+        if (pnl > 0 && _profitClamped(p)) pnl = 0;
         r.realizedPnl += pnl;
         r.profitPaid += _applyPnl(account, pnl);
         r.sizeClosed += closed;
@@ -464,6 +474,7 @@ contract PerpMarket is IPerpMarket, MarketVault {
 
         if (t.openAbs > 0) {
             if (p.status != PriceStatus.Live) revert PriceNotLive(p.status);
+            if (!p.inRange) revert PriceOutOfRange();
             if (!p.band) revert MarkOutsideEntryBand();
             if (!p.refOk) revert ReferenceUnavailable();
             if (creatorStake < MIN_CREATOR_STAKE) {
@@ -479,14 +490,13 @@ contract PerpMarket is IPerpMarket, MarketVault {
         t.skewBefore = _signedSkew();
         r.fillPrice = t.fill;
 
-        // 1. Realize PnL on the reduced part. No profit while the price is paused or the
-        //    reference cannot be read; losses are always realized.
+        // 1. Realize PnL on the reduced part. No profit unless the price is live and the
+        //    reference can be read; losses are always realized.
         if (t.reduceAbs > 0) {
             int256 reduced = SafeCast.toInt256(t.reduceAbs);
             int256 closed = t.s0 > 0 ? reduced : -reduced;
             r.realizedPnl = MarketMath.pnl(closed, pos.entryPrice, t.fill);
-            bool clamp = p.status == PriceStatus.Paused || !p.refOk;
-            if (clamp && r.realizedPnl > 0) r.realizedPnl = 0;
+            if (r.realizedPnl > 0 && _profitClamped(p)) r.realizedPnl = 0;
             r.profitPaid = _applyPnl(account, r.realizedPnl);
         }
 
@@ -602,9 +612,9 @@ contract PerpMarket is IPerpMarket, MarketVault {
         }
     }
 
-    /// @dev Checks for a trade with an opening part: open-interest caps (the effective cap,
-    ///      per side, and for skew when it widens), skew cap, minimum size, and initial margin
-    ///      with leverage stepped down on the crowded side.
+    /// @dev Checks for a trade with an opening part: side size, open-interest caps (the
+    ///      effective cap, per side, and for skew when it widens), skew cap, minimum size, and
+    ///      initial margin with leverage stepped down on the crowded side.
     function _checkOpen(
         address account,
         Position storage pos,
@@ -613,6 +623,8 @@ contract PerpMarket is IPerpMarket, MarketVault {
         bool widened,
         uint256 fees
     ) internal view {
+        uint256 side = t.s1 > 0 ? longSize : shortSize;
+        if (side > MAX_SIDE_SIZE) revert SideSizeExceeded(side, MAX_SIDE_SIZE);
         uint256 skewAfterN = _skewNotional(p.mark);
         uint256 oiCap = openInterestCap();
         uint256 sideN =
@@ -685,6 +697,12 @@ contract PerpMarket is IPerpMarket, MarketVault {
         if (upnl >= 0) return m;
         uint256 loss = SignedMath.abs(upnl);
         return m > loss ? m - loss : 0;
+    }
+
+    /// @dev True when a close realizes no profit: a mark that is not live may be minutes old,
+    ///      and without the reference the fill cannot be checked against the pool.
+    function _profitClamped(Prices memory p) internal pure returns (bool) {
+        return p.status != PriceStatus.Live || !p.refOk;
     }
 
     /// @dev The price at which `size` would close worst for its holder.
@@ -881,6 +899,8 @@ contract PerpMarket is IPerpMarket, MarketVault {
         return _viewPrices();
     }
 
+    /// @dev Prices above MAX_PRICE count as MAX_PRICE, and mark the prices out of range for
+    ///      opens.
     function _viewPrices() internal view returns (Prices memory p) {
         (p.mark, p.status) = ADAPTER.markPrice(SOURCE);
         try ADAPTER.markWithinEntryBand(SOURCE) returns (bool band) {
@@ -888,8 +908,10 @@ contract PerpMarket is IPerpMarket, MarketVault {
         } catch {}
         try ADAPTER.entryReference(SOURCE) returns (bool ok, uint256 ref) {
             p.refOk = ok && ref != 0;
-            p.ref = ref;
+            p.ref = Math.min(ref, MAX_PRICE);
         } catch {}
+        p.inRange = p.mark < MAX_PRICE && (!p.refOk || p.ref < MAX_PRICE);
+        p.mark = Math.min(p.mark, MAX_PRICE);
     }
 
     // forge-lint: disable-end(block-timestamp,reentrancy-events,reentrancy-no-eth)
