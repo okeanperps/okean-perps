@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: UNLICENSED
 pragma solidity 0.8.28;
 
-import {Vm} from "forge-std/Vm.sol";
+import {Vm, VmSafe} from "forge-std/Vm.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {IERC20Metadata} from "@openzeppelin/contracts/token/ERC20/extensions/IERC20Metadata.sol";
 import {IMarketFactory} from "../../src/factory/IMarketFactory.sol";
@@ -50,8 +50,11 @@ contract TestTokenLauncherTest is RealUniswapBase {
         uint256 gasBefore = gasleft();
         (address token, address pool) = _launch(alice);
         // Token, pool, position, registration and the pool's 120 observation slots: about
-        // 8.65 million gas. A regression bound.
-        assertLt(gasBefore - gasleft(), 9_000_000);
+        // 8.65 million gas. A regression bound for optimized builds; coverage builds without
+        // the optimizer, so the bound does not apply there.
+        if (!vm.isContext(VmSafe.ForgeContext.Coverage)) {
+            assertLt(gasBefore - gasleft(), 9_000_000);
+        }
 
         assertEq(IERC20Metadata(token).name(), "Okean Test Token 1");
         assertEq(IERC20Metadata(token).symbol(), "OTT1");
