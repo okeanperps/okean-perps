@@ -1,5 +1,7 @@
 import { HeroArt } from "@/components/HeroArt";
+import { MarketsSection } from "@/components/MarketsSection";
 import { Pill } from "@/components/Pill";
+import { deployments } from "@/lib/contracts";
 import styles from "./page.module.css";
 
 const FEATURES: ReadonlyArray<{ title: string; body: string; coming?: boolean }> = [
@@ -49,6 +51,8 @@ export default function HomePage() {
           </p>
         </div>
       </section>
+
+      <MarketsSection factory={deployments.contracts.MarketFactory} />
 
       <section aria-labelledby="features-title" className={styles.features}>
         <h2 id="features-title" className={styles.sectionTitle}>

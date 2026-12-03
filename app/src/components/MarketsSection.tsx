@@ -1,0 +1,97 @@
+"use client";
+
+import { useId, useMemo, useState } from "react";
+import type { Address } from "viem";
+import { useChainMarkets, useIndexedMarkets } from "@/hooks/useMarkets";
+import { arrangeMarkets, joinIndexed, replacedCount, type MarketSort } from "@/lib/marketView";
+import { MarketsTable } from "./MarketsTable";
+import styles from "./MarketsSection.module.css";
+
+export function MarketsSection({ factory }: { factory: Address }) {
+  const chain = useChainMarkets(factory);
+  const indexer = useIndexedMarkets();
+  const [sort, setSort] = useState<MarketSort>("openInterest");
+  const [showReplaced, setShowReplaced] = useState(false);
+  const sortId = useId();
+
+  const views = useMemo(
+    () => joinIndexed(chain.data ?? [], indexer.byAddress),
+    [chain.data, indexer.byAddress],
+  );
+  // Volume comes from the indexer, so without it the list falls back to open interest.
+  const effectiveSort: MarketSort =
+    sort === "volume" && indexer.unavailable ? "openInterest" : sort;
+  const arranged = useMemo(
+    () => arrangeMarkets(views, effectiveSort, showReplaced),
+    [views, effectiveSort, showReplaced],
+  );
+  const replaced = replacedCount(views);
+
+  return (
+    <section aria-labelledby="markets-title" className={styles.section}>
+      <div className={styles.head}>
+        <h2 id="markets-title">Markets</h2>
+        {views.length > 0 && (
+          <div className={styles.controls}>
+            <label htmlFor={sortId}>Sort by</label>
+            <select
+              id={sortId}
+              value={effectiveSort}
+              onChange={(e) => setSort(e.target.value as MarketSort)}
+            >
+              <option value="openInterest">Open interest</option>
+              <option value="volume" disabled={indexer.unavailable}>
+                Volume 24 h
+              </option>
+              <option value="newest">Newest</option>
+            </select>
+            {replaced > 0 && (
+              <label className={styles.check}>
+                <input
+                  type="checkbox"
+                  checked={showReplaced}
+                  onChange={(e) => setShowReplaced(e.target.checked)}
+                />
+                Show replaced markets ({replaced})
+              </label>
+            )}
+          </div>
+        )}
+      </div>
+
+      {chain.isPending ? (
+        <p className={styles.panel} role="status">
+          Reading markets from Elysium testnet&hellip;
+        </p>
+      ) : chain.isError && !chain.data ? (
+        <div className={styles.panel} role="alert">
+          <p>Elysium testnet did not answer. The list loads as soon as it does.</p>
+          <button type="button" className={styles.retry} onClick={() => void chain.refetch()}>
+            Try again
+          </button>
+        </div>
+      ) : views.length === 0 ? (
+        <p className={styles.panel}>
+          No markets yet. A market shows here as soon as someone launches one.
+        </p>
+      ) : (
+        <>
+          <MarketsTable views={arranged} indexerUnavailable={indexer.unavailable} />
+          <div className={styles.notes} aria-live="polite">
+            {chain.isError && (
+              <p>Showing the last update: Elysium testnet did not answer the latest refresh.</p>
+            )}
+            {indexer.unavailable ? (
+              <p>
+                24 h change and volume come from the indexer, which is unavailable right now.
+                Everything else is read live from Elysium testnet.
+              </p>
+            ) : (
+              <p>Prices, open interest and capital are read live from Elysium testnet.</p>
+            )}
+          </div>
+        </>
+      )}
+    </section>
+  );
+}

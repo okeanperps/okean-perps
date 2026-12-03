@@ -4,6 +4,7 @@ import {
   formatDuration,
   formatFixed,
   formatPrice,
+  formatSignedPercent,
   formatSignedUsdc,
   formatSize,
   formatUsdc,
@@ -46,6 +47,12 @@ describe("amount formats", () => {
 
   it("formats sizes to four places", () => {
     expect(formatSize(15n * WAD + WAD / 3n)).toBe("15.3333");
+  });
+
+  it("formats signed ratios as percentages", () => {
+    expect(formatSignedPercent(25n * 10n ** 15n)).toBe("+2.50%");
+    expect(formatSignedPercent(-315n * 10n ** 14n)).toBe("−3.15%");
+    expect(formatSignedPercent(0n)).toBe("0.00%");
   });
 
   it("formats basis points as percentages", () => {

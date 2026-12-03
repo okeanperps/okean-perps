@@ -128,6 +128,9 @@ jobs:
       - name: Unit and component tests
         run: npm test
 
+      - name: Integration tests on a local chain
+        run: npm run test:int
+
       - name: Build for Lighthouse
         run: |
           cp .env.example .env.local

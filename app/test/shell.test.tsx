@@ -1,5 +1,12 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+
+vi.mock("@/lib/contracts", async () => (await import("./fixtures")).contractsModule());
+vi.mock("@/hooks/useMarkets", () => ({
+  useChainMarkets: () => ({ isPending: true, isError: false, data: undefined }),
+  useIndexedMarkets: () => ({ byAddress: undefined, unavailable: true }),
+}));
+
 import HomePage from "@/app/page";
 import { AppShell } from "@/components/AppShell";
 import { Providers } from "@/components/Providers";

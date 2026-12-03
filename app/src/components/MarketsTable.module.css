@@ -1,0 +1,144 @@
+.table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: 0.95rem;
+}
+
+.visuallyHidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.table th,
+.table td {
+  padding: 0.8rem 0.75rem;
+  text-align: right;
+  vertical-align: middle;
+  border-bottom: 1px solid var(--line);
+}
+
+.table thead th {
+  font-size: 0.8rem;
+  font-weight: 500;
+  color: var(--ink-muted);
+  white-space: nowrap;
+}
+
+.table thead th:first-child,
+.table .market {
+  text-align: left;
+}
+
+.market {
+  font-weight: 600;
+}
+
+.symbol {
+  margin-right: 0.6rem;
+}
+
+.pills {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 0.3rem;
+  vertical-align: middle;
+}
+
+.sides {
+  display: inline-grid;
+  gap: 0.15rem;
+  justify-items: end;
+}
+
+.long {
+  color: var(--long);
+}
+
+.short {
+  color: var(--short);
+}
+
+.muted {
+  color: var(--ink-muted);
+}
+
+.meterCell {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.meter {
+  display: inline-block;
+  width: 4rem;
+  height: 0.4rem;
+  border-radius: 999px;
+  background: var(--bg-sunken);
+  overflow: hidden;
+}
+
+.meter > span {
+  display: block;
+  height: 100%;
+  background: var(--gradient);
+}
+
+/* Under desktop width each market becomes a card of labelled figures. */
+@media (max-width: 1023px) {
+  .table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .table,
+  .table tbody {
+    display: block;
+  }
+
+  .row {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
+    gap: 0.25rem 1rem;
+    padding: 1rem;
+    margin-bottom: 0.75rem;
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    background: var(--bg-raised);
+  }
+
+  .row > th,
+  .row > td {
+    display: grid;
+    gap: 0.1rem;
+    padding: 0.25rem 0;
+    border: 0;
+    text-align: left;
+  }
+
+  .row > th {
+    grid-column: 1 / -1;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+    padding-bottom: 0.5rem;
+  }
+
+  .row > td[data-label]::before {
+    content: attr(data-label);
+    font-size: 0.78rem;
+    color: var(--ink-muted);
+  }
+
+  .sides {
+    justify-items: start;
+  }
+}

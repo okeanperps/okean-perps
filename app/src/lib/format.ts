@@ -69,6 +69,12 @@ export function formatBps(bps: bigint): string {
   return `${formatFixed(bps, 2, 2)}%`;
 }
 
+/** Signed ratio (18 decimals, 1e18 = 100%) as a percentage, e.g. 25e15 -> "+2.50%". */
+export function formatSignedPercent(ratio: bigint): string {
+  const text = formatFixed(ratio, WAD_DECIMALS - 2, 2);
+  return `${ratio > 0n && text !== "0.00" ? "+" : ""}${text}%`;
+}
+
 /** UTC date and time from unix seconds, e.g. "2026-12-03 14:05 UTC". */
 export function formatUtc(seconds: bigint | number): string {
   const iso = new Date(Number(seconds) * 1000).toISOString();

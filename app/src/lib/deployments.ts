@@ -26,6 +26,8 @@ export const deploymentsSchema = z
     external: z
       .object({
         UniswapV3Factory: address,
+        UniswapV3SwapRouter: address,
+        WrappedHYPE: address,
       })
       .strict(),
   })

@@ -1,0 +1,203 @@
+/**
+ * Reads the market list from the chain: the factory's markets, each market's open interest,
+ * caps and capital, and its price adapter's last accepted price. Nothing here needs the indexer.
+ */
+import type { Address, PublicClient } from "viem";
+import {
+  ierc20MetadataAbi,
+  marketFactoryAbi,
+  perpMarketAbi,
+  poolTwapAdapterAbi,
+} from "@/generated/abis";
+import type { PriceStatus, Tier } from "./indexer";
+
+/** Order of the contracts' Tier enum (MarketTiers.Tier). */
+const TIERS: readonly Tier[] = ["guarded", "standard"];
+/** Order of the contracts' PriceStatus enum (IPriceAdapter). */
+const PRICE_STATUSES: readonly PriceStatus[] = ["live", "closeOnly", "paused"];
+
+/** Sizes and prices both carry 18 decimals and USDC 6, so size x price / 1e30 is USDC. */
+const SIZE_PRICE_TO_USDC = 10n ** 30n;
+
+export function notionalUsdc(size: bigint, price: bigint): bigint {
+  return (size * price) / SIZE_PRICE_TO_USDC;
+}
+
+export interface MarketInfo {
+  address: Address;
+  /** Position in the factory's list; higher is newer. */
+  index: number;
+  pool: Address;
+  token: Address;
+  adapter: Address;
+  tier: Tier;
+  creator: Address;
+  createdAt: bigint;
+  /** The token's symbol, or null when its contract does not answer. */
+  symbol: string | null;
+}
+
+export interface MarketLive {
+  /** False once a later market replaced this one on the same pool. */
+  active: boolean;
+  price: bigint;
+  priceTime: bigint;
+  priceStatus: PriceStatus;
+  longSize: bigint;
+  shortSize: bigint;
+  longOpenInterest: bigint;
+  shortOpenInterest: bigint;
+  /** |long - short| at the last price, in USDC. */
+  skewNotional: bigint;
+  /** Which side is crowded, or null when balanced. */
+  skewSide: "long" | "short" | null;
+  skewCap: bigint;
+  openInterestCap: bigint;
+  vaultSize: bigint;
+  insurance: bigint;
+}
+
+export type MarketRow =
+  ({ ok: true } & MarketInfo & MarketLive) | { ok: false; address: Address; index: number };
+
+// Launch details never change after creation, so each market's are read once per visit.
+const infoCache = new Map<Address, Promise<MarketInfo>>();
+
+async function readInfo(
+  client: PublicClient,
+  factory: Address,
+  address: Address,
+  index: number,
+): Promise<MarketInfo> {
+  const info = await client.readContract({
+    address: factory,
+    abi: marketFactoryAbi,
+    functionName: "info",
+    args: [address],
+  });
+  const symbol = await client
+    .readContract({ address: info.token, abi: ierc20MetadataAbi, functionName: "symbol" })
+    .catch(() => null);
+  return {
+    address,
+    index,
+    pool: info.pool,
+    token: info.token,
+    adapter: info.adapter,
+    tier: TIERS[info.tier] ?? "guarded",
+    creator: info.creator,
+    createdAt: info.createdAt,
+    symbol,
+  };
+}
+
+function cachedInfo(client: PublicClient, factory: Address, address: Address, index: number) {
+  const key = `${factory}:${address}`.toLowerCase() as Address;
+  let entry = infoCache.get(key);
+  if (!entry) {
+    entry = readInfo(client, factory, address, index);
+    // A failed read is retried on the next refresh instead of being cached.
+    entry.catch(() => infoCache.delete(key));
+    infoCache.set(key, entry);
+  }
+  return entry;
+}
+
+async function readLive(
+  client: PublicClient,
+  factory: Address,
+  info: MarketInfo,
+): Promise<MarketLive> {
+  const market = { address: info.address, abi: perpMarketAbi } as const;
+  const adapter = { address: info.adapter, abi: poolTwapAdapterAbi } as const;
+  const [
+    current,
+    longSize,
+    shortSize,
+    backing,
+    insurance,
+    openInterestCap,
+    skewCap,
+    price,
+    status,
+    updatedAt,
+  ] = await Promise.all([
+    client.readContract({
+      address: factory,
+      abi: marketFactoryAbi,
+      functionName: "marketOf",
+      args: [info.pool],
+    }),
+    client.readContract({ ...market, functionName: "longSize" }),
+    client.readContract({ ...market, functionName: "shortSize" }),
+    client.readContract({ ...market, functionName: "backing" }),
+    client.readContract({ ...market, functionName: "insurance" }),
+    client.readContract({ ...market, functionName: "openInterestCap" }),
+    client.readContract({ ...market, functionName: "skewCap" }),
+    client.readContract({ ...adapter, functionName: "lastPrice" }),
+    client.readContract({ ...adapter, functionName: "status" }),
+    client.readContract({ ...adapter, functionName: "lastUpdatedAt" }),
+  ]);
+  const skew = longSize - shortSize;
+  return {
+    active: current.toLowerCase() === info.address.toLowerCase(),
+    price,
+    priceTime: updatedAt,
+    priceStatus: PRICE_STATUSES[status] ?? "paused",
+    longSize,
+    shortSize,
+    longOpenInterest: notionalUsdc(longSize, price),
+    shortOpenInterest: notionalUsdc(shortSize, price),
+    skewNotional: notionalUsdc(skew < 0n ? -skew : skew, price),
+    skewSide: skew > 0n ? "long" : skew < 0n ? "short" : null,
+    skewCap,
+    openInterestCap,
+    vaultSize: backing,
+    insurance,
+  };
+}
+
+/**
+ * Every market the factory has launched, newest first. A market that cannot be read comes back
+ * as `{ ok: false }` so one broken market never hides the others.
+ */
+export async function readMarkets(client: PublicClient, factory: Address): Promise<MarketRow[]> {
+  const count = await client.readContract({
+    address: factory,
+    abi: marketFactoryAbi,
+    functionName: "marketCount",
+  });
+  const indexes = Array.from({ length: Number(count) }, (_, i) => Number(count) - 1 - i);
+  const addresses = await Promise.all(
+    indexes.map((i) =>
+      client.readContract({
+        address: factory,
+        abi: marketFactoryAbi,
+        functionName: "marketAt",
+        args: [BigInt(i)],
+      }),
+    ),
+  );
+  return Promise.all(
+    addresses.map(async (address, n): Promise<MarketRow> => {
+      const index = indexes[n]!;
+      try {
+        const info = await cachedInfo(client, factory, address, index);
+        const live = await readLive(client, factory, info);
+        return { ok: true, ...info, ...live };
+      } catch {
+        return { ok: false, address, index };
+      }
+    }),
+  );
+}
+
+/** Share of the open-interest cap the larger side uses, in basis points; null without a cap. */
+export function capUseBps(
+  row: Pick<MarketLive, "longOpenInterest" | "shortOpenInterest" | "openInterestCap">,
+): bigint | null {
+  if (row.openInterestCap === 0n) return null;
+  const larger =
+    row.longOpenInterest > row.shortOpenInterest ? row.longOpenInterest : row.shortOpenInterest;
+  return (larger * 10_000n) / row.openInterestCap;
+}

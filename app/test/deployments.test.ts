@@ -16,7 +16,11 @@ function validFile() {
       TestUSDC: randomAddress(),
       TestTokenLauncher: randomAddress(),
     },
-    external: { UniswapV3Factory: randomAddress() },
+    external: {
+      UniswapV3Factory: randomAddress(),
+      UniswapV3SwapRouter: randomAddress(),
+      WrappedHYPE: randomAddress(),
+    },
   };
 }
 
@@ -40,6 +44,16 @@ describe("parseDeployments", () => {
     delete contracts.TestUSDC;
     expect(() => parseDeployments({ ...file, contracts })).toThrow(/TestUSDC/);
   });
+
+  it.each(["UniswapV3Factory", "UniswapV3SwapRouter", "WrappedHYPE"] as const)(
+    "rejects a missing external %s",
+    (name) => {
+      const file = validFile();
+      const external: Partial<typeof file.external> = { ...file.external };
+      delete external[name];
+      expect(() => parseDeployments({ ...file, external })).toThrow(new RegExp(name));
+    },
+  );
 
   it("rejects a malformed address", () => {
     const file = validFile();
