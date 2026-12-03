@@ -45,6 +45,14 @@ export function formatSignedUsdc(units: bigint): string {
   return units > 0n && text !== "0.00" ? `+${text}` : text;
 }
 
+/**
+ * Vault shares to 4 places. Shares carry USDC's 6 decimals: the first deposit gets one share per
+ * USDC unit.
+ */
+export function formatShares(shares: bigint): string {
+  return formatFixed(shares, USDC_DECIMALS, 4);
+}
+
 /** Token size (18 decimals) to 4 places. */
 export function formatSize(wad: bigint): string {
   return formatFixed(wad, WAD_DECIMALS, 4);

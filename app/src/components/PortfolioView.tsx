@@ -1,9 +1,10 @@
 "use client";
 
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { useEffect, useMemo, useState } from "react";
+import { useMemo } from "react";
 import { getAddress, isAddress, type Address } from "viem";
 import { useAccountState, useUsdcAddress } from "@/hooks/useAccount";
+import { useNow } from "@/hooks/useNow";
 import { useConnection } from "@/hooks/useWallet";
 import { shortAddress } from "@/lib/format";
 import { AccountPicker } from "./AccountPicker";
@@ -13,16 +14,6 @@ import { Pill } from "./Pill";
 import { PositionCard } from "./PositionCard";
 import styles from "./PortfolioView.module.css";
 import ui from "./ui.module.css";
-
-/** Current UTC time in seconds, refreshed every `ms`. */
-function useNow(ms: number): bigint {
-  const [now, setNow] = useState(() => BigInt(Math.floor(Date.now() / 1000)));
-  useEffect(() => {
-    const id = setInterval(() => setNow(BigInt(Math.floor(Date.now() / 1000))), ms);
-    return () => clearInterval(id);
-  }, [ms]);
-  return now;
-}
 
 export function PortfolioView({ factory }: { factory: Address }) {
   const params = useSearchParams();

@@ -4,9 +4,10 @@ export type ParsedAmount = { ok: true; value: bigint } | { ok: false; message: s
 
 /**
  * A typed USDC amount to units. Accepts digits with an optional point and up to six decimals,
- * and thousands commas; never goes through floating point.
+ * and thousands commas; never goes through floating point. Vault shares share USDC's decimals,
+ * so they parse here too, named by `unit`.
  */
-export function parseUsdcInput(text: string, max?: bigint): ParsedAmount {
+export function parseUsdcInput(text: string, max?: bigint, unit = "USDC"): ParsedAmount {
   const clean = text.trim().replace(/,/g, "");
   if (clean === "") return { ok: false, message: "Enter an amount." };
   const match = /^(\d*)(?:\.(\d*))?$/.exec(clean);
@@ -15,7 +16,10 @@ export function parseUsdcInput(text: string, max?: bigint): ParsedAmount {
   }
   const fraction = match[2] ?? "";
   if (fraction.length > USDC_DECIMALS) {
-    return { ok: false, message: `USDC has at most ${USDC_DECIMALS} decimal places.` };
+    return {
+      ok: false,
+      message: `${unit === "USDC" ? "USDC has" : `${unit} have`} at most ${USDC_DECIMALS} decimal places.`,
+    };
   }
   const value =
     BigInt(match[1] || "0") * 10n ** BigInt(USDC_DECIMALS) +

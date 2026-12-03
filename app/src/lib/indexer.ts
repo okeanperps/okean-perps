@@ -93,6 +93,21 @@ export interface AccountEvent extends EventRef {
   data: Record<string, string | number | boolean>;
 }
 
+export interface VaultPoint {
+  time: Time;
+  vaultSize: Usdc;
+  creatorStake: Usdc;
+  liquidity: Usdc;
+  /** Same 6 decimals as USDC. */
+  totalShares: string;
+  /** USDC per share, 1e18 = 1 USDC. */
+  shareValue: Ratio;
+  insurance: Usdc;
+  badDebt: Usdc;
+}
+
+export type VaultInterval = "1h" | "1d";
+
 export interface Page {
   nextCursor: string | null;
 }
@@ -148,4 +163,18 @@ export function getAccountHistory(account: Address, cursor: string | null, signa
 /** Every market the indexer knows, active and replaced. */
 export function getIndexedMarkets(signal?: AbortSignal) {
   return fetchIndexer<{ markets: IndexedMarket[] } & Meta>("/markets", signal);
+}
+
+/** A vault's snapshots from `from` (UTC seconds) to now, the last one in each interval. */
+export function getVaultHistory(
+  market: Address,
+  interval: VaultInterval,
+  from: number,
+  signal?: AbortSignal,
+) {
+  const query = new URLSearchParams({ interval, from: String(from) });
+  return fetchIndexer<{ interval: VaultInterval; points: VaultPoint[] } & Meta>(
+    `/markets/${market.toLowerCase()}/vault/history?${query}`,
+    signal,
+  );
 }

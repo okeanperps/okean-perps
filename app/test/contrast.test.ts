@@ -52,4 +52,10 @@ describe.each([
   it("focus ring stands out from the page", () => {
     expect(wcagContrast(parse(theme.focus!)!, parse(theme.bg!)!)).toBeGreaterThanOrEqual(3);
   });
+
+  it.each(["bg", "bg-raised"])("chart line stands out from %s", (background) => {
+    expect(wcagContrast(parse(theme.chart!)!, parse(theme[background]!)!)).toBeGreaterThanOrEqual(
+      3,
+    );
+  });
 });

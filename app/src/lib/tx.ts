@@ -97,3 +97,36 @@ export async function previewClose(
     : (result.fillPrice * (10_000n + CLOSE_SLIPPAGE_BPS) + 9_999n) / 10_000n;
   return { ...result, limitPrice };
 }
+
+export async function depositLiquidity(market: Address, amount: bigint): Promise<Hash> {
+  const { request } = await simulateContract(wagmiConfig, {
+    chainId,
+    address: market,
+    abi: marketAbi,
+    functionName: "depositLiquidity",
+    args: [amount],
+  });
+  return writeContract(wagmiConfig, request);
+}
+
+/** Starts the cooldown for `shares`; replaces any earlier request. */
+export async function requestWithdrawal(market: Address, shares: bigint): Promise<Hash> {
+  const { request } = await simulateContract(wagmiConfig, {
+    chainId,
+    address: market,
+    abi: marketAbi,
+    functionName: "requestWithdrawal",
+    args: [shares],
+  });
+  return writeContract(wagmiConfig, request);
+}
+
+export async function withdrawLiquidity(market: Address): Promise<Hash> {
+  const { request } = await simulateContract(wagmiConfig, {
+    chainId,
+    address: market,
+    abi: marketAbi,
+    functionName: "withdrawLiquidity",
+  });
+  return writeContract(wagmiConfig, request);
+}

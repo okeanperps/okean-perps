@@ -4,7 +4,7 @@
  */
 import { BaseError, ContractFunctionRevertedError, UserRejectedRequestError } from "viem";
 import { elysiumTestnet } from "./chain";
-import { formatUsdc, formatUtc } from "./format";
+import { formatShares, formatUsdc, formatUtc } from "./format";
 
 type Args = readonly unknown[] | undefined;
 
@@ -30,11 +30,13 @@ const CONTRACT_MESSAGES: Record<string, (args: Args) => string> = {
   OpenInterestCapExceeded: () => "This market is at its size cap.",
   SkewCapExceeded: () => "This trade would push the market past its skew cap.",
   SelfTrade: () =>
-    "This account backs this market, as its creator or a liquidity provider, so it cannot trade on it or post margin there.",
-  DepositsPaused: () => "Deposits are paused on this testnet market.",
-  VaultEmpty: () => "This vault is empty.",
+    "One account cannot both trade a market and back its vault. This account already does the other here: it has margin or a position, or it created the market or provides its liquidity. Use another account for this.",
+  DepositsPaused: () =>
+    "Vault deposits open only while the market's price is live and its reference price can be read. Withdrawals stay open.",
+  VaultEmpty: () =>
+    "This vault's liquidity is worth nothing at the deposit price right now, so new shares cannot be priced.",
   ZeroShares: () => "This amount is too small to buy a vault share.",
-  InsufficientShares: (a) => `You hold ${big(a, 1)} shares, fewer than requested.`,
+  InsufficientShares: (a) => `You hold ${formatShares(big(a, 1))} shares, fewer than requested.`,
   NoWithdrawalRequest: () => "Request a withdrawal first.",
   WithdrawalNotReady: (a) => `The withdrawal opens at ${formatUtc(big(a, 0))}.`,
   WithdrawalExpired: (a) =>

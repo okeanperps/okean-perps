@@ -70,7 +70,8 @@
   cursor: pointer;
 }
 
-.buttonQuiet[aria-expanded="true"] {
+.buttonQuiet[aria-expanded="true"],
+.buttonQuiet[aria-pressed="true"] {
   border-color: var(--accent-line);
   color: var(--accent-text);
 }

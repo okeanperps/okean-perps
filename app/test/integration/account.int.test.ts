@@ -65,7 +65,7 @@ describe("an account's way in and out, read as the portfolio reads it", () => {
     const error = await chain
       .write(launched.guardedMarket, marketAbi, "depositMargin", [1n * USDC])
       .catch((e: unknown) => e);
-    expect(describeError(error)).toMatch(/backs this market/);
+    expect(describeError(error)).toMatch(/cannot both trade a market and back its vault/);
   });
 
   it("explains a withdrawal larger than the free margin, as the contract reports it", async () => {

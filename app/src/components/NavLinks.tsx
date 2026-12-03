@@ -6,6 +6,7 @@ import styles from "./AppShell.module.css";
 
 export const NAV_LINKS: ReadonlyArray<{ href: string; label: string }> = [
   { href: "/", label: "Markets" },
+  { href: "/vault/", label: "Vaults" },
   { href: "/portfolio/", label: "Portfolio" },
 ];
 

@@ -59,7 +59,7 @@ function fakeChain(holdings: Holding[]) {
         pendingFunding: -3n * USDC,
         isLiquidatable: false,
         navForWithdrawal: 3_000n * USDC,
-        totalShares: 3_000n * WAD,
+        totalShares: 3_000n * USDC,
         WITHDRAWAL_WINDOW: 48n * 3600n,
       };
       if (functionName in reads) return reads[functionName];
@@ -105,14 +105,14 @@ describe("readAccount", () => {
 
   it("values vault shares at the withdrawal price and dates the request window", async () => {
     const { client, factory } = fakeChain([
-      { shares: 300n * WAD, requestShares: 100n * WAD, availableAt: 1_000n },
+      { shares: 300n * USDC, requestShares: 100n * USDC, availableAt: 1_000n },
     ]);
     const state = await readAccount(client, factory, randomAddress());
     expect(state.positions).toEqual([]);
     expect(state.liquidity[0]).toMatchObject({
-      shares: 300n * WAD,
+      shares: 300n * USDC,
       value: 300n * USDC,
-      request: { shares: 100n * WAD, availableAt: 1_000n, closesAt: 1_000n + 48n * 3600n },
+      request: { shares: 100n * USDC, availableAt: 1_000n, closesAt: 1_000n + 48n * 3600n },
     });
   });
 

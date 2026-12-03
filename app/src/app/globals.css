@@ -1,6 +1,7 @@
 /*
  * Theme tokens. Light mode keeps a warm off-white base; dark mode is deep space.
- * test/contrast.test.ts reads the two blocks below and checks every text pair against WCAG AA.
+ * test/contrast.test.ts reads the two blocks below and checks every text pair against WCAG AA,
+ * and the chart line and focus ring against 3:1.
  */
 :root {
   color-scheme: light;
@@ -20,6 +21,7 @@
   --warn-ink: oklch(0.38 0.08 70);
   --warn-bg: oklch(0.93 0.06 85);
   --focus: oklch(0.55 0.12 208);
+  --chart: oklch(0.606 0.104 206.6);
 }
 
 [data-theme="dark"] {
@@ -40,6 +42,7 @@
   --warn-ink: oklch(0.88 0.1 85);
   --warn-bg: oklch(0.3 0.05 70);
   --focus: oklch(0.8 0.1 208);
+  --chart: oklch(0.66 0.108 203.6);
 }
 
 :root {

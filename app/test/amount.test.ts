@@ -20,6 +20,10 @@ describe("parseUsdcInput", () => {
       ok: false,
       message: "USDC has at most 6 decimal places.",
     });
+    expect(parseUsdcInput("1.0000001", undefined, "Shares")).toEqual({
+      ok: false,
+      message: "Shares have at most 6 decimal places.",
+    });
   });
 
   it("enforces a maximum", () => {

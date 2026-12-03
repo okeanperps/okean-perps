@@ -6,6 +6,7 @@ import {
   formatPrice,
   formatSignedPercent,
   formatSignedUsdc,
+  formatShares,
   formatSize,
   formatUsdc,
   formatUtc,
@@ -47,6 +48,8 @@ describe("amount formats", () => {
 
   it("formats sizes to four places", () => {
     expect(formatSize(15n * WAD + WAD / 3n)).toBe("15.3333");
+    // Vault shares carry USDC's 6 decimals.
+    expect(formatShares(1_234_567_891n)).toBe("1,234.5679");
   });
 
   it("formats signed ratios as percentages", () => {

@@ -57,9 +57,12 @@ checks the built site with Lighthouse for performance and accessibility scores o
 | Page         | What it does                                                                                                                                                         |
 | ------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `/`          | Every market with its live price, open interest, skew, vault and insurance                                                                                           |
+| `/vault`     | Every market's vault; `?market=0x…` shows one with its capital, insurance, share value, deposit and the two-step withdrawal                                          |
 | `/portfolio` | An account's positions, margin and vault shares in every market, with close, add margin and withdraw margin; any address can be viewed read only with `?account=0x…` |
 
-Closing and withdrawing read only the chain, never the indexer, so they work while it is down.
+Closing, withdrawing margin and withdrawing liquidity read only the chain, never the indexer,
+so they work while it is down. Vault history charts come from the indexer and are left out
+without it.
 Every transaction is simulated before the wallet is asked to sign, and a refusal is explained
 from the contract's own error.
 

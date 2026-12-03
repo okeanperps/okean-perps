@@ -181,10 +181,10 @@ describe("PortfolioView", () => {
       liquidity: [
         {
           market: info(),
-          shares: 300n * WAD,
+          shares: 300n * USDC,
           value: 310n * USDC,
           request: {
-            shares: 100n * WAD,
+            shares: 100n * USDC,
             availableAt: now + 3_700n,
             closesAt: now + 3_700n + 172_800n,
           },
@@ -192,6 +192,8 @@ describe("PortfolioView", () => {
       ],
     });
     expect(screen.getByText("TKN vault")).toBeTruthy();
+    expect(screen.getByText("300.0000")).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Open the TKN vault" })).toBeTruthy();
     expect(
       screen.getByText(/100.0000 shares open for withdrawal at .* UTC, in 1 h 1 m/),
     ).toBeTruthy();
