@@ -26,6 +26,14 @@ contract MockLaunchPool {
 
     Observation[] internal observations;
 
+    /// @notice Tick table: spacing, one bit per spaced tick holding a boundary, and each
+    ///         boundary's net liquidity, laid out as the pool lays them out. Empty by default:
+    ///         the in-range liquidity holds well beyond 2% either side.
+    int24 public tickSpacing = 60;
+    bool public ticksFail;
+    mapping(int16 word => uint256 bits) public tickBitmap;
+    mapping(int24 tick => int128 net) internal _net;
+
     constructor(
         address token0_,
         address token1_,
@@ -59,6 +67,37 @@ contract MockLaunchPool {
 
     function setObserveFails(bool fails) external {
         observeFails = fails;
+    }
+
+    function setTickSpacing(int24 spacing) external {
+        tickSpacing = spacing;
+    }
+
+    function setTicksFail(bool fails) external {
+        ticksFail = fails;
+    }
+
+    /// @notice Sets the net liquidity added when the price crosses `tick` upwards; zero
+    ///         clears the boundary. `tick` must sit on the spacing.
+    function setTickNet(int24 tick, int128 net) external {
+        require(tick % tickSpacing == 0, "unspaced tick");
+        int24 compressed = tick / tickSpacing;
+        int16 word = int16(compressed >> 8);
+        uint256 bit = uint256(1) << (uint24(compressed) & 0xff);
+        if (net == 0) tickBitmap[word] &= ~bit;
+        else tickBitmap[word] |= bit;
+        _net[tick] = net;
+    }
+
+    function ticks(int24 tick)
+        external
+        view
+        returns (uint128, int128 net, uint256, uint256, int56, uint160, uint32, bool)
+    {
+        require(!ticksFail, "ticks failed");
+        net = _net[tick];
+        uint128 gross = uint128(net < 0 ? uint256(-int256(net)) : uint256(int256(net)));
+        return (gross, net, 0, 0, 0, 0, 0, net != 0);
     }
 
     function increaseObservationCardinalityNext(uint16 next) external {

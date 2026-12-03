@@ -13,9 +13,12 @@ import {IMarketVault} from "../../src/market/IMarketVault.sol";
 import {MarketTiers} from "../../src/market/MarketTiers.sol";
 import {CappedPriceAdapter} from "../../src/pricing/CappedPriceAdapter.sol";
 import {IPriceAdapter, PriceStatus} from "../../src/pricing/IPriceAdapter.sol";
+import {PoolBand} from "../../src/pricing/PoolBand.sol";
+import {PoolDepth} from "../../src/pricing/PoolDepth.sol";
 import {PoolTwapAdapter} from "../../src/pricing/PoolTwapAdapter.sol";
 import {PricingConstants} from "../../src/pricing/PricingConstants.sol";
 import {IUniswapV3PoolOracle} from "../../src/pricing/interfaces/IUniswapV3PoolOracle.sol";
+import {IUniswapV3PoolTicks} from "../../src/pricing/interfaces/IUniswapV3PoolTicks.sol";
 import {MockLaunchPool} from "../mocks/MockLaunchPool.sol";
 import {MockERC20Decimals} from "../mocks/MockERC20Decimals.sol";
 import {MockReentrantToken} from "../mocks/MockReentrantToken.sol";
@@ -393,6 +396,125 @@ contract PoolAttackTest is MarketFactoryTestBase {
         vm.prank(stranger);
         vm.expectPartialRevert(IPerpMarket.OpenInterestCapExceeded.selector);
         m.trade(100e18, type(uint256).max);
+        _closeAll(m, attacker);
+        assertEq(_size(m, attacker), 0);
+    }
+
+    /// The spaced tick (spacing 60) at or below ONE_USDC_TICK, and the one just above.
+    int24 internal constant SPACED_BELOW = -276_360;
+    int24 internal constant SPACED_ABOVE = -276_300;
+
+    /// A pool deep on one side of its price and empty on the other can be pushed through the
+    /// empty side for nothing. It cannot launch on any tier, whichever side is empty.
+    function test_OneSidedPoolCannotLaunch() public {
+        for (uint256 i; i < 4; ++i) {
+            MockLaunchPool p =
+                _newPool(address(new MockERC20Decimals("S", "S", 18)), true, ONE_USDC_TICK, DEEP);
+            if (i % 2 == 0) p.setTickNet(SPACED_BELOW, int128(DEEP));
+            else p.setTickNet(SPACED_ABOVE, -int128(DEEP));
+            MarketTiers.Tier tier = i < 2 ? GUARDED : STANDARD;
+            _register(p);
+            vm.warp(vm.getBlockTimestamp() + MarketTiers.params(tier).minPoolAge);
+            vm.expectRevert(
+                abi.encodeWithSelector(
+                    IMarketFactory.InsufficientDepth.selector,
+                    0,
+                    MarketTiers.params(tier).minMoveCost
+                )
+            );
+            _tryCreate(p, tier);
+        }
+    }
+
+    /// Dust positions cannot make the depth unreadable. On a 1-spacing pool (the 0.01% fee
+    /// tier) anyone could mint more boundaries within 2% than the depth read takes, so such a
+    /// pool is refused. On a 10-spacing pool every spaced tick in the band holding a boundary
+    /// stays within the read, at every alignment of the price, and the pool still launches.
+    function test_DustBoundariesCannotBlockDepth() public {
+        MockLaunchPool narrow =
+            _newPool(address(new MockERC20Decimals("N", "N", 18)), true, ONE_USDC_TICK, DEEP);
+        narrow.setTickSpacing(1);
+        vm.expectRevert(abi.encodeWithSelector(IMarketFactory.TickSpacingTooNarrow.selector, 1));
+        factory.registerPool(address(narrow), 0);
+
+        int24 s = PoolBand.MIN_TICK_SPACING;
+        for (int24 k; k < s; ++k) {
+            int24 tick = ONE_USDC_TICK + k;
+            MockLaunchPool p =
+                _newPool(address(new MockERC20Decimals("D", "D", 18)), true, tick, DEEP);
+            p.setTickSpacing(s);
+            // A dust position boundary on every spaced tick from beyond 2% below to beyond 2%
+            // above: each crossing thins the side it is on by one.
+            uint256 inBand;
+            for (
+                int24 t = ((tick - 2 * PoolDepth.MOVE_TICKS) / s) * s;
+                t <= tick + 2 * PoolDepth.MOVE_TICKS;
+                t += s
+            ) {
+                p.setTickNet(t, t <= tick ? int128(1) : -1);
+                if (t > tick - PoolDepth.MOVE_TICKS && t <= tick + PoolDepth.MOVE_TICKS) ++inBand;
+            }
+            assertLe(inBand, PoolBand.MAX_BAND_TICKS);
+            (bool ok, uint128 band) =
+                PoolBand.bandLiquidity(IUniswapV3PoolTicks(address(p)), tick, DEEP);
+            assertTrue(ok);
+            assertGe(band, DEEP - inBand);
+
+            _register(p);
+            vm.warp(vm.getBlockTimestamp() + 1 days);
+            (uint256 cost,) = factory.preview(address(p), GUARDED);
+            assertGe(cost, MarketTiers.params(GUARDED).minMoveCost);
+            _create(p, GUARDED, _min(GUARDED));
+        }
+    }
+
+    /// The missing side added only for the launch transaction gets the market launched, but
+    /// the first trade records the pool as it really is: opens stop at once.
+    function test_SideAddedForLaunchOnlyBlocksOpensAtFirstTrade() public {
+        pool.setTickNet(SPACED_BELOW, int128(DEEP)); // nothing below the price
+        _register(pool);
+        vm.warp(vm.getBlockTimestamp() + 7 days);
+
+        // In the launch transaction: the side added, the market created, the side removed.
+        pool.setTickNet(SPACED_BELOW, 0);
+        (PerpMarket m, PoolTwapAdapter a) = _create(pool, STANDARD, _min(STANDARD));
+        pool.setTickNet(SPACED_BELOW, int128(DEEP));
+        _lpInto(m, lp, 100_000e6);
+
+        // The trade records the pool within its own transaction, so it reverts even though
+        // nobody else has called the adapter since the launch.
+        _fundAndApprove(m, attacker, 10_000e6);
+        vm.prank(attacker);
+        m.depositMargin(10_000e6);
+        vm.warp(vm.getBlockTimestamp() + PricingConstants.POOL_MIN_UPDATE_INTERVAL);
+        vm.prank(attacker);
+        vm.expectPartialRevert(IPerpMarket.OpenInterestCapExceeded.selector);
+        m.trade(-100e18, 0);
+
+        // Any update() call keeps the record: the cap then reads zero for everyone.
+        vm.prank(stranger);
+        a.update();
+        assertEq(m.openInterestCap(), 0);
+    }
+
+    /// Liquidity pulled from one side after launch: the next market call, by anyone, records
+    /// it, so opens stop while closes still work.
+    function test_PoolTurnedOneSidedAfterLaunchStopsOpens() public {
+        (PerpMarket m, PoolTwapAdapter a) = _launch(pool, STANDARD, _min(STANDARD));
+        _lpInto(m, lp, 100_000e6);
+        uint256 cap = m.openInterestCap();
+        _openNotional(m, attacker, 5000e6, -1, cap / 10);
+
+        pool.setTickNet(SPACED_BELOW, int128(DEEP));
+        _step(a);
+        assertEq(m.openInterestCap(), 0);
+        _fundAndApprove(m, stranger, 1000e6);
+        vm.prank(stranger);
+        m.depositMargin(1000e6);
+        vm.prank(stranger);
+        vm.expectPartialRevert(IPerpMarket.OpenInterestCapExceeded.selector);
+        m.trade(-100e18, 0);
+
         _closeAll(m, attacker);
         assertEq(_size(m, attacker), 0);
     }
@@ -862,10 +984,13 @@ contract SurfaceTest is Test {
         _assertSurface("PerpMarket", s);
     }
 
-    /// The only state-changing function is the permissionless update().
+    /// The only state-changing function is the permissionless update(), which also records
+    /// the depth.
     function test_PoolAdapterSurface() public view {
-        string[26] memory names = [
+        string[29] memory names = [
             "BPS()",
+            "DEPTH_BUCKET()",
+            "DEPTH_BUCKETS()",
             "ENTRY_BAND_BPS()",
             "ENTRY_WINDOW()",
             "MARK_WINDOW()",
@@ -886,16 +1011,24 @@ contract SurfaceTest is Test {
             "openInterestShareBps()",
             "pauseAfter()",
             "pool()",
+            "recordedMoveCost()",
             "source()",
             "staleAfter()",
             "status()",
             "update()",
             "usdc()"
         ];
-        string[] memory s = new string[](26);
-        for (uint256 i; i < 26; ++i) {
+        string[] memory s = new string[](29);
+        for (uint256 i; i < 29; ++i) {
             s[i] = names[i];
         }
         _assertSurface("PoolTwapAdapter", s);
+    }
+
+    /// The depth library holds one read-only function and no state.
+    function test_PoolBandSurface() public view {
+        string[] memory s = new string[](1);
+        s[0] = "bandLiquidity(IUniswapV3PoolTicks,int24,uint128)";
+        _assertSurface("PoolBand", s);
     }
 }

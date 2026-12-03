@@ -127,6 +127,7 @@ abstract contract CappedPriceAdapter is IPriceAdapter {
 
     /// @inheritdoc IPriceAdapter
     function update() external returns (bool accepted) {
+        _beforeUpdate();
         // slither-disable-next-line timestamp
         if (block.timestamp < lastUpdatedAt + MIN_UPDATE_INTERVAL) return false;
         (bool ok, uint256 raw, uint256 priceTime) = _read();
@@ -149,6 +150,9 @@ abstract contract CappedPriceAdapter is IPriceAdapter {
 
     /// @dev Current entry reference price. Must not revert; ok = false when unreadable.
     function _entryReference() internal view virtual returns (bool ok, uint256 price);
+
+    /// @dev Runs at the start of every update() call, accepted or not. Must not revert.
+    function _beforeUpdate() internal virtual {}
 
     /// @dev Depth limit of the source. No limit unless an adapter can measure one; must not
     ///      revert.

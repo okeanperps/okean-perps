@@ -9,12 +9,14 @@ import {Math} from "@openzeppelin/contracts/utils/math/Math.sol";
 import {PerpMarket} from "../market/PerpMarket.sol";
 import {MarketTiers} from "../market/MarketTiers.sol";
 import {IPriceAdapter} from "../pricing/IPriceAdapter.sol";
+import {PoolBand} from "../pricing/PoolBand.sol";
 import {PoolDepth} from "../pricing/PoolDepth.sol";
 import {PoolTwapAdapter} from "../pricing/PoolTwapAdapter.sol";
 import {PricingConstants} from "../pricing/PricingConstants.sol";
 import {IUniswapV3Factory} from "../pricing/interfaces/IUniswapV3Factory.sol";
 import {IUniswapV3PoolLaunch} from "../pricing/interfaces/IUniswapV3PoolLaunch.sol";
 import {IUniswapV3PoolOracle} from "../pricing/interfaces/IUniswapV3PoolOracle.sol";
+import {IUniswapV3PoolTicks} from "../pricing/interfaces/IUniswapV3PoolTicks.sol";
 import {IMarketFactory} from "./IMarketFactory.sol";
 import {MarketDeployer} from "./MarketDeployer.sol";
 
@@ -31,7 +33,10 @@ import {MarketDeployer} from "./MarketDeployer.sol";
 ///         passes a risk number, and the factory has no owner, no admin and no setter.
 /// @dev Depth uses time-weighted readings only: the mean tick over the last 30 minutes and the
 ///      lower of the harmonic-mean liquidity over the last 30 minutes and over the whole watch
-///      period, so liquidity added just before launch barely counts.
+///      period, so liquidity added just before launch barely counts. That liquidity is then
+///      lowered to the thinner side within 2% of the mean tick, up or down, from the pool's
+///      tick table, so a pool deep on one side of its price and empty on the other cannot pass:
+///      the cost is the lower of pushing the price up 2% and pushing it down 2%.
 contract MarketFactory is IMarketFactory, ReentrancyGuard {
     using SafeERC20 for IERC20;
 
@@ -199,8 +204,9 @@ contract MarketFactory is IMarketFactory, ReentrancyGuard {
 
     // ----------------------------------------------------------- internals
 
-    /// @dev The pool must be one the DEX factory deployed, with USDC on exactly one side and
-    ///      a token of at most 18 decimals on the other.
+    /// @dev The pool must be one the DEX factory deployed, with USDC on exactly one side, a
+    ///      token of at most 18 decimals on the other, and a tick spacing wide enough that the
+    ///      2% band can never hold more boundaries than the depth read takes.
     function _checkPool(address pool) internal view returns (address token, bool usdcIsToken1) {
         if (pool.code.length == 0) revert NotGenuinePool(pool);
         IUniswapV3PoolLaunch p = IUniswapV3PoolLaunch(pool);
@@ -210,6 +216,8 @@ contract MarketFactory is IMarketFactory, ReentrancyGuard {
         if (IUniswapV3Factory(DEX_FACTORY).getPool(token0, token1, p.fee()) != pool) {
             revert NotGenuinePool(pool);
         }
+        int24 spacing = IUniswapV3PoolTicks(pool).tickSpacing();
+        if (spacing < PoolBand.MIN_TICK_SPACING) revert TickSpacingTooNarrow(spacing);
         address u = address(USDC);
         if ((token0 == u) == (token1 == u)) revert NotUsdcPool(pool);
         usdcIsToken1 = token1 == u;
@@ -243,9 +251,19 @@ contract MarketFactory is IMarketFactory, ReentrancyGuard {
             block.timestamp - r.registeredAt, r.secondsPerLiquidityX128, secondsPerLiquidity
         );
 
-        uint128 liquidity = recent < watched ? recent : watched;
-        cost = PoolDepth.moveCost(tick, liquidity, r.usdcIsToken1);
+        cost = _bandCost(pool, tick, recent < watched ? recent : watched, r.usdcIsToken1);
         cap = Math.mulDiv(cost, p.openInterestShareBps, BPS);
+    }
+
+    /// @dev Cost to move the price 2% at the thinner side within 2% of `tick`, up or down, with
+    ///      `liquidity` in range at `tick`; an unreadable tick table counts as no depth.
+    function _bandCost(address pool, int24 tick, uint128 liquidity, bool usdcIsToken1)
+        internal
+        view
+        returns (uint256)
+    {
+        (bool ok, uint128 band) = PoolBand.bandLiquidity(IUniswapV3PoolTicks(pool), tick, liquidity);
+        return PoolDepth.moveCost(tick, ok ? band : 0, usdcIsToken1);
     }
 
     /// @dev The pool's cumulative tick and seconds per liquidity now; ok = false if unreadable.

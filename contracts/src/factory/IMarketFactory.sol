@@ -40,6 +40,7 @@ interface IMarketFactory {
     error NotGenuinePool(address pool);
     error NotUsdcPool(address pool);
     error UnsupportedDecimals(uint8 decimals);
+    error TickSpacingTooNarrow(int24 spacing);
     error AlreadyRegistered(address pool);
     error PoolNotRegistered(address pool);
     error PoolTooYoung(uint256 readyAt);
@@ -64,8 +65,8 @@ interface IMarketFactory {
     );
 
     /// @notice Starts watching `pool`. Anyone may call it, once per pool. Checks the pool is
-    ///         genuine and pairs a token of at most 18 decimals with USDC, then records the
-    ///         pool's cumulative readings. A non-zero `cardinalityNext` asks the pool to keep
+    ///         genuine, pairs a token of at most 18 decimals with USDC and has a tick spacing
+    ///         of at least 10, then records the pool's cumulative readings. A non-zero `cardinalityNext` asks the pool to keep
     ///         that many observations, at the caller's cost, so its TWAP history grows.
     function registerPool(address pool, uint16 cardinalityNext) external;
 
@@ -79,8 +80,9 @@ interface IMarketFactory {
         returns (address market, address adapter);
 
     /// @notice What a launch on `tier` would get now: the USDC it costs to move the pool's
-    ///         price 2%, and the open-interest cap. Reverts as createMarket would on age,
-    ///         history or registration, but not on depth.
+    ///         price 2% (up or down, whichever costs less), and the open-interest cap.
+    ///         Reverts as createMarket would on age, history or registration, but not on
+    ///         depth.
     function preview(address pool, MarketTiers.Tier tier)
         external
         view

@@ -659,6 +659,127 @@ contract PoolTwapAdapterTest is Test {
         assertEq(cap, 0);
     }
 
+    // ---------------------------------------------------------- depth records
+
+    /// The spaced tick (spacing 60) at or below ONE_DOLLAR.
+    int24 internal constant SPACED_BELOW = -276_360;
+
+    function _flatCost(MockLaunchPool p) internal view returns (uint256) {
+        (, int24 tick, uint128 l) = PoolDepth.read(IUniswapV3PoolOracle(address(p)), 30 minutes);
+        return PoolDepth.moveCost(tick, l, true);
+    }
+
+    function test_RecordsDepthAtConstruction() public {
+        (MockLaunchPool p, PoolTwapAdapter a) = _launchPool(2e19);
+        assertEq(a.recordedMoveCost(), _flatCost(p));
+        assertEq(a.DEPTH_BUCKET(), 5 minutes);
+        assertEq(a.DEPTH_BUCKETS(), 7);
+    }
+
+    /// Liquidity pulled from below the price, leaving it one-sided: the next update() call, by
+    /// anyone, takes the cap to zero.
+    function test_OneSidedPoolCutsCapAtNextUpdate() public {
+        (MockLaunchPool p, PoolTwapAdapter a) = _launchPool(2e19);
+        bytes32 src = a.source();
+        (, uint256 before) = a.openInterestCap(src);
+        assertGt(before, 0);
+
+        p.setTickNet(SPACED_BELOW, int128(2e19));
+        vm.prank(makeAddr("anyone"));
+        a.update();
+        assertEq(a.recordedMoveCost(), 0);
+        (bool ok, uint256 cap) = a.openInterestCap(src);
+        assertTrue(ok);
+        assertEq(cap, 0);
+    }
+
+    /// The missing side added back for one call cannot lift a low record: the lowest record of
+    /// the last 30 to 35 minutes holds until the pool has been two-sided that long.
+    function test_DepthAddedForOneCallCannotRaiseCap() public {
+        (MockLaunchPool p, PoolTwapAdapter a) = _launchPool(2e19);
+        bytes32 src = a.source();
+        (, uint256 full) = a.openInterestCap(src);
+
+        p.setTickNet(SPACED_BELOW, int128(2e19));
+        a.update();
+        // Added back and recorded in the same bucket, then 30 minutes of two-sided records.
+        p.setTickNet(SPACED_BELOW, 0);
+        a.update();
+        for (uint256 i; i < 6; ++i) {
+            _hold(5 minutes);
+            a.update();
+            (, uint256 cap) = a.openInterestCap(src);
+            assertEq(cap, 0, "a low record within the window still counts");
+        }
+        // Once the low record's bucket leaves the window, the cap is back.
+        _hold(5 minutes);
+        a.update();
+        (, uint256 after_) = a.openInterestCap(src);
+        assertEq(after_, full);
+    }
+
+    /// With no record in the window, the most recent one counts, however old.
+    function test_NoRecentRecordUsesTheLatest() public {
+        (MockLaunchPool p, PoolTwapAdapter a) = _launchPool(2e19);
+        uint256 first = a.recordedMoveCost();
+        p.setTickNet(SPACED_BELOW, int128(1e19)); // half the liquidity below
+        _hold(10 minutes);
+        a.update();
+        uint256 half = a.recordedMoveCost();
+        assertLt(half, first);
+        _hold(3 hours);
+        assertEq(a.recordedMoveCost(), half);
+    }
+
+    function test_UnreadableTickTableRecordsZero() public {
+        (MockLaunchPool p, PoolTwapAdapter a) = _launchPool(2e19);
+        p.setTicksFail(true);
+        p.setTickNet(SPACED_BELOW, 1);
+        a.update();
+        (, uint256 cap) = a.openInterestCap(a.source());
+        assertEq(cap, 0);
+    }
+
+    /// For any sequence of records, the reported depth is the lowest record whose bucket is
+    /// one of the last seven, or the latest record when none is.
+    function testFuzz_RecordedDepthIsTheWindowMinimum(
+        uint128[6] memory thinned,
+        uint32[6] memory gaps
+    ) public {
+        (MockLaunchPool p, PoolTwapAdapter a) = _launchPool(2e19);
+        uint256[7] memory costs;
+        uint256[7] memory buckets;
+        costs[0] = a.recordedMoveCost();
+        buckets[0] = block.timestamp / 5 minutes;
+        for (uint256 i; i < 6; ++i) {
+            _hold(bound(gaps[i], 0, 20 minutes));
+            uint128 removed = uint128(bound(thinned[i], 0, 2e19));
+            p.setTickNet(SPACED_BELOW, int128(removed));
+            a.update();
+            costs[i + 1] = _flatCostAfter(p, removed);
+            buckets[i + 1] = block.timestamp / 5 minutes;
+        }
+
+        uint256 current = block.timestamp / 5 minutes;
+        uint256 low = type(uint256).max;
+        for (uint256 i; i < 7; ++i) {
+            // A later record in the same slot replaces an older bucket's record.
+            bool replaced;
+            for (uint256 j = i + 1; j < 7; ++j) {
+                if (buckets[j] % 7 == buckets[i] % 7 && buckets[j] != buckets[i]) replaced = true;
+            }
+            if (!replaced && current - buckets[i] < 7 && costs[i] < low) low = costs[i];
+        }
+        if (low == type(uint256).max) low = costs[6];
+        assertEq(a.recordedMoveCost(), low);
+    }
+
+    /// The cost at the in-range liquidity less `removed` below the price.
+    function _flatCostAfter(MockLaunchPool p, uint128 removed) internal view returns (uint256) {
+        (, int24 tick, uint128 l) = PoolDepth.read(IUniswapV3PoolOracle(address(p)), 30 minutes);
+        return PoolDepth.moveCost(tick, l > removed ? l - removed : 0, true);
+    }
+
     function testFuzz_ForeignSourceAlwaysReverts(bytes32 foreign) public {
         vm.assume(foreign != source);
         vm.expectRevert(
