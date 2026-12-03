@@ -74,6 +74,29 @@ export interface IndexedMarket {
   stats: MarketStats;
 }
 
+export type AccountEventType =
+  | "trade"
+  | "liquidation"
+  | "funding"
+  | "marginDeposit"
+  | "marginWithdraw"
+  | "lpDeposit"
+  | "lpWithdrawRequest"
+  | "lpWithdraw"
+  | "haircut"
+  | "badDebt";
+
+export interface AccountEvent extends EventRef {
+  market: Address;
+  type: AccountEventType;
+  /** The event's fields, in the units above. */
+  data: Record<string, string | number | boolean>;
+}
+
+export interface Page {
+  nextCursor: string | null;
+}
+
 /** Thrown when the indexer is not configured, unreachable, slow, or answers with an error. */
 export class IndexerUnavailableError extends Error {
   constructor(message: string, options?: { cause?: unknown }) {
@@ -110,6 +133,16 @@ export async function fetchIndexer<T>(path: string, signal?: AbortSignal): Promi
   } catch (error) {
     throw new IndexerUnavailableError("The indexer sent an unreadable answer.", { cause: error });
   }
+}
+
+/** One page of an account's history across all markets, newest first. */
+export function getAccountHistory(account: Address, cursor: string | null, signal?: AbortSignal) {
+  const query = new URLSearchParams({ limit: "50" });
+  if (cursor) query.set("cursor", cursor);
+  return fetchIndexer<{ events: AccountEvent[] } & Page & Meta>(
+    `/accounts/${account.toLowerCase()}/history?${query}`,
+    signal,
+  );
 }
 
 /** Every market the indexer knows, active and replaced. */

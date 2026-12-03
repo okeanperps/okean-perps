@@ -10,6 +10,7 @@ export default defineConfig([
     rules: {
       "no-console": "error",
       "no-debugger": "error",
+      "@typescript-eslint/no-unused-vars": ["warn", { argsIgnorePattern: "^_" }],
       "no-warning-comments": ["error", { terms: ["todo", "fixme", "xxx", "hack"] }],
       "no-restricted-imports": [
         "error",

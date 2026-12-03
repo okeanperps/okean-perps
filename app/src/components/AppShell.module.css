@@ -58,6 +58,11 @@
   font-weight: 500;
 }
 
+.navLink[aria-current="page"] {
+  color: var(--ink);
+  background: var(--bg-sunken);
+}
+
 .navLink:hover {
   color: var(--ink);
   background: var(--bg-sunken);

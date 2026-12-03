@@ -26,12 +26,18 @@ export function artifact(file: string, name = file): { abi: Abi; bytecode: Hex }
   return { abi: json.abi as Abi, bytecode: json.bytecode.object as Hex };
 }
 
-export interface LocalChain {
-  url: string;
-  publicClient: PublicClient;
+/** One funded account with a random key made at runtime. */
+export interface Signer {
   account: ReturnType<typeof privateKeyToAccount>;
   deploy(file: string, args?: readonly unknown[]): Promise<Address>;
   write(address: Address, abi: Abi, functionName: string, args?: readonly unknown[]): Promise<void>;
+}
+
+/** The chain, used through the account that deploys; newSigner() adds more accounts. */
+export interface LocalChain extends Signer {
+  url: string;
+  publicClient: PublicClient;
+  newSigner(): Promise<Signer>;
   read<T>(address: Address, abi: Abi, functionName: string, args?: readonly unknown[]): Promise<T>;
   increaseTime(seconds: number): Promise<void>;
   stop(): void;
@@ -73,11 +79,8 @@ export async function startChain(): Promise<LocalChain> {
     rpcUrls: { default: { http: [url] } },
   });
   const transport = http(url);
-  const account = privateKeyToAccount(generatePrivateKey());
   const publicClient = createPublicClient({ chain, transport }) as PublicClient;
-  const wallet = createWalletClient({ chain, transport, account });
   const test = createTestClient({ chain, transport, mode: "anvil" });
-  await test.setBalance({ address: account.address, value: 10n ** 21n });
 
   async function confirm(hash: Hex) {
     const receipt = await publicClient.waitForTransactionReceipt({ hash });
@@ -85,25 +88,36 @@ export async function startChain(): Promise<LocalChain> {
     return receipt;
   }
 
+  async function newSigner(): Promise<Signer> {
+    const account = privateKeyToAccount(generatePrivateKey());
+    const wallet = createWalletClient({ chain, transport, account });
+    await test.setBalance({ address: account.address, value: 10n ** 21n });
+    return {
+      account,
+      async deploy(file, args = []) {
+        const { abi, bytecode } = artifact(file);
+        const receipt = await confirm(await wallet.deployContract({ abi, bytecode, args }));
+        return getAddress(receipt.contractAddress!);
+      },
+      async write(address, abi, functionName, args = []) {
+        const { request } = await publicClient.simulateContract({
+          address,
+          abi,
+          functionName,
+          args,
+          account,
+        });
+        await confirm(await wallet.writeContract(request));
+      },
+    };
+  }
+
+  const deployer = await newSigner();
   return {
+    ...deployer,
     url,
     publicClient,
-    account,
-    async deploy(file, args = []) {
-      const { abi, bytecode } = artifact(file);
-      const receipt = await confirm(await wallet.deployContract({ abi, bytecode, args }));
-      return getAddress(receipt.contractAddress!);
-    },
-    async write(address, abi, functionName, args = []) {
-      const { request } = await publicClient.simulateContract({
-        address,
-        abi,
-        functionName,
-        args,
-        account,
-      });
-      await confirm(await wallet.writeContract(request));
-    },
+    newSigner,
     async read<T>(address: Address, abi: Abi, functionName: string, args: readonly unknown[] = []) {
       return (await publicClient.readContract({ address, abi, functionName, args })) as T;
     },

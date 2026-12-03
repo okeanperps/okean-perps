@@ -2,14 +2,11 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 import { ConnectButton } from "./ConnectButton";
 import { Logo } from "./Logo";
+import { NavLinks } from "./NavLinks";
 import { NetworkBanner } from "./NetworkBanner";
 import { Pill } from "./Pill";
 import { ThemeToggle } from "./ThemeToggle";
 import styles from "./AppShell.module.css";
-
-export const NAV_LINKS: ReadonlyArray<{ href: string; label: string }> = [
-  { href: "/", label: "Markets" },
-];
 
 export function AppShell({ children }: { children: ReactNode }) {
   return (
@@ -23,11 +20,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           <span>Okean Perps</span>
         </Link>
         <nav aria-label="Main" className={styles.nav}>
-          {NAV_LINKS.map((link) => (
-            <Link key={link.href} href={link.href} className={styles.navLink}>
-              {link.label}
-            </Link>
-          ))}
+          <NavLinks />
         </nav>
         <div className={styles.actions}>
           <Pill tone="accent">Testnet</Pill>

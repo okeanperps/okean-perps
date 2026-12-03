@@ -52,6 +52,17 @@ change and volume; without it those show as n/a and everything else keeps workin
 CI (`.github/workflows/app.yml`) runs lint, typecheck, build and tests on every pull request, and
 checks the built site with Lighthouse for performance and accessibility scores of at least 90.
 
+## Pages
+
+| Page         | What it does                                                                                                                                                         |
+| ------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `/`          | Every market with its live price, open interest, skew, vault and insurance                                                                                           |
+| `/portfolio` | An account's positions, margin and vault shares in every market, with close, add margin and withdraw margin; any address can be viewed read only with `?account=0x…` |
+
+Closing and withdrawing read only the chain, never the indexer, so they work while it is down.
+Every transaction is simulated before the wallet is asked to sign, and a refusal is explained
+from the contract's own error.
+
 ## Wallets
 
 Browser wallets only, found through the standard wallet discovery event. No third-party relay or

@@ -143,7 +143,7 @@ async function readLive(
     active: current.toLowerCase() === info.address.toLowerCase(),
     price,
     priceTime: updatedAt,
-    priceStatus: PRICE_STATUSES[status] ?? "paused",
+    priceStatus: priceStatusOf(status),
     longSize,
     shortSize,
     longOpenInterest: notionalUsdc(longSize, price),
@@ -157,11 +157,14 @@ async function readLive(
   };
 }
 
+export type ListedMarket =
+  { ok: true; info: MarketInfo } | { ok: false; address: Address; index: number };
+
 /**
- * Every market the factory has launched, newest first. A market that cannot be read comes back
- * as `{ ok: false }` so one broken market never hides the others.
+ * Every market the factory has launched, newest first, with its launch details. A market whose
+ * details cannot be read comes back as `{ ok: false }`.
  */
-export async function readMarkets(client: PublicClient, factory: Address): Promise<MarketRow[]> {
+export async function listMarkets(client: PublicClient, factory: Address): Promise<ListedMarket[]> {
   const count = await client.readContract({
     address: factory,
     abi: marketFactoryAbi,
@@ -179,17 +182,39 @@ export async function readMarkets(client: PublicClient, factory: Address): Promi
     ),
   );
   return Promise.all(
-    addresses.map(async (address, n): Promise<MarketRow> => {
+    addresses.map(async (address, n): Promise<ListedMarket> => {
       const index = indexes[n]!;
       try {
-        const info = await cachedInfo(client, factory, address, index);
-        const live = await readLive(client, factory, info);
-        return { ok: true, ...info, ...live };
+        return { ok: true, info: await cachedInfo(client, factory, address, index) };
       } catch {
         return { ok: false, address, index };
       }
     }),
   );
+}
+
+/**
+ * Every market the factory has launched, newest first, with its live figures. A market that
+ * cannot be read comes back as `{ ok: false }` so one broken market never hides the others.
+ */
+export async function readMarkets(client: PublicClient, factory: Address): Promise<MarketRow[]> {
+  const listed = await listMarkets(client, factory);
+  return Promise.all(
+    listed.map(async (entry): Promise<MarketRow> => {
+      if (!entry.ok) return entry;
+      try {
+        const live = await readLive(client, factory, entry.info);
+        return { ok: true, ...entry.info, ...live };
+      } catch {
+        return { ok: false, address: entry.info.address, index: entry.info.index };
+      }
+    }),
+  );
+}
+
+/** The contracts' PriceStatus enum value as the app names it. */
+export function priceStatusOf(value: number): PriceStatus {
+  return PRICE_STATUSES[value] ?? "paused";
 }
 
 /** Share of the open-interest cap the larger side uses, in basis points; null without a cap. */
