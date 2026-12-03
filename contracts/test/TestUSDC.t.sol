@@ -20,7 +20,25 @@ contract TestUSDCTest is Test {
         assertEq(token.name(), "Test USD Coin");
         assertEq(token.symbol(), "tUSDC");
         assertEq(token.decimals(), 6);
-        assertEq(token.totalSupply(), 0);
+    }
+
+    /// The deployer's one seed is the whole supply at deployment, and covers three demo
+    /// launches of 21,000 with their 2,000 Guarded stakes.
+    function test_DeployerSeed() public {
+        assertEq(token.DEPLOYER_SEED(), 69_000e6);
+        assertEq(token.totalSupply(), token.DEPLOYER_SEED());
+        assertEq(token.balanceOf(address(this)), token.DEPLOYER_SEED());
+
+        address deployer = makeAddr("deployer");
+        vm.prank(deployer);
+        TestUSDC fresh = new TestUSDC();
+        assertEq(fresh.balanceOf(deployer), 69_000e6);
+        assertEq(fresh.totalSupply(), 69_000e6);
+    }
+
+    /// One claim covers a test-token launch (21,000) and its Guarded stake (2,000).
+    function test_FaucetAmount() public view {
+        assertEq(token.FAUCET_AMOUNT(), 25_000e6);
     }
 
     function test_ClaimMintsFaucetAmount() public {
@@ -29,8 +47,8 @@ contract TestUSDCTest is Test {
         vm.prank(alice);
         token.claim();
 
-        assertEq(token.balanceOf(alice), 10_000e6);
-        assertEq(token.totalSupply(), 10_000e6);
+        assertEq(token.balanceOf(alice), 25_000e6);
+        assertEq(token.totalSupply(), token.DEPLOYER_SEED() + 25_000e6);
         assertEq(token.lastClaimAt(alice), block.timestamp);
     }
 
@@ -51,7 +69,7 @@ contract TestUSDCTest is Test {
         vm.warp(block.timestamp + token.FAUCET_COOLDOWN());
         vm.prank(alice);
         token.claim();
-        assertEq(token.balanceOf(alice), 20_000e6);
+        assertEq(token.balanceOf(alice), 50_000e6);
     }
 
     function test_CooldownIsPerAddress() public {
@@ -59,7 +77,7 @@ contract TestUSDCTest is Test {
         token.claim();
         vm.prank(bob);
         token.claim();
-        assertEq(token.balanceOf(bob), 10_000e6);
+        assertEq(token.balanceOf(bob), 25_000e6);
     }
 
     function test_NextClaimAt() public {
@@ -96,7 +114,10 @@ contract TestUSDCTest is Test {
         vm.prank(alice);
         assertTrue(token.transfer(bob, amount));
 
-        assertEq(token.balanceOf(alice) + token.balanceOf(bob), token.totalSupply());
+        assertEq(
+            token.balanceOf(alice) + token.balanceOf(bob),
+            token.totalSupply() - token.DEPLOYER_SEED()
+        );
         assertEq(token.balanceOf(bob), amount);
     }
 }

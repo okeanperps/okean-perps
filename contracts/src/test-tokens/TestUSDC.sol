@@ -5,11 +5,18 @@ import {ERC20} from "@openzeppelin/contracts/token/ERC20/ERC20.sol";
 
 /// @title TestUSDC
 /// @notice USDC stand-in for Elysium testnet margin. Six decimals, like USDC.
-///         Anyone can claim a fixed amount from the faucet once per cooldown period.
-/// @dev Testnet only. There is no owner and no other way to mint.
+///         Anyone can claim a fixed amount from the faucet once per cooldown period. The
+///         deployer receives one fixed seed at deployment, for the demo markets.
+/// @dev Testnet only. There is no owner, and nothing mints but the constructor's seed and the
+///      faucet.
 contract TestUSDC is ERC20 {
-    /// @notice Amount minted per faucet claim: 10,000 tUSDC.
-    uint256 public constant FAUCET_AMOUNT = 10_000e6;
+    /// @notice Amount minted per faucet claim: 25,000 tUSDC, enough for one test-token launch
+    ///         (21,000), its market's Guarded stake (2,000) and some margin.
+    uint256 public constant FAUCET_AMOUNT = 25_000e6;
+
+    /// @notice Minted once to the deployer at deployment: 69,000 tUSDC, three demo launches of
+    ///         21,000 and their Guarded stakes of 2,000.
+    uint256 public constant DEPLOYER_SEED = 69_000e6;
 
     /// @notice Minimum time between two claims from the same address.
     uint256 public constant FAUCET_COOLDOWN = 1 days;
@@ -24,7 +31,9 @@ contract TestUSDC is ERC20 {
     /// @notice Emitted on every successful faucet claim.
     event FaucetClaimed(address indexed account, uint256 amount);
 
-    constructor() ERC20("Test USD Coin", "tUSDC") {}
+    constructor() ERC20("Test USD Coin", "tUSDC") {
+        _mint(msg.sender, DEPLOYER_SEED);
+    }
 
     /// @inheritdoc ERC20
     function decimals() public pure override returns (uint8) {

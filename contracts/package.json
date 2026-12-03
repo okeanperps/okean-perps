@@ -1,0 +1,11 @@
+{
+  "name": "okean-perps-contracts",
+  "private": true,
+  "license": "UNLICENSED",
+  "description": "Pinned, unmodified Uniswap v3 and WETH9 build artifacts for the testnet deployment and its tests",
+  "devDependencies": {
+    "@uniswap/v2-periphery": "1.1.0-beta.0",
+    "@uniswap/v3-core": "1.0.0",
+    "@uniswap/v3-periphery": "1.0.0"
+  }
+}

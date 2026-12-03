@@ -10,13 +10,19 @@ Solidity, built and tested with Foundry, in `contracts/`.
 
 ```
 cd contracts
+npm ci --ignore-scripts
 forge build
 forge test
 ```
 
+`npm ci` fetches only the pinned Uniswap v3 and WETH9 build artifacts the deploy scripts and their
+tests deploy from (`contracts/package.json`); nothing from them is compiled into our contracts.
+
 | Contract | Purpose |
 | --- | --- |
-| `src/test-tokens/TestUSDC.sol` | USDC stand-in for Elysium testnet: 6 decimals, 10,000 tUSDC per claim, one claim per address per day |
+| `src/test-tokens/TestUSDC.sol` | USDC stand-in for Elysium testnet: 6 decimals, 25,000 tUSDC per faucet claim, one claim per address per day. The deployer receives a one-time seed of 69,000 tUSDC at deployment, for three demo launches and their stakes. No owner, no other mint |
+| `src/test-tokens/TestTokenLauncher.sol` | Testnet only. One transaction: a fresh test token (1,000,000 supply), its tUSDC pool on the Uniswap v3 factory the market factory accepts (0.3% fee), opened at about 1 tUSDC per token, one position 360 ticks (about 3.7%) either side of that price paid with up to 21,000 of the caller's tUSDC, the rest of the supply to the caller, and the pool registered with the market factory. The position is locked for good: the launcher cannot remove or collect it. A market then launches through the market factory's own checks, like any other |
+| `src/test-tokens/TestToken.sol` | The launcher's test token: 18 decimals, fixed supply, no owner |
 | `src/config/ElysiumChains.sol` | Elysium chain IDs (testnet 99801, mainnet 99901) |
 | `src/pricing/PoolTwapAdapter.sol` | Prices a token from its pinned USDC pool on an Elysium DEX: 30-minute average mark, trades within 2% of the 5-minute average, never spot. Also reports the open interest the pool's depth supports now, from the last 30 minutes' average tick and liquidity, never above the lowest depth any call recorded over the last 30 to 35 minutes. Every update() call records the cost at the thinner side within 2% of the price, up or down, so liquidity pulled from one side stops opens at the next call, and liquidity added for one transaction cannot raise the cap |
 | `src/pricing/PoolDepth.sol` | USDC it takes to move a pool's price 2%, from the pool's own time-weighted tick and liquidity readings |
@@ -32,14 +38,57 @@ forge test
 | `src/factory/MarketDeployer.sol` | Holds the market's creation code for its factory, which deploys markets and seeds their creator stake through it |
 | `src/market/MarketMath.sol` | Market maths; every amount rounds against the trader |
 | `src/mocks/MockHyperCorePrices.sol` | HyperCore price stand-in until the precompile is live; deploys only on Elysium testnet or a local test chain |
-| `script/DeployTestUSDC.s.sol` | Deploys TestUSDC; refuses any chain except Elysium testnet |
+| `script/DeployTestnet.s.sol` | Deploys everything to Elysium testnet, refusing every other chain, funds the keeper, checks the deployment and writes `deployments/99801.json` |
+| `script/VerifyUniswapV3.s.sol` | Read-only: checks the deployed Uniswap v3 factory, SwapRouter and wrapped HYPE against their pinned packages, and that every launched pool is the factory's own |
+| `script/SeedDemoMarkets.s.sol` | Launches the three demo test tokens, then their Guarded markets a day later |
 
-Deploy to Elysium testnet:
+## Testnet deployment
+
+Elysium testnet only (chain 99801). The deployer, treasury and keeper are dedicated project
+accounts; their keys live only in `contracts/.env`.
 
 ```
-cp .env.example .env
-forge script script/DeployTestUSDC.s.sol --rpc-url elysium_testnet --broadcast --account <your-keystore>
+cd contracts
+npm ci --ignore-scripts
+cp .env.example .env    # fill in every value
+source .env
+forge script script/DeployTestnet.s.sol --rpc-url elysium_testnet --broadcast --sender $DEPLOYER_ADDRESS
+forge script script/VerifyUniswapV3.s.sol --rpc-url elysium_testnet
 ```
+
+`--sender` must be the deployer: the linked price libraries are deployed from it. The deploy
+writes `deployments/99801.json` (schema in `deployments/README.md`), which the keeper, indexer and
+app read.
+
+**Uniswap v3 on testnet.** Uniswap publishes no v3 deployment for Elysium testnet, so the deploy
+puts up our own copies of the official, unmodified contracts, straight from their pinned npm
+packages: `UniswapV3Factory` from `@uniswap/v3-core` 1.0.0 and `SwapRouter` from
+`@uniswap/v3-periphery` 1.0.0. Wrapped HYPE for the router is the `WETH9` contract from
+`@uniswap/v2-periphery` 1.1.0-beta.0 (Uniswap's packaged WETH9 build). Nothing is recompiled: the
+creation code is pinned by hash in `script/UniswapV3Artifacts.sol`, and the deployed code is
+checked against each package's runtime code, by the deploy itself and by `VerifyUniswapV3`
+anyone can rerun. The factory's owner is set to zero, so no fee tier or protocol fee can be added.
+On Elysium mainnet the protocol uses Uniswap's official Elysium v3 factory instead.
+
+**Faucet.** Call `claim()` on TestUSDC: 25,000 tUSDC, once a day per address.
+
+**Launch a test token.** Approve 21,000 tUSDC to the TestTokenLauncher and call `launch()`. After
+24 hours, approve the Guarded stake (2,000 tUSDC) to the MarketFactory and call
+`createMarket(pool, 0, 2000000000)`. A launched pool moves about 11,700 tUSDC per 2%: Guarded
+only. If its 30-minute average price drifts more than about 1.6% from the launch price, an edge of
+the launched position enters the 2% band the market reads, and opens stop until the price comes
+back or someone adds liquidity around it; closes never stop.
+
+**Demo markets.** From the deployer, with its seed:
+
+```
+forge script script/SeedDemoMarkets.s.sol --sig "launch()" --rpc-url elysium_testnet --broadcast --sender $DEPLOYER_ADDRESS
+# 24 hours later
+forge script script/SeedDemoMarkets.s.sol --sig "create()" --rpc-url elysium_testnet --broadcast --sender $DEPLOYER_ADDRESS
+```
+
+Demo markets are found from the market factory like any other; they are not listed in the
+deployments file.
 
 ## Security
 
@@ -51,6 +100,7 @@ Every security rule has a Foundry invariant test, and parts of the maths are pro
 | `test/pricing/PriceAdapterInvariants.t.sol` | Price source pinned, circuit breaker never below its minimum |
 | `test/factory/MarketFactoryInvariants.t.sol` | Launches pinned to genuine pools, presets only, one active market per pool |
 | `test/security/NoPrivilegeInvariants.t.sol` | Nobody moves another account's money: every party, from the factory's deployer to a stranger, calls every function with other accounts as targets, and a ledger of every balance checks each change against who may make it |
+| `test/security/LauncherAttacks.t.sol` | Against the official Uniswap v3 contracts: a launched pool waits the full watch period, never reaches Standard, gains nothing from liquidity added just before launch, is as deep downwards as upwards, and cannot come from another DEX; the mint callback pays nobody outside a launch and no standing approval is spendable by others; a pool squatted in advance cannot block a launch; the launched liquidity is locked; the launcher's whole surface |
 | `test/security/Attacks.t.sol` | One test per weak spot: thin-pool price pushes, zero circuit breaker, foreign price sources, self-trades and the underwater bounty, token crashes and broken token contracts, keeper outages, one-sided vault bleed, liquidity flash-adds and pulls, pools with liquidity on one side of the price only, pool squatting, liquidity sandwiches, funding after idle periods, rounding dust, a token re-entering the factory, and the external surface of every contract (no owner, admin, pause or setter) |
 | `test/symbolic/` | Halmos proofs over every input: closing at the entry price realizes nothing; narrowing the skew never pays a skew fee; trading and liquidation fees split into parts that sum exactly, with insurance within its room and the caller's bounty within half the fee and its cap; a pool move that leaves the tick range or has no liquidity costs nothing; the pool depth reading is unaffected by its cumulative wrapping |
 

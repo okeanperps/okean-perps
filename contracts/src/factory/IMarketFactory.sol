@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: UNLICENSED
 pragma solidity 0.8.28;
 
+import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {MarketTiers} from "../market/MarketTiers.sol";
 
 /// @title IMarketFactory
@@ -105,6 +106,9 @@ interface IMarketFactory {
     function marketAt(uint256 index) external view returns (address);
 
     function info(address market) external view returns (MarketInfo memory);
+
+    /// @notice The USDC every market of this factory settles in.
+    function usdc() external view returns (IERC20);
 
     function treasury() external view returns (address);
 

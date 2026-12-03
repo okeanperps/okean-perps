@@ -53,6 +53,16 @@ jobs:
 
       - uses: foundry-rs/foundry-toolchain@v1
 
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: contracts/package-lock.json
+
+      # Pinned Uniswap v3 and WETH9 build artifacts the deploy tests deploy from.
+      - name: Install artifacts
+        run: npm ci --ignore-scripts
+
       - name: Unit fuzz at high runs
         env:
           FOUNDRY_PROFILE: nightly

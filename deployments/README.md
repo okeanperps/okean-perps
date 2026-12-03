@@ -1,0 +1,28 @@
+# Deployments
+
+`99801.json` holds the Elysium testnet addresses. Only `contracts/script/DeployTestnet.s.sol`
+writes it; the keeper, indexer and web app read it. Its schema:
+
+```json
+{
+  "chainId": 99801,
+  "deployBlock": 0,
+  "contracts": {
+    "MarketFactory": "0x...",
+    "MarketDeployer": "0x...",
+    "TestUSDC": "0x...",
+    "TestTokenLauncher": "0x..."
+  },
+  "external": {
+    "UniswapV3Factory": "0x...",
+    "UniswapV3SwapRouter": "0x...",
+    "WrappedHYPE": "0x..."
+  }
+}
+```
+
+- `deployBlock` is the block read before the first deploy transaction: indexers start there.
+- `external` lists the Uniswap v3 factory, SwapRouter and wrapped HYPE the deployment uses.
+  On testnet they are our deployments of the official, unmodified contracts, checked against
+  their pinned packages by `contracts/script/VerifyUniswapV3.s.sol`.
+- No account addresses and no tier numbers: tiers are read from `MarketFactory.tierParams`.

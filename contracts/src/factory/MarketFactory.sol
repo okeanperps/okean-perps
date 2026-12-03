@@ -184,6 +184,7 @@ contract MarketFactory is IMarketFactory, ReentrancyGuard {
         return _info[market];
     }
 
+    /// @inheritdoc IMarketFactory
     function usdc() external view returns (IERC20) {
         return USDC;
     }

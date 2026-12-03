@@ -4,8 +4,14 @@ test = "test"
 script = "script"
 out = "out"
 libs = ["lib"]
-# Tests read the build output to check every contract's external functions.
-fs_permissions = [{ access = "read", path = "./out" }]
+# Tests read the build output to check every contract's external functions. Deploy scripts and
+# their tests read the pinned Uniswap v3 and WETH9 build artifacts from npm; the testnet deploy
+# writes the deployments file.
+fs_permissions = [
+  { access = "read", path = "./out" },
+  { access = "read", path = "./node_modules/@uniswap" },
+  { access = "read-write", path = "../deployments" },
+]
 solc_version = "0.8.28"
 evm_version = "cancun"
 optimizer = true
