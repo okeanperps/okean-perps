@@ -25,18 +25,36 @@ import {LOCAL_CHAIN_ID, type LocalNode} from "./node.js";
 
 const outDir = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "contracts", "out");
 
+type LinkReferences = Record<string, Record<string, {start: number; length: number}[]>>;
+
 interface Artifact {
   abi: Abi;
   bytecode: Hex;
+  linkReferences: LinkReferences;
 }
 
-/** ABI and creation code from the Foundry build output. */
+/** ABI, creation code and library link slots from the Foundry build output. */
 function artifact(name: string): Artifact {
   const raw = JSON.parse(readFileSync(join(outDir, `${name}.sol`, `${name}.json`), "utf8")) as {
     abi: Abi;
-    bytecode: {object: Hex};
+    bytecode: {object: Hex; linkReferences?: LinkReferences};
   };
-  return {abi: raw.abi, bytecode: raw.bytecode.object};
+  return {abi: raw.abi, bytecode: raw.bytecode.object, linkReferences: raw.bytecode.linkReferences ?? {}};
+}
+
+/** Writes deployed library addresses into every link slot; fails on a library left unlinked. */
+function link(a: Artifact, libraries: Record<string, Address>): Artifact {
+  let code = a.bytecode.slice(2);
+  for (const libs of Object.values(a.linkReferences)) {
+    for (const [name, slots] of Object.entries(libs)) {
+      const address = libraries[name];
+      if (address === undefined) throw new Error(`library ${name} not deployed`);
+      for (const {start, length} of slots) {
+        code = code.slice(0, start * 2) + address.slice(2).toLowerCase() + code.slice((start + length) * 2);
+      }
+    }
+  }
+  return {...a, bytecode: `0x${code}`, linkReferences: {}};
 }
 
 const art = {
@@ -44,6 +62,7 @@ const art = {
   dexFactory: artifact("MockDexFactory"),
   token: artifact("MockERC20Decimals"),
   pool: artifact("MockLaunchPool"),
+  poolBand: artifact("PoolBand"),
   deployer: artifact("MarketDeployer"),
   factory: artifact("MarketFactory"),
 };
@@ -114,11 +133,13 @@ export async function deploySystem(node: LocalNode, count: number): Promise<Test
   const usdc = await deployer.deploy(art.testUsdc);
   const dex = await deployer.deploy(art.dexFactory);
   const treasury = privateKeyToAccount(generatePrivateKey()).address;
+  const poolBand = await deployer.deploy(art.poolBand);
+  const factoryCode = link(art.factory, {PoolBand: poolBand});
 
   const nonce = await node.publicClient.getTransactionCount({address: deployer.address});
   const predicted = getContractAddress({from: deployer.address, nonce: BigInt(nonce + 1)});
   const marketDeployer = await deployer.deploy(art.deployer, [predicted]);
-  const factory = await deployer.deploy(art.factory, [usdc, treasury, dex, marketDeployer]);
+  const factory = await deployer.deploy(factoryCode, [usdc, treasury, dex, marketDeployer]);
   if (factory.toLowerCase() !== predicted.toLowerCase()) throw new Error("factory address moved");
 
   const pools: Address[] = [];
