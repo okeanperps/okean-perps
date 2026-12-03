@@ -26,10 +26,13 @@ export interface Launched {
 export async function launchTwoMarkets(chain: LocalChain): Promise<Launched> {
   const usdc = await chain.deploy("TestUSDC");
   const dex = await chain.deploy("MockDexFactory");
+  const poolBand = await chain.deploy("PoolBand");
   const nonce = await chain.publicClient.getTransactionCount({ address: chain.account.address });
   const predicted = getContractAddress({ from: chain.account.address, nonce: BigInt(nonce + 1) });
   const deployer = await chain.deploy("MarketDeployer", [predicted]);
-  const factory = await chain.deploy("MarketFactory", [usdc, randomAddress(), dex, deployer]);
+  const factory = await chain.deploy("MarketFactory", [usdc, randomAddress(), dex, deployer], {
+    PoolBand: poolBand,
+  });
   if (factory !== predicted) throw new Error("factory address differs from the deployer's");
 
   await chain.write(usdc, testUsdcAbi, "claim");

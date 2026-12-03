@@ -21,15 +21,51 @@ import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
 
 const OUT = new URL("../../../contracts/out/", import.meta.url);
 
-export function artifact(file: string, name = file): { abi: Abi; bytecode: Hex } {
+type LinkReferences = Record<string, Record<string, { start: number; length: number }[]>>;
+
+export interface Artifact {
+  abi: Abi;
+  bytecode: Hex;
+  linkReferences: LinkReferences;
+}
+
+/** ABI, creation code and library link slots from the Foundry build output. */
+export function artifact(file: string, name = file): Artifact {
   const json = JSON.parse(readFileSync(new URL(`${file}.sol/${name}.json`, OUT), "utf8"));
-  return { abi: json.abi as Abi, bytecode: json.bytecode.object as Hex };
+  return {
+    abi: json.abi as Abi,
+    bytecode: json.bytecode.object as Hex,
+    linkReferences: (json.bytecode.linkReferences ?? {}) as LinkReferences,
+  };
+}
+
+/** Writes deployed library addresses into every link slot; fails on a library left unlinked. */
+export function link(a: Artifact, libraries: Record<string, Address>): Artifact {
+  let code = a.bytecode.slice(2);
+  for (const libs of Object.values(a.linkReferences)) {
+    for (const [name, slots] of Object.entries(libs)) {
+      const address = libraries[name];
+      if (address === undefined) throw new Error(`library ${name} not deployed`);
+      for (const { start, length } of slots) {
+        code =
+          code.slice(0, start * 2) +
+          address.slice(2).toLowerCase() +
+          code.slice((start + length) * 2);
+      }
+    }
+  }
+  return { ...a, bytecode: `0x${code}`, linkReferences: {} };
 }
 
 /** One funded account with a random key made at runtime. */
 export interface Signer {
   account: ReturnType<typeof privateKeyToAccount>;
-  deploy(file: string, args?: readonly unknown[]): Promise<Address>;
+  /** Deploys `file`'s contract, writing `libraries` into its link slots. */
+  deploy(
+    file: string,
+    args?: readonly unknown[],
+    libraries?: Record<string, Address>,
+  ): Promise<Address>;
   write(address: Address, abi: Abi, functionName: string, args?: readonly unknown[]): Promise<void>;
 }
 
@@ -94,8 +130,8 @@ export async function startChain(): Promise<LocalChain> {
     await test.setBalance({ address: account.address, value: 10n ** 21n });
     return {
       account,
-      async deploy(file, args = []) {
-        const { abi, bytecode } = artifact(file);
+      async deploy(file, args = [], libraries = {}) {
+        const { abi, bytecode } = link(artifact(file), libraries);
         const receipt = await confirm(await wallet.deployContract({ abi, bytecode, args }));
         return getAddress(receipt.contractAddress!);
       },
