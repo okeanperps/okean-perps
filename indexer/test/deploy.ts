@@ -2,13 +2,14 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Account, Address } from "viem";
-import { artifact, type TestChain } from "./chain.js";
+import { artifact, link, type TestChain } from "./chain.js";
 
 export const usdcArtifact = artifact("TestUSDC.sol");
 export const factoryArtifact = artifact("MarketFactory.sol");
 export const marketArtifact = artifact("PerpMarket.sol");
 export const adapterArtifact = artifact("PoolTwapAdapter.sol");
 const deployerArtifact = artifact("MarketDeployer.sol");
+const poolBandArtifact = artifact("PoolBand.sol");
 const tokenArtifact = artifact("MockERC20Decimals.sol");
 const dexArtifact = artifact("MockDexFactory.sol");
 export const poolArtifact = artifact("MockLaunchPool.sol");
@@ -42,9 +43,11 @@ export async function deploySystem(chain: TestChain, poolCount = 2): Promise<Sys
 
   const usdc = await chain.deploy(deployer, usdcArtifact);
   const dex = await chain.deploy(deployer, dexArtifact);
+  const poolBand = await chain.deploy(deployer, poolBandArtifact);
+  const factoryCode = link(factoryArtifact, { PoolBand: poolBand });
   const predictedFactory = await chain.nextAddress(deployer.address, 1);
   const marketDeployer = await chain.deploy(deployer, deployerArtifact, [predictedFactory]);
-  const factory = await chain.deploy(deployer, factoryArtifact, [usdc, treasury.address, dex, marketDeployer]);
+  const factory = await chain.deploy(deployer, factoryCode, [usdc, treasury.address, dex, marketDeployer]);
   if (factory.toLowerCase() !== predictedFactory.toLowerCase()) throw new Error("factory address mismatch");
 
   const pools: Address[] = [];

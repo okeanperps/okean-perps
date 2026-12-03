@@ -8,7 +8,6 @@ import { loadConfig } from "../src/config.js";
 import { getCursor, openDatabase, type Db } from "../src/db/db.js";
 import { createLogger } from "../src/log.js";
 import { Indexer } from "../src/sync/indexer.js";
-import { hasFundingRateView } from "../src/sync/snapshots.js";
 import { TestChain } from "./chain.js";
 import {
   adapterArtifact,
@@ -162,7 +161,7 @@ describe("indexer against a local chain", () => {
     expect(m.maxOpenInterest).toBe((await chain.read<bigint>(market, marketAbi, "maxOpenInterest")).toString());
     expect(m.stats).toMatchObject({ vaultSize: (2000n * USDC).toString(), priceStatus: "live", trades24h: 0 });
     expect(BigInt(m.stats.price)).toBe(await chain.read<bigint>(adapter, adapterArtifact.abi, "lastPrice"));
-    expect(m.stats.fundingRatePerHour).toBeNull();
+    expect(m.stats.fundingRatePerHour).toBe("0");
   });
 
   it("follows liquidity deposits", async () => {
@@ -244,8 +243,9 @@ describe("indexer against a local chain", () => {
     expect(points.length).toBeGreaterThan(0);
     const last = points.at(-1);
     expect(last.longFundingIndex).toBe((await chain.read<bigint>(market, marketAbi, "longFundingIndex")).toString());
-    if (hasFundingRateView) expect(last.fundingRatePerHour).not.toBeNull();
-    else expect(last.fundingRatePerHour).toBeNull();
+    const rate = await chain.read<bigint>(market, marketAbi, "fundingRate");
+    expect(rate).toBeLessThan(0n);
+    expect(last.fundingRatePerHour).toBe(rate.toString());
   });
 
   it("records a liquidation once, after a price crash", async () => {

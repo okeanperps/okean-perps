@@ -21,18 +21,36 @@ import { elysiumTestnet } from "../src/chain.js";
 
 const OUT = resolve(import.meta.dirname, "..", "..", "contracts", "out");
 
+type LinkReferences = Record<string, Record<string, { start: number; length: number }[]>>;
+
 export interface Artifact {
   abi: Abi;
   bytecode: Hex;
+  linkReferences: LinkReferences;
 }
 
-/** ABI and creation code from the Foundry build output. */
+/** ABI, creation code and library link slots from the Foundry build output. */
 export function artifact(file: string, name = file.replace(/\.sol$/, "")): Artifact {
   const json = JSON.parse(readFileSync(join(OUT, file, `${name}.json`), "utf8")) as {
     abi: Abi;
-    bytecode: { object: Hex };
+    bytecode: { object: Hex; linkReferences?: LinkReferences };
   };
-  return { abi: json.abi, bytecode: json.bytecode.object };
+  return { abi: json.abi, bytecode: json.bytecode.object, linkReferences: json.bytecode.linkReferences ?? {} };
+}
+
+/** Writes deployed library addresses into every link slot; fails on a library left unlinked. */
+export function link(a: Artifact, libraries: Record<string, Address>): Artifact {
+  let code = a.bytecode.slice(2);
+  for (const libs of Object.values(a.linkReferences)) {
+    for (const [name, slots] of Object.entries(libs)) {
+      const address = libraries[name];
+      if (address === undefined) throw new Error(`library ${name} not deployed`);
+      for (const { start, length } of slots) {
+        code = code.slice(0, start * 2) + address.slice(2).toLowerCase() + code.slice((start + length) * 2);
+      }
+    }
+  }
+  return { ...a, bytecode: `0x${code}`, linkReferences: {} };
 }
 
 async function freePort(): Promise<number> {

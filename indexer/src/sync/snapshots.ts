@@ -1,4 +1,4 @@
-import type { Abi, Address, PublicClient } from "viem";
+import type { Address, PublicClient } from "viem";
 import { perpMarketAbi, priceAdapterAbi } from "../generated/abis.js";
 
 export interface MarketSnapshotRow {
@@ -36,15 +36,6 @@ export interface AccountSnapshotRow {
   entry_price: string;
 }
 
-/**
- * The market's own funding-rate view, when the contracts in the build output have it. Read
- * as-is: the rate is never recomputed here.
- */
-const fundingRateAbi = (perpMarketAbi as Abi).filter(
-  (item) => item.type === "function" && item.name === "fundingRate" && item.inputs.length === 0,
-);
-export const hasFundingRateView = fundingRateAbi.length > 0;
-
 type MarketView =
   | "longSize"
   | "shortSize"
@@ -60,9 +51,14 @@ type MarketView =
   | "navForWithdrawal"
   | "skewCap"
   | "openInterestCap"
-  | "haircutRatio";
+  | "haircutRatio"
+  | "fundingRate";
 
-/** Views a snapshot cannot do without; the rest are stored as null if they revert. */
+/**
+ * Views a snapshot cannot do without; the rest are stored as null if they revert. The funding
+ * rate is the market's own fundingRate() view, read as-is and never recomputed here; it is null
+ * only for a market built before that view existed.
+ */
 const REQUIRED: MarketView[] = [
   "longSize",
   "shortSize",
@@ -75,7 +71,14 @@ const REQUIRED: MarketView[] = [
   "insurance",
   "badDebt",
 ];
-const OPTIONAL: MarketView[] = ["insuranceTarget", "navForWithdrawal", "skewCap", "openInterestCap", "haircutRatio"];
+const OPTIONAL: MarketView[] = [
+  "insuranceTarget",
+  "navForWithdrawal",
+  "skewCap",
+  "openInterestCap",
+  "haircutRatio",
+  "fundingRate",
+];
 
 function str(value: unknown): string {
   if (typeof value !== "bigint") throw new TypeError(`expected an integer, got ${typeof value}`);
@@ -92,24 +95,18 @@ export async function readMarketSnapshot(
   const read = (functionName: MarketView) =>
     client.readContract({ address: market, abi: perpMarketAbi, functionName, blockNumber }) as Promise<unknown>;
 
-  const [required, optional, price, priceTime, status, fundingRate] = await Promise.all([
+  const [required, optional, price, priceTime, status] = await Promise.all([
     Promise.all(REQUIRED.map(read)),
     Promise.allSettled(OPTIONAL.map(read)),
     client.readContract({ address: adapter, abi: priceAdapterAbi, functionName: "lastPrice", blockNumber }),
     client.readContract({ address: adapter, abi: priceAdapterAbi, functionName: "lastUpdatedAt", blockNumber }),
     client.readContract({ address: adapter, abi: priceAdapterAbi, functionName: "status", blockNumber }),
-    hasFundingRateView
-      ? client
-          .readContract({ address: market, abi: fundingRateAbi, functionName: "fundingRate", blockNumber })
-          .catch(() => null)
-      : Promise.resolve(null),
   ]);
   const r = (name: MarketView): string => str(required[REQUIRED.indexOf(name)]);
   const o = (name: MarketView): string | null => {
     const settled = optional[OPTIONAL.indexOf(name)];
     return settled?.status === "fulfilled" ? str(settled.value) : null;
   };
-  const rate: unknown = fundingRate;
 
   return {
     market: market.toLowerCase(),
@@ -122,7 +119,7 @@ export async function readMarketSnapshot(
     short_size: r("shortSize"),
     long_funding_index: r("longFundingIndex"),
     short_funding_index: r("shortFundingIndex"),
-    funding_rate: typeof rate === "bigint" ? rate.toString() : null,
+    funding_rate: o("fundingRate"),
     backing: r("backing"),
     creator_stake: r("creatorStake"),
     lp_assets: r("lpAssets"),
