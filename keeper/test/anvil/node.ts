@@ -8,7 +8,7 @@ import {
   type PublicClient,
   type TestClient,
 } from "viem";
-import {keeperChain} from "../../src/chain.js";
+import {ELYSIUM_TESTNET_ID, keeperChain} from "../../src/chain.js";
 
 /** A local anvil node for one test file. */
 export interface LocalNode {
@@ -21,7 +21,8 @@ export interface LocalNode {
   stop(): Promise<void>;
 }
 
-export const LOCAL_CHAIN_ID = 31337;
+/** The local node runs under the testnet ID, because the keeper runs on Elysium chains only. */
+export const LOCAL_CHAIN_ID = ELYSIUM_TESTNET_ID;
 
 function freePort(): Promise<number> {
   return new Promise((resolve, reject) => {

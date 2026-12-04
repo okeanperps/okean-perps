@@ -8,7 +8,7 @@ import {loadConfig} from "../../src/config.js";
 import {readDeployments} from "../../src/deployments.js";
 
 const base = {
-  ELYSIUM_TESTNET_RPC_URL: "https://rpc.example.com",
+  ELYSIUM_RPC_URL: "https://rpc.example.com",
   MAX_FEE_GWEI: "2.5",
 };
 
@@ -35,7 +35,7 @@ describe("loadConfig", () => {
   });
 
   it("requires a fee cap", () => {
-    expect(() => loadConfig({ELYSIUM_TESTNET_RPC_URL: base.ELYSIUM_TESTNET_RPC_URL}, ["--dry-run"])).toThrow(
+    expect(() => loadConfig({ELYSIUM_RPC_URL: base.ELYSIUM_RPC_URL}, ["--dry-run"])).toThrow(
       /MAX_FEE_GWEI/,
     );
     expect(() => loadConfig({...base, MAX_FEE_GWEI: "0"}, ["--dry-run"])).toThrow(/MAX_FEE_GWEI/);
@@ -58,6 +58,19 @@ describe("loadConfig", () => {
     expect(message).not.toContain(bad);
   });
 
+  it("takes the chain ID and RPC from the environment, with the matching deployments file", () => {
+    const mainnetRpc = "https://rpc.mainnet.example.com";
+    const {config} = loadConfig({...base, ELYSIUM_RPC_URL: mainnetRpc, CHAIN_ID: "99901"}, ["--dry-run"]);
+    expect(config.chainId).toBe(99901);
+    expect(config.rpcUrl).toBe(mainnetRpc);
+    expect(config.deploymentsFile.endsWith(join("deployments", "99901.json"))).toBe(true);
+  });
+
+  it("runs on Elysium chains only", () => {
+    expect(() => loadConfig({...base, CHAIN_ID: "1"}, ["--dry-run"])).toThrow(/CHAIN_ID must be one of 99801, 99901/);
+    expect(() => loadConfig({...base, CHAIN_ID: "31337"}, ["--dry-run"])).toThrow(/CHAIN_ID/);
+  });
+
   it("rejects unknown options and out-of-range settings", () => {
     expect(() => loadConfig(base, ["--dry-run", "--fast"])).toThrow(/--fast/);
     expect(() => loadConfig({...base, FUNDING_SETTLE_BPS: "10001"}, ["--dry-run"])).toThrow();
@@ -67,10 +80,25 @@ describe("loadConfig", () => {
 
 describe("keeperChain", () => {
   it("defines Elysium testnet itself", () => {
-    const chain = keeperChain(99801, base.ELYSIUM_TESTNET_RPC_URL);
+    const chain = keeperChain(99801, base.ELYSIUM_RPC_URL);
     expect(chain.id).toBe(99801);
+    expect(chain.name).toBe("Elysium Testnet");
+    expect(chain.testnet).toBe(true);
     expect(chain.nativeCurrency.symbol).toBe("HYPE");
-    expect(chain.rpcUrls.default.http).toEqual([base.ELYSIUM_TESTNET_RPC_URL]);
+    expect(chain.rpcUrls.default.http).toEqual([base.ELYSIUM_RPC_URL]);
+  });
+
+  it("defines Elysium mainnet itself", () => {
+    const chain = keeperChain(99901, base.ELYSIUM_RPC_URL);
+    expect(chain.id).toBe(99901);
+    expect(chain.name).toBe("Elysium");
+    expect(chain.testnet).toBe(false);
+    expect(chain.nativeCurrency.symbol).toBe("HYPE");
+    expect(chain.rpcUrls.default.http).toEqual([base.ELYSIUM_RPC_URL]);
+  });
+
+  it("refuses any other chain", () => {
+    expect(() => keeperChain(1, base.ELYSIUM_RPC_URL)).toThrow(/not an Elysium chain/);
   });
 });
 
@@ -97,6 +125,37 @@ describe("readDeployments", () => {
     const d = readDeployments(write("ok.json", valid), 99801);
     expect(d.factory.toLowerCase()).toBe(valid.contracts.MarketFactory);
     expect(d.deployBlock).toBe(1234n);
+  });
+
+  it("reads the mainnet layout from deployments/README.md, which has no test contracts", () => {
+    const file = join(dir, "99901.json");
+    writeFileSync(
+      file,
+      `{
+  "chainId": 99901,
+  "deployBlock": 0,
+  "contracts": {
+    "MarketFactory": "0x04a28AAeE4929C3f1278b8eBEaCfC5607aB95495",
+    "MarketDeployer": "0x99bf7b961923667D6197242c5872326be66c380c"
+  },
+  "external": {
+    "UniswapV3Factory": "0x957E9c01dC4d9De0AA019C22FD4A261381d6002B"
+  }
+}
+`,
+    );
+    const d = readDeployments(file, 99901);
+    expect(d).toEqual({factory: "0x04a28AAeE4929C3f1278b8eBEaCfC5607aB95495", deployBlock: 0n});
+  });
+
+  it("requires TestUSDC on testnet", () => {
+    const file = write("no-usdc.json", {...valid, contracts: {...valid.contracts, TestUSDC: undefined}});
+    expect(() => readDeployments(file, 99801)).toThrow(/contracts\.TestUSDC: required on testnet/);
+  });
+
+  it("requires the launcher on testnet", () => {
+    const file = write("no-launcher.json", {...valid, contracts: {...valid.contracts, TestTokenLauncher: undefined}});
+    expect(() => readDeployments(file, 99801)).toThrow(/contracts\.TestTokenLauncher: required on testnet/);
   });
 
   it("rejects another chain's file", () => {

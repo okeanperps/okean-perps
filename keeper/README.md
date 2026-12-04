@@ -1,7 +1,7 @@
 # Keeper
 
-A bot anyone can run for Okean Perps on Elysium testnet. On every pass it goes through each
-market the factory has launched and:
+A bot anyone can run for Okean Perps on Elysium testnet (chain 99801) or mainnet (chain
+99901). On every pass it goes through each market the factory has launched and:
 
 - **pushes the price** when it is due, so markets stay live;
 - **liquidates** every account the market reports below maintenance;
@@ -14,7 +14,7 @@ among many. Closing a position and withdrawing never depend on it.
 ## How it works
 
 - **Markets** come from the factory (`marketCount`, `marketAt`). The factory address and deploy
-  block come from `deployments/99801.json`. Markets that were replaced stay listed and stay
+  block come from `deployments/<CHAIN_ID>.json`. Markets that were replaced stay listed and stay
   watched.
 - **Accounts** come from each market's `PositionChanged` events, read in block ranges from the
   deploy block. The last 20 blocks are read again on every pass, so a reorganised block is
@@ -50,7 +50,7 @@ among many. Closing a position and withdrawing never depend on it.
 - **Dry run.** `--dry-run` needs no key, simulates everything, logs `would_send`, and sends
   nothing.
 
-Run it from a dedicated account that holds only testnet HYPE for gas, never a personal wallet.
+Run it from a dedicated account that holds only HYPE for gas, never a personal wallet.
 
 ## Run it
 
@@ -66,9 +66,12 @@ cp .env.example .env
 ```
 
 Fill in `.env`:
-- `ELYSIUM_TESTNET_RPC_URL`
+- `CHAIN_ID`: 99801 for testnet, 99901 for mainnet
+- `ELYSIUM_RPC_URL`: `https://testnet-rpc.elysium.kinetiq.xyz` on testnet,
+  `https://rpc.elysium.kinetiq.xyz` on mainnet
 - `MAX_FEE_GWEI`
-- `KEEPER_PRIVATE_KEY`: a new account funded with testnet HYPE from the Elysium testnet faucet
+- `KEEPER_PRIVATE_KEY`: a new account funded with HYPE for gas (from the Elysium testnet faucet
+  on testnet)
 
 Then start it:
 
@@ -82,11 +85,11 @@ pass first.
 
 | Setting | Default | Meaning |
 | --- | --- | --- |
-| `ELYSIUM_TESTNET_RPC_URL` | required | RPC URL; the keeper checks it serves chain 99801 |
+| `ELYSIUM_RPC_URL` | required | RPC URL; the keeper checks it serves `CHAIN_ID` |
 | `MAX_FEE_GWEI` | required | Highest fee per gas paid, in gwei |
 | `KEEPER_PRIVATE_KEY` | required unless `--dry-run` | The keeper account's key |
 | `KEEPER_ADDRESS` | random | Address simulations use in a dry run |
-| `CHAIN_ID` | 99801 | Chain to run on |
+| `CHAIN_ID` | 99801 | Elysium chain to run on: 99801 (testnet) or 99901 (mainnet); any other is refused |
 | `DEPLOYMENTS_FILE` | `deployments/<CHAIN_ID>.json` | Deployed addresses and deploy block |
 | `POLL_INTERVAL_MS` | 5000 | Pause between passes |
 | `PRICE_ACTIVE_AGE` | 60 | Seconds after which a market with open interest gets a price push |

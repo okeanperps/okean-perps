@@ -275,7 +275,7 @@ export async function startKeeper(
   await sys.node.testClient.setBalance({address: signer.address, value: parseEther("10")});
   const {config, privateKey} = loadConfig(
     {
-      ELYSIUM_TESTNET_RPC_URL: sys.node.url,
+      ELYSIUM_RPC_URL: sys.node.url,
       CHAIN_ID: String(LOCAL_CHAIN_ID),
       DEPLOYMENTS_FILE: sys.deploymentsFile,
       MAX_FEE_GWEI: "100",
