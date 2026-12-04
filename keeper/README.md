@@ -5,6 +5,7 @@ A bot anyone can run for Okean Perps on Elysium testnet (chain 99801) or mainnet
 
 - **pushes the price** when it is due, so markets stay live;
 - **liquidates** every account the market reports below maintenance;
+- **closes expired positions** on a market whose wind-down has run its course;
 - **settles funding** for accounts whose funding debt has grown large against their margin.
 
 The keeper holds no user funds and has no special rights. Every action is a public function any
@@ -28,6 +29,12 @@ among many. Closing a position and withdrawing never depend on it.
   only when a cut is not enough. An account still below maintenance afterwards is cut again on
   the next pass. While a market's price is paused, the keeper sends nothing on it, because the
   market does not liquidate on a dead price.
+- **Wind-down.** A market's creator can wind it down: it turns close-only, and seven days
+  later anyone may close any position left with `closeExpired`. Once `closeExpiredOpensAt` is
+  set and has passed, the keeper calls `closeExpired` for every account with a position, after
+  that pass's liquidations, so an account below maintenance is liquidated first. The close is
+  the holder's own close without fees, and it pays the caller nothing. While the market's price
+  is paused, the keeper does not close positions either, so none is closed at a dead price.
 - **Funding.** Funding settles on every touch, so no crank is needed. The keeper only settles an
   account whose pending funding debt has reached `FUNDING_SETTLE_BPS` of its margin. That writes
   the debt into its margin early.
@@ -111,6 +118,7 @@ Gas used per action, measured on the contracts in this repository in the keeper'
 | Partial liquidation | 240,000 to 360,000 |
 | Full liquidation | about 283,000 |
 | Funding settle | 174,000 to 277,000 |
+| Expired close (`closeExpired`) | 202,000 to 238,000 |
 
 The cost in HYPE is gas times the fee per gas paid, which is at most `MAX_FEE_GWEI`. At 1 gwei, a
 price push costs about 0.000066 HYPE.
@@ -124,8 +132,9 @@ Raise `PRICE_ACTIVE_AGE` or `PRICE_IDLE_AGE` to push less often. Any account can
 other runners share the work.
 
 A liquidation pays its caller half of the 1% liquidation fee, up to 100 USDC. If the account
-cannot pay the fee, it pays 5 USDC from insurance when insurance holds it. Funding settles and
-price pushes pay nothing.
+cannot pay the fee, the caller gets the fee that was due (1% of the closed size's value at the
+mark), at most 5 USDC, from insurance when insurance holds it; a small account pays less than
+5 USDC. Expired closes, funding settles and price pushes pay nothing.
 
 ## Logs
 
@@ -139,7 +148,7 @@ One JSON object per line on stdout, with `time` in UTC:
 | --- | --- |
 | `start`, `stop` | Keeper address, balance and settings; clean stop |
 | `market_added` | A market the factory launched is now watched |
-| `price_pushed`, `liquidated`, `funding_settled` | A confirmed transaction, with its hash and gas used |
+| `price_pushed`, `liquidated`, `expired_closed`, `funding_settled` | A confirmed transaction, with its hash and gas used |
 | `skipped` | The simulation reverted, so nothing was sent; with the reason |
 | `would_send` | Dry run: what would have been sent |
 | `price_paused`, `price_resumed` | A market's price passed its age limit, or came back |
@@ -155,8 +164,8 @@ One JSON object per line on stdout, with `time` in UTC:
 npm test
 ```
 
-Unit tests cover settings, logging, backoff, the fee cap, nonce recovery and the push and settle
-rules. The chain tests start a local anvil node, create every key at random, and deploy the
+Unit tests cover settings, logging, backoff, the fee cap, nonce recovery, the push and settle
+rules, and when expired positions are closed. The chain tests start a local anvil node, create every key at random, and deploy the
 real factory, markets, price adapters and test USDC from the Foundry build output. The DEX pool
 is the contracts' own test stand-in, since there is no DEX on a local node. They cover:
 - a price crash that is liquidated;
@@ -165,4 +174,6 @@ is the contracts' own test stand-in, since there is no DEX on a local node. They
 - a paused price that is respected;
 - a failing market that does not stop the others;
 - a funding settle;
+- a wound-down market: nothing is closed before `closeExpired` opens; after it, an account
+  below maintenance is liquidated first and every position left is closed;
 - a dry run that sends nothing.

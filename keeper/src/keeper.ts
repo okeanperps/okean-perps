@@ -1,5 +1,6 @@
 import type {Address, Block} from "viem";
 import {priceAdapterAbi} from "./abi/index.js";
+import {closeExpiredPositions} from "./actions/expire.js";
 import {liquidateAccounts} from "./actions/liquidate.js";
 import {pushPriceIfDue} from "./actions/price.js";
 import {settleFunding} from "./actions/funding.js";
@@ -7,7 +8,7 @@ import type {KeeperContext} from "./context.js";
 import {discoverMarkets, loadAdapter, type MarketState, scanAccounts} from "./markets.js";
 import {describeError} from "./retry.js";
 
-/** PriceStatus.Paused in the contracts: liquidations stop. */
+/** PriceStatus.Paused in the contracts: liquidations stop, and the keeper closes nothing. */
 const PRICE_PAUSED = 2;
 
 export interface PassSummary {
@@ -15,6 +16,7 @@ export interface PassSummary {
   markets: number;
   pricePushes: number;
   liquidations: number;
+  expiredCloses: number;
   fundingSettles: number;
   failedMarkets: number;
 }
@@ -40,6 +42,7 @@ export class Keeper {
       markets: 0,
       pricePushes: 0,
       liquidations: 0,
+      expiredCloses: 0,
       fundingSettles: 0,
       failedMarkets: 0,
     };
@@ -86,8 +89,13 @@ export class Keeper {
     if (market.paused) ctx.log.info("price_resumed", {market: market.address, adapter});
     market.paused = false;
 
+    // Liquidations come first: an account below maintenance pays its fee before any expired
+    // close, which charges none.
     const liquidated = await liquidateAccounts(ctx, market);
     summary.liquidations += liquidated.length;
+
+    const expired = await closeExpiredPositions(ctx, market, block.timestamp);
+    summary.expiredCloses += expired.length;
 
     const settled = await settleFunding(ctx, market, new Set(liquidated));
     summary.fundingSettles += settled.length;

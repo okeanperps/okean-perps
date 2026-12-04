@@ -87,6 +87,8 @@ export interface TestMarket {
   address: Address;
   adapter: Address;
   pool: Address;
+  /** The account that launched the market and holds its stake. */
+  creator: TestAccount;
 }
 
 export interface TestSystem {
@@ -171,7 +173,7 @@ export async function deploySystem(node: LocalNode, count: number): Promise<Test
     ]);
     const [created] = parseEventLogs({abi: marketFactoryAbi, eventName: "MarketCreated", logs: receipt.logs});
     if (created === undefined) throw new Error("no MarketCreated event");
-    const market = {address: created.args.market, adapter: created.args.adapter, pool};
+    const market = {address: created.args.market, adapter: created.args.adapter, pool, creator};
     for (let i = 0; i < LPS_PER_MARKET; i++) {
       const lp = await newAccount(node);
       await lp.write(usdc, art.testUsdc.abi, "claim");
@@ -211,12 +213,22 @@ export async function deploySystem(node: LocalNode, count: number): Promise<Test
 }
 
 /** Opens a long of `size` whole tokens on `margin` USDC (6 decimals) for a fresh trader. */
-export async function openLong(sys: TestSystem, market: TestMarket, margin: bigint, size: bigint) {
+export function openLong(sys: TestSystem, market: TestMarket, margin: bigint, size: bigint) {
+  return openPosition(sys, market, margin, size);
+}
+
+/** Opens a short of `size` whole tokens on `margin` USDC (6 decimals) for a fresh trader. */
+export function openShort(sys: TestSystem, market: TestMarket, margin: bigint, size: bigint) {
+  return openPosition(sys, market, margin, -size);
+}
+
+async function openPosition(sys: TestSystem, market: TestMarket, margin: bigint, size: bigint) {
   const trader = await sys.newAccount();
   await trader.write(sys.usdc, art.testUsdc.abi, "claim");
   await trader.write(sys.usdc, art.testUsdc.abi, "approve", [market.address, maxUint256]);
   await trader.write(market.address, perpMarketAbi, "depositMargin", [margin]);
-  await trader.write(market.address, perpMarketAbi, "trade", [parseEther(size.toString()), maxUint256]);
+  const limit = size > 0n ? maxUint256 : 0n;
+  await trader.write(market.address, perpMarketAbi, "trade", [parseEther(size.toString()), limit]);
   return trader.address;
 }
 

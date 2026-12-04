@@ -16,6 +16,8 @@ export interface MarketState {
   sizes: Map<Address, bigint>;
   /** Whether price_paused has been logged for the current pause. */
   paused: boolean;
+  /** When closeExpired opens; zero until the market's wind-down has started. */
+  closeExpiredOpensAt: bigint;
 }
 
 export function newMarket(address: Address, firstBlock: bigint): MarketState {
@@ -27,6 +29,7 @@ export function newMarket(address: Address, firstBlock: bigint): MarketState {
     scannedTo: firstBlock - 1n,
     sizes: new Map(),
     paused: false,
+    closeExpiredOpensAt: 0n,
   };
 }
 

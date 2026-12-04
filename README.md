@@ -126,7 +126,7 @@ Without a fork, the fork tests are skipped.
 
 ## Keeper
 
-`keeper/` pushes prices, settles funding and liquidates accounts below maintenance on every market; anyone can run it. See [keeper/README.md](keeper/README.md).
+`keeper/` pushes prices, settles funding, liquidates accounts below maintenance and closes positions left on expired wind-downs on every market; anyone can run it. See [keeper/README.md](keeper/README.md).
 
 ## Indexer
 
