@@ -10,6 +10,7 @@
     "abis": "wagmi generate",
     "dev": "next dev",
     "build": "next build",
+    "postbuild": "node scripts/prune-network.mjs",
     "lint": "eslint . && prettier --check .",
     "format": "prettier --write .",
     "typecheck": "next typegen && tsc --noEmit",

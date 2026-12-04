@@ -13,6 +13,7 @@ export default defineConfig({
         "PerpMarket.sol/PerpMarket.json",
         "PoolTwapAdapter.sol/PoolTwapAdapter.json",
         "TestUSDC.sol/TestUSDC.json",
+        "TestTokenLauncher.sol/TestTokenLauncher.json",
         "IUniswapV3Factory.sol/IUniswapV3Factory.json",
         "IERC20Metadata.sol/IERC20Metadata.json",
       ],

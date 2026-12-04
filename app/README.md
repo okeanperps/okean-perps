@@ -25,18 +25,34 @@ cp .env.example .env.local
 
 | Variable                              | Purpose                                                        |
 | ------------------------------------- | -------------------------------------------------------------- |
-| `NEXT_PUBLIC_ELYSIUM_TESTNET_RPC_URL` | RPC for Elysium testnet (99801).                               |
+| `NEXT_PUBLIC_NETWORK`                 | `testnet` (default) or `mainnet`.                              |
+| `NEXT_PUBLIC_ELYSIUM_TESTNET_RPC_URL` | RPC for Elysium testnet (99801). Defaults to the public RPC.   |
+| `NEXT_PUBLIC_ELYSIUM_RPC_URL`         | RPC for Elysium mainnet (99901). Defaults to the public RPC.   |
 | `NEXT_PUBLIC_INDEXER_URL`             | Indexer base URL, without `/v1`. Optional.                     |
 | `DEPLOYMENTS_FILE`                    | Build only: another deployments file, such as a local chain's. |
 
 Values are baked into the static build. The chain is defined in `src/lib/chain.ts`. Library chain
 lists carry a different chain under the Elysium name, so lint blocks importing them.
 
-Contract addresses come from `deployments/99801.json`, written by the deploy script. The build
-reads it and fails without it; the app checks it against the schema in `src/lib/deployments.ts`.
+Each build is for one network, set by `NEXT_PUBLIC_NETWORK`. A mainnet build uses chain 99901,
+has no Testnet labels or testnet copy, no test tokens page or test-token launcher, and shows a
+risk notice in the footer and on the trade and vault pages.
 
-Live figures (prices, open interest, capital) are read from the chain. The indexer adds 24 h
-change and volume; without it those show as n/a and everything else keeps working.
+Contract addresses come from `deployments/99801.json` (testnet) or `deployments/99901.json`
+(mainnet), written by the deploy script. The build
+reads it and the app checks it against the schema in `src/lib/deployments.ts`; a malformed file
+fails the build. `TestUSDC`, `TestTokenLauncher`, `UniswapV3SwapRouter` and `WrappedHYPE` are
+required on testnet only: the mainnet file lists just `MarketFactory`, `MarketDeployer` and
+`UniswapV3Factory`.
+
+Without the file the app builds as a preview: every page shows its full layout with empty states
+saying what will appear once the deployment is live, reads nothing from our contracts,
+and shows no figures. Wallet connection and navigation still work.
+
+Live figures (prices, open interest, capital, funding, leverage, liquidation prices) are read
+from the chain. The indexer adds 24 h change and volume, candles, trade lists, account history
+and vault history; without it those show as n/a or are left out, the price chart falls back to
+the adapter's recent price updates read from the chain, and everything else keeps working.
 
 ## Scripts
 
@@ -54,17 +70,34 @@ checks the built site with Lighthouse for performance and accessibility scores o
 
 ## Pages
 
-| Page         | What it does                                                                                                                                                         |
-| ------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `/`          | Every market with its live price, open interest, skew, vault and insurance                                                                                           |
-| `/vault`     | Every market's vault; `?market=0x…` shows one with its capital, insurance, share value, deposit and the two-step withdrawal                                          |
-| `/portfolio` | An account's positions, margin and vault shares in every market, with close, add margin and withdraw margin; any address can be viewed read only with `?account=0x…` |
+| Page           | What it does                                                                                                   |
+| -------------- | -------------------------------------------------------------------------------------------------------------- |
+| `/`            | Every market with its live price, open interest, skew, vault and insurance                                     |
+| `/trade`       | `?market=0x…`: price chart, the market's live views, an order panel and the account's position                 |
+| `/vault`       | Every market's vault; `?market=0x…` shows one with its capital, insurance, share value, deposit and withdrawal |
+| `/portfolio`   | An account's positions, margin and vault shares in every market; `?account=0x…` views any address read only    |
+| `/launch`      | Find a token's USDC pool (`?token=` or `?pool=`), register it, wait for a tier to qualify and launch a market  |
+| `/test-tokens` | The test USDC faucet and the one-click test token launcher                                                     |
+
+Orders show the fill price, fees and the liquidation price after the trade before signing:
+from the market's own simulation when the account's margin is already in, otherwise estimated at
+the expected fill, with the trade simulated again before the wallet is asked to sign. Leverage
+is bounded by the market's live `maxLeverageBps` for the side, and the liquidation price comes
+from its `liquidationPriceFor` view. Tier numbers are always read from `tierParams`.
 
 Closing, withdrawing margin and withdrawing liquidity read only the chain, never the indexer,
 so they work while it is down. Vault history charts come from the indexer and are left out
 without it.
 Every transaction is simulated before the wallet is asked to sign, and a refusal is explained
 from the contract's own error.
+
+A market that is winding down shows a banner on its trade and vault pages, counting down to its
+`closeExpiredOpensAt`. Opening, adding to a position and depositing liquidity are disabled with
+the reason; closing, reducing and withdrawals work as before. The market's creator gets a "Start
+wind-down" action behind a confirmation that it cannot be undone. Once the seven days have
+passed, anyone can close the positions left: the accounts come from the indexer's trade list and
+are checked on chain, and any account can also be entered by hand. Shares written off after a
+vault's liquidity fell to zero read as zero.
 
 ## Wallets
 

@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import { AppLink as Link } from "@/components/AppLink";
 import type { Address } from "viem";
 import { useUsdcAddress } from "@/hooks/useAccount";
 import { useNow } from "@/hooks/useNow";
@@ -14,6 +14,8 @@ import { VaultActions } from "./VaultActions";
 import { VaultHistory } from "./VaultHistory";
 import styles from "./VaultView.module.css";
 import ui from "./ui.module.css";
+import { WindDownPanel, WindDownPill } from "./WindDown";
+import { CHAIN_LABEL } from "@/lib/network";
 
 function Figure({ label, children }: { label: string; children: React.ReactNode }) {
   return (
@@ -107,7 +109,7 @@ export function VaultDetail({ factory, market }: { factory: Address; market: Add
       <div className={styles.page}>
         {back}
         <p className={ui.empty} role="status">
-          Reading this vault from Elysium testnet&hellip;
+          Reading this vault from {CHAIN_LABEL}&hellip;
         </p>
       </div>
     );
@@ -117,7 +119,7 @@ export function VaultDetail({ factory, market }: { factory: Address; market: Add
       <div className={styles.page}>
         {back}
         <div className={ui.empty} role="alert">
-          <p>Elysium testnet did not answer. This vault loads as soon as it does.</p>
+          <p>{CHAIN_LABEL} did not answer. This vault loads as soon as it does.</p>
           <button type="button" className={ui.buttonQuiet} onClick={() => void vault.refetch()}>
             Try again
           </button>
@@ -148,6 +150,7 @@ export function VaultDetail({ factory, market }: { factory: Address; market: Add
           <TierPill tier={info.tier} />
           <PriceStatusPill status={figures.priceStatus} />
           {!figures.active && <Pill tone="warn">Replaced</Pill>}
+          {figures.windDownOpensAt !== null && <WindDownPill />}
           <span className={`num ${ui.muted}`}>{shortAddress(info.address)}</span>
         </p>
         {!figures.active && (
@@ -156,6 +159,7 @@ export function VaultDetail({ factory, market }: { factory: Address; market: Add
           </p>
         )}
       </header>
+      <WindDownPanel market={info} opensAt={figures.windDownOpensAt} account={account} />
 
       <Figures figures={figures} />
 

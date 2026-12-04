@@ -107,6 +107,21 @@ export function formatDuration(seconds: bigint | number): string {
   return parts.join(" ");
 }
 
+/** A ticking countdown to the second, e.g. 90061 -> "1 d 01 h 01 m 01 s". Zero or less -> "now". */
+export function formatCountdown(seconds: bigint | number): string {
+  let s = Number(seconds);
+  if (s <= 0) return "now";
+  const d = Math.floor(s / 86_400);
+  s -= d * 86_400;
+  const h = Math.floor(s / 3_600);
+  s -= h * 3_600;
+  const m = Math.floor(s / 60);
+  const sec = s - m * 60;
+  const two = (n: number) => String(n).padStart(2, "0");
+  const parts = [`${two(h)} h`, `${two(m)} m`, `${two(sec)} s`];
+  return (d ? [`${d} d`, ...parts] : parts).join(" ");
+}
+
 /** Shortened address for tight spaces, e.g. "0x1234…abcd". */
 export function shortAddress(address: string): string {
   return `${address.slice(0, 6)}…${address.slice(-4)}`;

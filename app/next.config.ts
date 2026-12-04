@@ -2,12 +2,18 @@ import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import type { NextConfig } from "next";
 
-// The deployments file the deploy script writes; DEPLOYMENTS_FILE points elsewhere, such as a
-// local chain. It is baked into the build and checked against the app's schema when pages load,
-// so a build without it fails there; tools that only load this config, such as the route type
-// generator, do not need it.
+// The network this build is for (NEXT_PUBLIC_NETWORK, testnet by default) picks its chain's
+// deployments file; DEPLOYMENTS_FILE points elsewhere, such as a local chain. The file is baked
+// into the build and checked against the app's schema when pages load. Without it the app builds
+// as a preview with empty states.
+const CHAIN_IDS = { testnet: 99801, mainnet: 99901 } as const;
+const network = process.env.NEXT_PUBLIC_NETWORK || "testnet";
+if (network !== "testnet" && network !== "mainnet") {
+  throw new Error(`NEXT_PUBLIC_NETWORK must be testnet or mainnet, not "${network}".`);
+}
 const deploymentsPath = resolve(
-  process.env.DEPLOYMENTS_FILE ?? resolve(import.meta.dirname, "../deployments/99801.json"),
+  process.env.DEPLOYMENTS_FILE ??
+    resolve(import.meta.dirname, `../deployments/${CHAIN_IDS[network]}.json`),
 );
 
 function readDeployments(): string {

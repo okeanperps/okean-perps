@@ -1,9 +1,18 @@
 "use client";
 
+import { AppLink as Link } from "@/components/AppLink";
 import { useState } from "react";
 import type { Address } from "viem";
 import type { AccountPosition } from "@/lib/account";
-import { formatPrice, formatSignedUsdc, formatSize, formatUsdc, shortAddress } from "@/lib/format";
+import {
+  formatPrice,
+  formatSignedUsdc,
+  formatSize,
+  formatUsdc,
+  formatUtc,
+  shortAddress,
+} from "@/lib/format";
+import { LIQUIDATION_TERMS } from "@/lib/windDown";
 import { ClosePanel } from "./ClosePanel";
 import { MarginForm } from "./MarginForm";
 import { PriceStatusPill, TierPill } from "./MarketPills";
@@ -16,11 +25,14 @@ export function PositionCard({
   account,
   canAct,
   usdc,
+  linkToTrade = true,
 }: {
   position: AccountPosition;
   account: Address;
   canAct: boolean;
   usdc: Address | undefined;
+  /** False on the market's own trade page. */
+  linkToTrade?: boolean;
 }) {
   const [open, setOpen] = useState<Panel>(null);
   const { market, size } = position;
@@ -31,7 +43,9 @@ export function PositionCard({
   return (
     <li className={styles.card}>
       <div className={styles.cardHead}>
-        <h3>{name}</h3>
+        <h3>
+          {linkToTrade ? <Link href={`/trade/?market=${market.address}`}>{name}</Link> : name}
+        </h3>
         <TierPill tier={market.tier} />
         <PriceStatusPill status={position.priceStatus} />
       </div>
@@ -40,6 +54,22 @@ export function PositionCard({
         <p className={styles.warn} role="alert">
           Below maintenance: anyone can liquidate part or all of this position now. Add margin or
           close it to avoid that.
+        </p>
+      )}
+      {position.liquidatable && (
+        <p className={styles.hint}>
+          A liquidation charges a fee of {Number(LIQUIDATION_TERMS.feeBps) / 100}% of the size it
+          closes, at the mark, from your margin: half goes to whoever liquidates, up to{" "}
+          {formatUsdc(LIQUIDATION_TERMS.bountyCap)} USDC, and the rest to insurance. If your margin
+          cannot pay the fee, insurance pays the liquidator instead: the fee that was due, at most{" "}
+          {formatUsdc(LIQUIDATION_TERMS.underwaterBounty)} USDC.
+        </p>
+      )}
+      {side && position.windDownOpensAt !== null && (
+        <p className={styles.hint}>
+          This market is winding down: you can reduce or close this position, but not add to it.
+          From {formatUtc(position.windDownOpensAt)}, anyone can close it, at the price your own
+          close would get, with no fees.
         </p>
       )}
 
@@ -59,6 +89,14 @@ export function PositionCard({
             <div>
               <dt>Mark price</dt>
               <dd>{formatPrice(position.markPrice)}</dd>
+            </div>
+            <div>
+              <dt>Liquidation price</dt>
+              <dd>
+                {position.liquidationPrice === null
+                  ? "None"
+                  : `${size > 0n ? "At or below" : "At or above"} ${formatPrice(position.liquidationPrice)}`}
+              </dd>
             </div>
             <div>
               <dt>PnL after funding</dt>

@@ -71,8 +71,10 @@ function position(overrides: Partial<AccountPosition> = {}): AccountPosition {
     withdrawable: 200n * USDC,
     pendingFunding: 0n,
     liquidatable: false,
+    liquidationPrice: WAD / 2n,
     markPrice: 2n * WAD,
     priceStatus: "live",
+    windDownOpensAt: null,
     ...overrides,
   };
 }
@@ -119,6 +121,9 @@ describe("PortfolioView", () => {
     const card = screen.getByRole("listitem");
     expect(card.textContent).toContain("Long 10.0000");
     expect(card.textContent).toContain("+40.00 USDC");
+    expect(screen.getByText("Liquidation price").nextSibling?.textContent).toBe(
+      "At or below 0.50000",
+    );
     expect(within(card).getByRole("button", { name: "Add margin" })).toBeTruthy();
     expect(within(card).getByRole("button", { name: "Withdraw margin" })).toBeTruthy();
     expect(screen.getByText(/History is unavailable right now/)).toBeTruthy();
@@ -155,6 +160,30 @@ describe("PortfolioView", () => {
     expect(screen.getByRole("alert").textContent).toMatch(/anyone can liquidate/);
   });
 
+  it("says what a liquidation charges and who it pays, as the contracts set it", () => {
+    show({ positions: [position({ liquidatable: true })] });
+    expect(
+      screen.getByText(/A liquidation charges a fee of 1% of the size it closes/).textContent,
+    ).toBe(
+      "A liquidation charges a fee of 1% of the size it closes, at the mark, from your margin: half goes to whoever liquidates, up to 100.00 USDC, and the rest to insurance. If your margin cannot pay the fee, insurance pays the liquidator instead: the fee that was due, at most 5.00 USDC.",
+    );
+  });
+
+  it("tells a holder in a winding-down market when anyone may close the position", () => {
+    show({ positions: [position({ windDownOpensAt: 1_796_306_700n })] });
+    expect(screen.getByText(/This market is winding down/).textContent).toBe(
+      "This market is winding down: you can reduce or close this position, but not add to it. From 2026-12-03 14:05 UTC, anyone can close it, at the price your own close would get, with no fees.",
+    );
+  });
+
+  it("shows liquidity shares that were written off as zero", () => {
+    show({
+      liquidity: [{ market: info(), shares: 0n, value: 0n, request: null, writtenOff: true }],
+    });
+    expect(screen.getByText("Shares").nextSibling?.textContent).toBe("0.0000");
+    expect(screen.getByText(/written off when the vault.s liquidity fell to zero/)).toBeTruthy();
+  });
+
   it("shows margin left after a close, with withdraw but no close", () => {
     show({ positions: [position({ size: 0n, margin: 75n * USDC, withdrawable: 75n * USDC })] });
     expect(screen.queryByRole("button", { name: "Close" })).toBeNull();
@@ -183,6 +212,7 @@ describe("PortfolioView", () => {
           market: info(),
           shares: 300n * USDC,
           value: 310n * USDC,
+          writtenOff: false,
           request: {
             shares: 100n * USDC,
             availableAt: now + 3_700n,

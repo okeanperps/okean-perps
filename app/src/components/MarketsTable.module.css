@@ -142,3 +142,8 @@
     justify-items: start;
   }
 }
+
+/* Shared pointer effects, from globals.css. */
+.row {
+  composes: row-hover from global;
+}

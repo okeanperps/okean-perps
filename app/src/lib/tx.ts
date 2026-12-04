@@ -4,8 +4,13 @@
  */
 import { simulateContract, writeContract } from "@wagmi/core";
 import { maxUint256, type Address, type Hash, type PublicClient } from "viem";
-import { perpMarketAbi, testUsdcAbi } from "@/generated/abis";
-import { elysiumTestnet } from "./chain";
+import {
+  marketFactoryAbi,
+  perpMarketAbi,
+  testTokenLauncherAbi,
+  testUsdcAbi,
+} from "@/generated/abis";
+import { elysium } from "./chain";
 import { wagmiConfig } from "./wallet";
 
 /** Market functions, plus the USDC token's errors so a failed transfer inside them decodes. */
@@ -14,7 +19,15 @@ export const marketAbi = [
   ...testUsdcAbi.filter((item) => item.type === "error"),
 ] as const;
 
-const chainId = elysiumTestnet.id;
+const usdcErrors = testUsdcAbi.filter((item) => item.type === "error");
+
+/** Factory functions, plus the USDC token's errors for the stake transfer. */
+export const factoryAbi = [...marketFactoryAbi, ...usdcErrors] as const;
+
+/** Launcher functions, plus the USDC token's errors for the launch payment. */
+export const launcherAbi = [...testTokenLauncherAbi, ...usdcErrors] as const;
+
+const chainId = elysium.id;
 
 /** Most a close may fill worse than its simulated price, in basis points. */
 export const CLOSE_SLIPPAGE_BPS = 100n;
@@ -127,6 +140,131 @@ export async function withdrawLiquidity(market: Address): Promise<Hash> {
     address: market,
     abi: marketAbi,
     functionName: "withdrawLiquidity",
+  });
+  return writeContract(wagmiConfig, request);
+}
+
+/** Starts the market's one-way wind-down. Creator only; it cannot be undone. */
+export async function startWindDown(market: Address): Promise<Hash> {
+  const { request } = await simulateContract(wagmiConfig, {
+    chainId,
+    address: market,
+    abi: marketAbi,
+    functionName: "startWindDown",
+  });
+  return writeContract(wagmiConfig, request);
+}
+
+/** Closes `account`'s position in a wound-down market, once its seven days have passed. */
+export async function closeExpired(market: Address, account: Address): Promise<Hash> {
+  const { request } = await simulateContract(wagmiConfig, {
+    chainId,
+    address: market,
+    abi: marketAbi,
+    functionName: "closeExpired",
+    args: [account],
+  });
+  return writeContract(wagmiConfig, request);
+}
+
+/** Opens, adds to, reduces or flips a position by `sizeDelta` (signed, 18 decimals). */
+export async function openTrade(market: Address, sizeDelta: bigint, limit: bigint): Promise<Hash> {
+  const { request } = await simulateContract(wagmiConfig, {
+    chainId,
+    address: market,
+    abi: marketAbi,
+    functionName: "trade",
+    args: [sizeDelta, limit],
+  });
+  return writeContract(wagmiConfig, request);
+}
+
+/** What `trade(sizeDelta, limit)` from `account` would do now, as the market computes it. */
+export async function previewTrade(
+  client: PublicClient,
+  market: Address,
+  account: Address,
+  sizeDelta: bigint,
+  limit: bigint,
+) {
+  const { result } = await client.simulateContract({
+    account,
+    address: market,
+    abi: marketAbi,
+    functionName: "trade",
+    args: [sizeDelta, limit],
+  });
+  return result;
+}
+
+/** The market's liquidation price for a position it does not hold yet; null when there is none. */
+export async function liquidationPriceFor(
+  client: PublicClient,
+  market: Address,
+  size: bigint,
+  entry: bigint,
+  margin: bigint,
+): Promise<bigint | null> {
+  const [ok, price] = await client.readContract({
+    address: market,
+    abi: perpMarketAbi,
+    functionName: "liquidationPriceFor",
+    args: [size, entry, margin],
+  });
+  return ok ? price : null;
+}
+
+/** Starts the factory's watch on `pool`, asking it to keep `cardinalityNext` price readings. */
+export async function registerPool(
+  factory: Address,
+  pool: Address,
+  cardinalityNext: number,
+): Promise<Hash> {
+  const { request } = await simulateContract(wagmiConfig, {
+    chainId,
+    address: factory,
+    abi: factoryAbi,
+    functionName: "registerPool",
+    args: [pool, cardinalityNext],
+  });
+  return writeContract(wagmiConfig, request);
+}
+
+/** Launches the market for `pool` on `tier` (0 Guarded, 1 Standard) with `stake` USDC. */
+export async function createMarket(
+  factory: Address,
+  pool: Address,
+  tier: number,
+  stake: bigint,
+): Promise<Hash> {
+  const { request } = await simulateContract(wagmiConfig, {
+    chainId,
+    address: factory,
+    abi: factoryAbi,
+    functionName: "createMarket",
+    args: [pool, tier, stake],
+  });
+  return writeContract(wagmiConfig, request);
+}
+
+/** Claims test USDC from the faucet. */
+export async function claimTestUsdc(usdc: Address): Promise<Hash> {
+  const { request } = await simulateContract(wagmiConfig, {
+    chainId,
+    address: usdc,
+    abi: testUsdcAbi,
+    functionName: "claim",
+  });
+  return writeContract(wagmiConfig, request);
+}
+
+/** Launches a test token with its test USDC pool, registered with the market factory. */
+export async function launchTestToken(launcher: Address): Promise<Hash> {
+  const { request } = await simulateContract(wagmiConfig, {
+    chainId,
+    address: launcher,
+    abi: launcherAbi,
+    functionName: "launch",
   });
   return writeContract(wagmiConfig, request);
 }

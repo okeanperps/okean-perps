@@ -1,13 +1,18 @@
 "use client";
 
-import Link from "next/link";
+import { AppLink as Link } from "@/components/AppLink";
 import { usePathname } from "next/navigation";
+import { HAS_TEST_TOOLS } from "@/lib/network";
 import styles from "./AppShell.module.css";
 
 export const NAV_LINKS: ReadonlyArray<{ href: string; label: string }> = [
   { href: "/", label: "Markets" },
+  { href: "/trade/", label: "Trade" },
   { href: "/vault/", label: "Vaults" },
   { href: "/portfolio/", label: "Portfolio" },
+  { href: "/launch/", label: "Launch" },
+  // Test tools exist on testnet only.
+  ...(HAS_TEST_TOOLS ? [{ href: "/test-tokens/", label: "Test tokens" }] : []),
 ];
 
 function isCurrent(pathname: string, href: string) {

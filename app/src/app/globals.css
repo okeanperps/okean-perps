@@ -22,6 +22,20 @@
   --warn-bg: oklch(0.93 0.06 85);
   --focus: oklch(0.55 0.12 208);
   --chart: oklch(0.606 0.104 206.6);
+  --chart-up: oklch(0.586 0.112 173.4);
+  --chart-down: oklch(0.499 0.17 27.8);
+  --grid-line: oklch(0.5 0.03 200 / 0.07);
+  --star: transparent;
+  --nebula-a: transparent;
+  --nebula-b: transparent;
+  --shadow: oklch(0.3 0.03 240 / 0.22);
+  --spot-glow: oklch(0.6 0.1 200 / 0.1);
+  --spot-edge: oklch(0.55 0.11 200 / 0.75);
+  --row-hover: oklch(0.6 0.1 200 / 0.07);
+  --sheen: oklch(1 0 0 / 0.28);
+  --grid-glow: oklch(0.58 0.12 215 / 0.42);
+  --grid-bloom: oklch(0.62 0.12 205);
+  --bloom-opacity: 0.09;
 }
 
 [data-theme="dark"] {
@@ -43,6 +57,20 @@
   --warn-bg: oklch(0.3 0.05 70);
   --focus: oklch(0.8 0.1 208);
   --chart: oklch(0.66 0.108 203.6);
+  --chart-up: oklch(0.7 0.13 175.2);
+  --chart-down: oklch(0.58 0.179 28.1);
+  --grid-line: oklch(0.75 0.04 230 / 0.045);
+  --star: oklch(0.92 0.02 220 / 0.7);
+  --nebula-a: oklch(0.32 0.07 205 / 0.45);
+  --nebula-b: oklch(0.3 0.08 275 / 0.35);
+  --shadow: oklch(0 0 0 / 0.55);
+  --spot-glow: oklch(0.72 0.11 195 / 0.11);
+  --spot-edge: oklch(0.78 0.11 195 / 0.7);
+  --row-hover: oklch(0.72 0.11 195 / 0.07);
+  --sheen: oklch(1 0 0 / 0.3);
+  --grid-glow: oklch(0.8 0.13 205 / 0.8);
+  --grid-bloom: oklch(0.7 0.13 205);
+  --bloom-opacity: 0.18;
 }
 
 :root {
@@ -110,5 +138,276 @@ button {
   *::after {
     animation: none !important;
     transition: none !important;
+  }
+}
+
+/*
+ * Pointer effects. Cards and boxes compose `.spot`; one shared listener (usePointerEffects)
+ * writes --x and --y on the card under a fine pointer. Hover and lift only apply on devices that
+ * hover; colour stays and movement goes for reduced motion.
+ */
+.spot {
+  position: relative;
+  isolation: isolate;
+  transition:
+    transform 0.2s ease,
+    box-shadow 0.2s ease,
+    border-color 0.2s ease;
+}
+
+.spot::before,
+.spot::after {
+  content: "";
+  position: absolute;
+  pointer-events: none;
+  border-radius: inherit;
+  opacity: 0;
+  transition: opacity 0.2s ease;
+}
+
+/* A soft glow under the content that follows the pointer. */
+.spot::before {
+  inset: 0;
+  z-index: -1;
+  background: radial-gradient(
+    22rem circle at var(--x, 50%) var(--y, 0%),
+    var(--spot-glow),
+    transparent 65%
+  );
+}
+
+/* The border lit toward the pointer: a ring masked to the card's 1px edge. */
+.spot::after {
+  inset: -1px;
+  padding: 1px;
+  background: radial-gradient(
+    14rem circle at var(--x, 50%) var(--y, 0%),
+    var(--spot-edge),
+    transparent 70%
+  );
+  -webkit-mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  mask-composite: exclude;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .spot:hover::before,
+  .spot:hover::after {
+    opacity: 1;
+  }
+
+  .spot:hover {
+    transform: translateY(-3px);
+    box-shadow: 0 18px 36px -22px var(--shadow);
+  }
+}
+
+/* Keyboard focus inside a card gets the same lit look, centred at the top. */
+.spot:has(:focus-visible)::before,
+.spot:has(:focus-visible)::after,
+.spot:focus-visible::before,
+.spot:focus-visible::after {
+  opacity: 1;
+}
+
+.spot:has(:focus-visible),
+.spot:focus-visible {
+  box-shadow: 0 18px 36px -22px var(--shadow);
+}
+
+/* Primary buttons: a sheen sweeps across and the button grows a touch. */
+.btn-primary {
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+  transition:
+    transform 0.2s ease,
+    box-shadow 0.2s ease,
+    filter 0.2s ease;
+}
+
+.btn-primary::after {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 0;
+  z-index: -1;
+  width: 60%;
+  background: linear-gradient(105deg, transparent 20%, var(--sheen) 50%, transparent 80%);
+  transform: translateX(-120%);
+  pointer-events: none;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .btn-primary:hover:not(:disabled) {
+    transform: scale(1.03);
+    box-shadow: 0 10px 24px -14px var(--shadow);
+  }
+
+  .btn-primary:hover:not(:disabled)::after {
+    transform: translateX(260%);
+    transition: transform 0.65s ease;
+  }
+}
+
+.btn-primary:focus-visible {
+  box-shadow:
+    0 0 0 2px var(--bg),
+    0 0 0 4px var(--focus);
+}
+
+/* Secondary buttons fill with a teal tint. */
+.btn-secondary {
+  transition:
+    background-color 0.18s ease,
+    border-color 0.18s ease,
+    color 0.18s ease;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .btn-secondary:hover:not(:disabled) {
+    background-color: color-mix(in oklch, var(--accent) 12%, var(--bg-raised));
+    border-color: var(--accent-line);
+  }
+}
+
+.btn-secondary:focus-visible {
+  background-color: color-mix(in oklch, var(--accent) 12%, var(--bg-raised));
+  border-color: var(--accent-line);
+}
+
+/* Table rows and list rows highlight under the pointer or keyboard focus. */
+.row-hover {
+  transition: background-color 0.15s ease;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .row-hover:hover {
+    background-color: var(--row-hover);
+  }
+}
+
+.row-hover:focus-within {
+  background-color: var(--row-hover);
+}
+
+/*
+ * The page backdrop: warm grid paper in light mode, deep space with a faint grid in dark. Fixed,
+ * so the grid glow's lines always fall on the same lines.
+ */
+.page-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: -2;
+  pointer-events: none;
+  background-color: var(--bg);
+  background-image:
+    linear-gradient(var(--grid-line) 1px, transparent 1px),
+    linear-gradient(90deg, var(--grid-line) 1px, transparent 1px);
+  background-size: 24px 24px;
+}
+
+[data-theme="dark"] .page-backdrop {
+  background-image:
+    radial-gradient(1px 1px at 12% 18%, var(--star), transparent 60%),
+    radial-gradient(1px 1px at 68% 9%, var(--star), transparent 60%),
+    radial-gradient(1.5px 1.5px at 41% 62%, var(--star), transparent 60%),
+    radial-gradient(1px 1px at 87% 44%, var(--star), transparent 60%),
+    radial-gradient(1px 1px at 23% 83%, var(--star), transparent 60%),
+    radial-gradient(ellipse 60% 40% at 15% 0%, var(--nebula-a), transparent 70%),
+    radial-gradient(ellipse 50% 35% at 90% 35%, var(--nebula-b), transparent 70%),
+    linear-gradient(var(--grid-line) 1px, transparent 1px),
+    linear-gradient(90deg, var(--grid-line) 1px, transparent 1px);
+  background-size:
+    320px 320px,
+    280px 280px,
+    420px 420px,
+    360px 360px,
+    300px 300px,
+    100% 100%,
+    100% 100%,
+    24px 24px,
+    24px 24px;
+}
+
+/*
+ * The grid glow, between the page backdrop and all content, so it shows in the gaps between
+ * boxes. Two layers: a blurred teal bloom that moves by transform alone, and over it the same
+ * grid in bright teal, seen through a circle at --mx/--my (set by usePointerEffects) that holds
+ * full strength in its middle third and fades out by 260px.
+ */
+.grid-glow {
+  --mx: -999px;
+  --my: -999px;
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  overflow: hidden;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.3s ease;
+}
+
+.grid-bloom {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 520px;
+  height: 520px;
+  margin: -260px 0 0 -260px;
+  border-radius: 50%;
+  background: radial-gradient(circle, var(--grid-bloom) 0%, transparent 70%);
+  filter: blur(28px);
+  opacity: var(--bloom-opacity);
+  transform: translate3d(-999px, -999px, 0);
+  will-change: transform;
+}
+
+.grid-lines {
+  position: absolute;
+  inset: 0;
+  background-image:
+    linear-gradient(var(--grid-glow) 1px, transparent 1px),
+    linear-gradient(90deg, var(--grid-glow) 1px, transparent 1px);
+  background-size: 24px 24px;
+  -webkit-mask-image: radial-gradient(
+    circle 260px at var(--mx) var(--my),
+    #000 0%,
+    #000 32%,
+    rgb(0 0 0 / 0.6) 62%,
+    transparent 100%
+  );
+  mask-image: radial-gradient(
+    circle 260px at var(--mx) var(--my),
+    #000 0%,
+    #000 32%,
+    rgb(0 0 0 / 0.6) 62%,
+    transparent 100%
+  );
+}
+
+[data-pointer="fine"] .grid-glow {
+  opacity: 1;
+}
+
+/* Off for touch screens and reduced motion; the static grid stays. */
+@media (hover: none), (pointer: coarse), (prefers-reduced-motion: reduce) {
+  .grid-glow {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .spot:hover,
+  .btn-primary:hover:not(:disabled) {
+    transform: none !important;
+  }
+
+  .btn-primary::after {
+    display: none;
   }
 }

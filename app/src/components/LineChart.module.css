@@ -111,3 +111,63 @@
   font-weight: 500;
   color: var(--ink-muted);
 }
+
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem 1rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 0.8rem;
+  color: var(--ink-muted);
+}
+
+.legend li {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.swatch {
+  display: inline-block;
+  width: 0.7rem;
+  height: 0.9rem;
+  border-radius: 2px;
+}
+
+.swatchUp {
+  border: 2px solid var(--chart-up);
+  background: var(--bg-raised);
+}
+
+.swatchDown {
+  background: var(--chart-down);
+}
+
+.wick {
+  stroke-width: 1;
+}
+
+.up .wick {
+  stroke: var(--chart-up);
+}
+
+.down .wick {
+  stroke: var(--chart-down);
+}
+
+.up .body {
+  fill: var(--bg-raised);
+  stroke: var(--chart-up);
+  stroke-width: 1.5;
+}
+
+.down .body {
+  fill: var(--chart-down);
+}
+
+/* Shared pointer effects, from globals.css. */
+.figure {
+  composes: spot from global;
+}

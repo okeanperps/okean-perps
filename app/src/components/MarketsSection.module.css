@@ -77,3 +77,53 @@
   font-size: 0.85rem;
   color: var(--ink-muted);
 }
+
+.preview {
+  display: grid;
+  justify-items: start;
+  gap: 0.75rem;
+  padding: clamp(1.25rem, 4vw, 2rem);
+  border: 1px dashed var(--accent-line);
+  border-radius: var(--radius);
+  background: linear-gradient(
+    135deg,
+    color-mix(in oklch, var(--accent) 7%, var(--bg-raised)),
+    var(--bg-raised) 60%
+  );
+  color: var(--ink-muted);
+}
+
+.previewTitle {
+  font-size: 1.1rem;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.previewButton {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.5rem;
+  padding: 0.45rem 1.15rem;
+  border-radius: 999px;
+  background: var(--gradient);
+  color: var(--accent-ink);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+/* Shared pointer effects, from globals.css. */
+.panel {
+  composes: spot from global;
+}
+
+.preview {
+  composes: spot from global;
+}
+
+.previewButton {
+  composes: btn-primary from global;
+}
+
+.retry {
+  composes: btn-secondary from global;
+}

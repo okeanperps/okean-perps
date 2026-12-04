@@ -11,6 +11,7 @@ import {
   requestStatus,
   sharesForDeposit,
   withdrawalPayout,
+  writeOffPending,
   type VaultAccount,
   type VaultFigures,
 } from "@/lib/vault";
@@ -125,6 +126,8 @@ function DepositForm({ market, account, usdc, figures }: Omit<Props, "mine" | "n
               ? `Wallet balance: ${formatUsdc(funds.data.balance)} USDC.`
               : "Reading your USDC balance…"}
             {shares !== null && ` You would get about ${formatShares(shares)} shares.`}
+            {writeOffPending(figures) &&
+              ` This vault's liquidity has fallen to zero, so the ${formatShares(figures.totalShares)} shares issued are worth nothing. They are written off when this deposit goes in, and it gets one share per USDC.`}
             {needsApproval && " You will first allow the market to take this amount of USDC."}
           </>
         }
@@ -232,7 +235,7 @@ function WithdrawNow({ market, figures, mine }: Pick<Props, "market" | "figures"
 
 /** The connected account's shares in one vault, with deposit and the two-step withdrawal. */
 export function VaultActions(props: Props) {
-  const { mine, now } = props;
+  const { mine, now, figures } = props;
   const trades = mine.margin !== 0n || mine.size !== 0n;
   const requestState = mine.request ? requestStatus(mine.request, now) : null;
 
@@ -250,7 +253,19 @@ export function VaultActions(props: Props) {
       </dl>
       {mine.request && <p className={ui.status}>{requestText(mine.request, now)}</p>}
 
-      {trades ? (
+      {mine.writtenOff && (
+        <p className={ui.warn}>
+          Your shares in this vault were written off when its liquidity fell to zero, so your
+          balance reads zero. They were worth nothing; your withdrawal request for them was dropped.
+        </p>
+      )}
+
+      {figures.windDownOpensAt !== null ? (
+        <p className={ui.warn}>
+          Deposits are closed: this market is winding down. Requesting and taking withdrawals stay
+          open.
+        </p>
+      ) : trades ? (
         <p className={ui.warn}>
           This account has {mine.size !== 0n ? "an open position" : "margin"} in this market, so it
           cannot provide liquidity here: one account cannot both trade a market and back it. Close
@@ -262,7 +277,7 @@ export function VaultActions(props: Props) {
 
       {requestState === "open" && <WithdrawNow {...props} />}
       {mine.shares > 0n && <RequestForm {...props} />}
-      {mine.shares === 0n && !mine.request && (
+      {mine.shares === 0n && !mine.request && !mine.writtenOff && (
         <p className={ui.hint}>This account holds no shares in this vault.</p>
       )}
     </div>

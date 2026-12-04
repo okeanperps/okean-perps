@@ -1,0 +1,24 @@
+"use client";
+
+import { useQuery } from "@tanstack/react-query";
+import type { Address } from "viem";
+import { publicClient } from "@/lib/client";
+import { indexerConfigured } from "@/lib/indexer";
+import { findOpenAccounts } from "@/lib/windDown";
+
+/**
+ * The accounts still holding a position in `market`, named by the indexer and checked on chain.
+ * Off until `enabled`; `unavailable` when there is no indexer to ask or it did not answer.
+ */
+export function useOpenAccounts(market: Address, enabled: boolean) {
+  const configured = indexerConfigured();
+  const query = useQuery({
+    queryKey: ["chain", "openAccounts", market],
+    queryFn: ({ signal }) => findOpenAccounts(publicClient, market, signal),
+    enabled: enabled && configured,
+    retry: 1,
+    refetchInterval: 30_000,
+    refetchIntervalInBackground: false,
+  });
+  return { ...query, unavailable: !configured || query.isError };
+}

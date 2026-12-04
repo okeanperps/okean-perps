@@ -1,12 +1,14 @@
 import type { Address, PublicClient } from "viem";
 import { describe, expect, it } from "vitest";
 import {
+  heldShares,
   readVault,
   readVaults,
   requestStatus,
   sharesForDeposit,
   shareValue,
   withdrawalPayout,
+  writeOffPending,
   type VaultFigures,
 } from "@/lib/vault";
 import { randomAddress, USDC, WAD } from "./fixtures";
@@ -30,6 +32,7 @@ function figures(overrides: Partial<VaultFigures> = {}): VaultFigures {
     vaultPaid: 0n,
     cooldown: 86_400n,
     window: 172_800n,
+    windDownOpensAt: null,
     ...overrides,
   };
 }
@@ -46,6 +49,23 @@ describe("share math", () => {
     expect(sharesForDeposit(110n * USDC, figures())).toBe(100n * USDC);
     expect(sharesForDeposit(100n * USDC, figures({ navForDeposit: 0n }))).toBeNull();
     expect(sharesForDeposit(1n, figures({ navForDeposit: 10n ** 18n }))).toBeNull();
+  });
+
+  it("prices a deposit as the first once liquidity is zero with shares left, as the write-off does", () => {
+    const empty = figures({ lpAssets: 0n, totalShares: 2_000n * USDC, navForDeposit: 0n });
+    expect(writeOffPending(empty)).toBe(true);
+    expect(sharesForDeposit(500n * USDC, empty)).toBe(500n * USDC);
+    expect(writeOffPending(figures())).toBe(false);
+    expect(writeOffPending(figures({ lpAssets: 0n, totalShares: 0n }))).toBe(false);
+  });
+
+  it("drops a request whose shares were written off, and keeps one for shares held", () => {
+    expect(heldShares(0n, 0n, 0n, 100n)).toEqual({ request: null, writtenOff: false });
+    expect(heldShares(0n, 50n, 1_000n, 100n)).toEqual({ request: null, writtenOff: true });
+    expect(heldShares(80n, 50n, 1_000n, 100n)).toEqual({
+      request: { shares: 50n, availableAt: 1_000n, closesAt: 1_100n },
+      writtenOff: false,
+    });
   });
 
   it("caps a withdrawal at the free capital", () => {
@@ -71,7 +91,7 @@ describe("share math", () => {
 });
 
 /** A factory with one readable market and one that reverts; every read has a fixed answer. */
-function fakeChain() {
+function fakeChain(overrides: Record<string, unknown> = {}) {
   const factory = randomAddress();
   const market = randomAddress();
   const broken = randomAddress();
@@ -96,6 +116,8 @@ function fakeChain() {
     withdrawalRequest: [100n * USDC, 5_000n],
     margin: 0n,
     positions: [0n, 0n, 0n],
+    closeExpiredOpensAt: 0n,
+    ...overrides,
   };
   const readContract = async ({
     address,
@@ -150,6 +172,22 @@ describe("readVault", () => {
       margin: 0n,
       size: 0n,
       request: { shares: 100n * USDC, availableAt: 5_000n, closesAt: 5_000n + 172_800n },
+      writtenOff: false,
+    });
+  });
+
+  it("reads a written-off balance as zero and the wind-down's opening time", async () => {
+    const { client, factory, market } = fakeChain({
+      sharesOf: 0n,
+      closeExpiredOpensAt: 1_900_000_000n,
+    });
+    const vault = await readVault(client, factory, market, randomAddress());
+    expect(vault?.figures.windDownOpensAt).toBe(1_900_000_000n);
+    expect(vault?.account).toMatchObject({
+      shares: 0n,
+      value: 0n,
+      request: null,
+      writtenOff: true,
     });
   });
 

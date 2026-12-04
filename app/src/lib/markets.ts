@@ -10,6 +10,7 @@ import {
   poolTwapAdapterAbi,
 } from "@/generated/abis";
 import type { PriceStatus, Tier } from "./indexer";
+import { windDownFrom } from "./windDown";
 
 /** Order of the contracts' Tier enum (MarketTiers.Tier). */
 const TIERS: readonly Tier[] = ["guarded", "standard"];
@@ -55,6 +56,11 @@ export interface MarketLive {
   openInterestCap: bigint;
   vaultSize: bigint;
   insurance: bigint;
+  /**
+   * When anyone may close the positions left (UTC seconds), or null while the market is not
+   * winding down. A winding-down market is close-only.
+   */
+  windDownOpensAt: bigint | null;
 }
 
 export type MarketRow =
@@ -121,6 +127,7 @@ async function readLive(
     price,
     status,
     updatedAt,
+    windDownOpensAt,
   ] = await Promise.all([
     client.readContract({
       address: factory,
@@ -137,6 +144,7 @@ async function readLive(
     client.readContract({ ...adapter, functionName: "lastPrice" }),
     client.readContract({ ...adapter, functionName: "status" }),
     client.readContract({ ...adapter, functionName: "lastUpdatedAt" }),
+    client.readContract({ ...market, functionName: "closeExpiredOpensAt" }),
   ]);
   const skew = longSize - shortSize;
   return {
@@ -154,6 +162,7 @@ async function readLive(
     openInterestCap,
     vaultSize: backing,
     insurance,
+    windDownOpensAt: windDownFrom(windDownOpensAt),
   };
 }
 

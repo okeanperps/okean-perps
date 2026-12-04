@@ -3,7 +3,7 @@
  * ABIs, so a revert is explained by what the contract itself said.
  */
 import { BaseError, ContractFunctionRevertedError, UserRejectedRequestError } from "viem";
-import { elysiumTestnet } from "./chain";
+import { elysium } from "./chain";
 import { formatShares, formatUsdc, formatUtc } from "./format";
 
 type Args = readonly unknown[] | undefined;
@@ -43,6 +43,36 @@ const CONTRACT_MESSAGES: Record<string, (args: Args) => string> = {
     `The withdrawal window closed at ${formatUtc(big(a, 0))}. Request a new withdrawal.`,
   NoFreeCapital: () =>
     "All of this vault's capital is backing open positions right now. Try again later.",
+  PriceOutOfRange: () => "The market's price is outside the range it can trade at.",
+  SideSizeExceeded: () => "This side of the market is at the largest size it can hold.",
+  CreatorStakeBelowMinimum: (a) =>
+    `New positions are closed: the creator's stake is ${formatUsdc(big(a, 0))} USDC, under the tier's ${formatUsdc(big(a, 1))} USDC minimum. Closing stays open.`,
+  NotGenuinePool: () => "This is not a pool of the Uniswap v3 factory the market factory accepts.",
+  NotUsdcPool: () => "This pool does not pair its token with the factory's USDC.",
+  UnsupportedDecimals: (a) => `Tokens with ${big(a, 0)} decimals are not supported; at most 18.`,
+  TickSpacingTooNarrow: () =>
+    "This pool's fee level is too fine for a market. Use a pool with a fee of 0.05% or more.",
+  AlreadyRegistered: () => "This pool is already registered; its watch period has started.",
+  PoolNotRegistered: () => "Register this pool first; launch opens after its watch period.",
+  PoolTooYoung: (a) => `This tier opens for this pool at ${formatUtc(big(a, 0))}.`,
+  InsufficientHistory: () =>
+    "The pool does not have 30 minutes of price history yet. It builds as the pool trades.",
+  InsufficientDepth: (a) =>
+    `Moving this pool's price 2% costs ${formatUsdc(big(a, 0))} USDC; this tier needs ${formatUsdc(big(a, 1))} USDC.`,
+  MarketExists: () =>
+    "This pool already has a market. It can be replaced only once that market is inactive.",
+  StakeBelowMinimum: (a) => `This tier needs a stake of at least ${formatUsdc(big(a, 1))} USDC.`,
+  FaucetCooldown: (a) => `You can claim again at ${formatUtc(big(a, 0))}.`,
+  UsdcAboveLimit: () => "The launch would take more test USDC than its set limit.",
+  LaunchInProgress: () => "Another launch is in progress. Try again.",
+  NotCreator: () => "Only this market's creator can do this.",
+  WindingDown: () =>
+    "This market is winding down, so it is close-only: new positions, size increases and vault deposits are refused. Closing, reducing and withdrawals stay open.",
+  WindDownAlreadyStarted: () => "This market's wind-down has already started.",
+  WindDownNotExpired: (a) =>
+    big(a, 0) === 0n
+      ? "This market is not winding down, so its positions cannot be closed by others."
+      : `Positions left in this market can be closed by anyone from ${formatUtc(big(a, 0))}.`,
   LiquidationsPaused: () => "Liquidations are paused while the price is paused.",
   AccountHealthy: () => "This account is above maintenance and cannot be liquidated.",
   ERC20InsufficientBalance: () => "Your USDC balance is too low for this.",
@@ -69,7 +99,7 @@ export function describeError(error: unknown): string {
   }
   const name = error instanceof Error ? error.name : "";
   if (name === "ConnectorChainMismatchError" || name === "ChainMismatchError") {
-    return `Switch your wallet to ${elysiumTestnet.name} first.`;
+    return `Switch your wallet to ${elysium.name} first.`;
   }
   if (name === "ConnectorNotConnectedError") return "Connect a wallet first.";
   if (error instanceof BaseError) return error.shortMessage;

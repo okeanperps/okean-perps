@@ -44,6 +44,11 @@ vi.mock("@/lib/tx", () => ({
   depositLiquidity: vi.fn(),
   requestWithdrawal: vi.fn(),
   withdrawLiquidity: vi.fn(),
+  startWindDown: vi.fn(),
+  closeExpired: vi.fn(),
+}));
+vi.mock("@/hooks/useWindDown", () => ({
+  useOpenAccounts: () => ({ isPending: false, unavailable: true }),
 }));
 
 function info(overrides: Partial<MarketInfo> = {}): MarketInfo {
@@ -80,12 +85,21 @@ function figures(overrides: Partial<VaultFigures> = {}): VaultFigures {
     vaultPaid: 20n * USDC,
     cooldown: 86_400n,
     window: 172_800n,
+    windDownOpensAt: null,
     ...overrides,
   };
 }
 
 function mine(overrides: Partial<VaultAccount> = {}): VaultAccount {
-  return { shares: 0n, value: 0n, margin: 0n, size: 0n, request: null, ...overrides };
+  return {
+    shares: 0n,
+    value: 0n,
+    margin: 0n,
+    size: 0n,
+    request: null,
+    writtenOff: false,
+    ...overrides,
+  };
 }
 
 function show() {
@@ -273,5 +287,51 @@ describe("one vault", () => {
     expect(screen.getByRole("button", { name: "90 days" }).getAttribute("aria-pressed")).toBe(
       "true",
     );
+  });
+});
+
+describe("a vault winding down, and written-off shares", () => {
+  it("closes deposits with the reason, and keeps withdrawals", () => {
+    showVault({
+      figures: figures({ windDownOpensAt: NOW + 3n * 86_400n }),
+      account: mine({ shares: 300n * USDC, value: 315n * USDC }),
+    });
+    expect(screen.getByRole("region", { name: "This market is winding down" })).toBeTruthy();
+    expect(screen.getByText(/Deposits are closed: this market is winding down/)).toBeTruthy();
+    expect(screen.queryByRole("form", { name: "Deposit liquidity" })).toBeNull();
+    expect(screen.getByRole("form", { name: "Request a withdrawal" })).toBeTruthy();
+  });
+
+  it("offers the creator the wind-down here too", () => {
+    const market = info({ creator: me });
+    state.query = `market=${market.address}`;
+    state.vault = {
+      isPending: false,
+      isError: false,
+      refetch: () => undefined,
+      data: { info: market, figures: figures(), account: mine() },
+    };
+    show();
+    expect(screen.getByRole("button", { name: "Start wind-down" })).toBeTruthy();
+  });
+
+  it("shows written-off shares as zero, with why", () => {
+    showVault({ account: mine({ shares: 0n, value: 0n, writtenOff: true }) });
+    const figure = (label: string) => screen.getByText(label).nextSibling?.textContent;
+    expect(figure("Your shares")).toBe("0.0000");
+    expect(figure("Value at withdrawal price")).toBe("0.00 USDC");
+    expect(screen.getByText(/were written off when its liquidity fell to zero/)).toBeTruthy();
+    expect(screen.queryByText("This account holds no shares in this vault.")).toBeNull();
+    expect(screen.queryByRole("form", { name: "Request a withdrawal" })).toBeNull();
+  });
+
+  it("explains that a deposit into an emptied vault writes off the old shares", () => {
+    showVault({
+      figures: figures({ lpAssets: 0n, totalShares: 2_000n * USDC, navForDeposit: 0n }),
+      account: mine(),
+    });
+    fireEvent.change(screen.getByLabelText("Deposit (USDC)"), { target: { value: "50" } });
+    expect(screen.getByText(/You would get about 50\.0000 shares\./)).toBeTruthy();
+    expect(screen.getByText(/written off when this deposit goes in/)).toBeTruthy();
   });
 });

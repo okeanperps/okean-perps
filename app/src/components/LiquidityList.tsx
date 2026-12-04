@@ -1,4 +1,4 @@
-import Link from "next/link";
+import { AppLink as Link } from "@/components/AppLink";
 import type { AccountLiquidity } from "@/lib/account";
 import { formatDuration, formatShares, formatUsdc, formatUtc, shortAddress } from "@/lib/format";
 import { requestStatus, type WithdrawalRequest } from "@/lib/vault";
@@ -46,6 +46,12 @@ export function LiquidityList({
               </div>
             </dl>
             {lp.request && <p className={styles.hint}>{requestText(lp.request, now)}</p>}
+            {lp.writtenOff && (
+              <p className={styles.hint}>
+                These shares were written off when the vault&rsquo;s liquidity fell to zero, so they
+                read as zero.
+              </p>
+            )}
             <p>
               <Link href={`/vault/?market=${lp.market.address}`}>Open the {name} vault</Link>
             </p>

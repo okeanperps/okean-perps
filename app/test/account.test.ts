@@ -9,6 +9,7 @@ interface Holding {
   shares?: bigint;
   requestShares?: bigint;
   availableAt?: bigint;
+  windDownOpensAt?: bigint;
   broken?: boolean;
 }
 
@@ -58,9 +59,11 @@ function fakeChain(holdings: Holding[]) {
         withdrawable: 200n * USDC,
         pendingFunding: -3n * USDC,
         isLiquidatable: false,
+        liquidationPrice: [true, WAD / 2n],
         navForWithdrawal: 3_000n * USDC,
         totalShares: 3_000n * USDC,
         WITHDRAWAL_WINDOW: 48n * 3600n,
+        closeExpiredOpensAt: m.windDownOpensAt ?? 0n,
       };
       if (functionName in reads) return reads[functionName];
     }
@@ -98,9 +101,32 @@ describe("readAccount", () => {
       equity: 450n * USDC,
       withdrawable: 200n * USDC,
       pendingFunding: -3n * USDC,
+      liquidationPrice: WAD / 2n,
       markPrice: 2n * WAD,
       priceStatus: "closeOnly",
     });
+  });
+
+  it("shows shares written off as zero, without the request left for them", async () => {
+    const { client, factory } = fakeChain([
+      { shares: 0n, requestShares: 100n * USDC, availableAt: 1_000n },
+    ]);
+    const state = await readAccount(client, factory, randomAddress());
+    expect(state.liquidity[0]).toMatchObject({
+      shares: 0n,
+      value: 0n,
+      request: null,
+      writtenOff: true,
+    });
+  });
+
+  it("marks a position in a market that is winding down", async () => {
+    const { client, factory } = fakeChain([
+      { size: 5n * WAD, margin: 500n * USDC, windDownOpensAt: 1_900_000_000n },
+      { size: 5n * WAD, margin: 500n * USDC },
+    ]);
+    const state = await readAccount(client, factory, randomAddress());
+    expect(state.positions.map((p) => p.windDownOpensAt)).toEqual([null, 1_900_000_000n]);
   });
 
   it("values vault shares at the withdrawal price and dates the request window", async () => {

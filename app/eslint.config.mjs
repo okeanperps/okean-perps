@@ -26,13 +26,17 @@ export default defineConfig([
               message:
                 "Library chain lists hold a different chain under the Elysium name. Use src/lib/chain.ts.",
             },
+            {
+              name: "next/link",
+              message: "Use AppLink from src/components/AppLink.tsx: links do not prefetch.",
+            },
           ],
         },
       ],
     },
   },
   {
-    files: ["test/chain.test.ts"],
+    files: ["test/chain.test.ts", "src/components/AppLink.tsx"],
     rules: { "no-restricted-imports": "off" },
   },
 ]);

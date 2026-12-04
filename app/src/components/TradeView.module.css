@@ -1,0 +1,165 @@
+.page {
+  display: grid;
+  gap: clamp(1.25rem, 3vw, 2rem);
+}
+
+.head {
+  display: grid;
+  gap: 0.5rem;
+}
+
+.head h1 {
+  font-size: clamp(1.75rem, 4vw, 2.4rem);
+  font-weight: 650;
+}
+
+.pills {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+}
+
+.layout {
+  display: grid;
+  gap: 1.25rem;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+@media (min-width: 64rem) {
+  .layout {
+    grid-template-columns: minmax(0, 1fr) minmax(20rem, 24rem);
+    align-items: start;
+  }
+}
+
+.main,
+.side {
+  display: grid;
+  gap: 1.25rem;
+  min-width: 0;
+}
+
+.panel {
+  display: grid;
+  gap: 1rem;
+  padding: 1.25rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--bg-raised);
+  min-width: 0;
+}
+
+.panel h2 {
+  font-size: 1.2rem;
+  font-weight: 600;
+}
+
+.panelHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.range {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.sides {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.5rem;
+}
+
+.sides button {
+  min-height: 2.5rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-small);
+  background: var(--bg-sunken);
+  color: var(--ink);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.sideLong[aria-checked="true"] {
+  border-color: var(--long);
+  color: var(--long);
+  box-shadow: inset 0 0 0 1px var(--long);
+}
+
+.sideShort[aria-checked="true"] {
+  border-color: var(--short);
+  color: var(--short);
+  box-shadow: inset 0 0 0 1px var(--short);
+}
+
+.slider {
+  width: 100%;
+  accent-color: var(--accent);
+}
+
+.slippage {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1rem;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  font-size: 0.9rem;
+}
+
+.slippage legend {
+  width: 100%;
+  margin-bottom: 0.35rem;
+  font-size: 0.85rem;
+  color: var(--ink-muted);
+}
+
+.slippage label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.picker {
+  display: grid;
+  gap: 0.75rem;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 16rem), 1fr));
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.pick {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+  padding: 1rem 1.25rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--bg-raised);
+  color: var(--ink);
+  text-decoration: none;
+}
+
+.pick:hover {
+  border-color: var(--accent-line);
+}
+
+.pickName {
+  font-weight: 600;
+}
+
+/* Shared pointer effects, from globals.css. */
+.panel {
+  composes: spot from global;
+}
+
+.pick {
+  composes: spot from global;
+}

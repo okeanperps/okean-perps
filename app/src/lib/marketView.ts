@@ -21,7 +21,8 @@ function openInterest(view: MarketView): bigint {
 }
 
 function volume(view: MarketView): bigint {
-  return view.indexed ? BigInt(view.indexed.stats.volume24h) : -1n;
+  const stats = view.indexed?.stats;
+  return stats ? BigInt(stats.volume24h) : -1n;
 }
 
 function compareDesc(a: bigint, b: bigint): number {

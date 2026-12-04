@@ -1,13 +1,42 @@
 "use client";
 
+import { AppLink as Link } from "@/components/AppLink";
 import { useId, useMemo, useState } from "react";
 import type { Address } from "viem";
 import { useChainMarkets, useIndexedMarkets } from "@/hooks/useMarkets";
 import { arrangeMarkets, joinIndexed, replacedCount, type MarketSort } from "@/lib/marketView";
 import { MarketsTable } from "./MarketsTable";
 import styles from "./MarketsSection.module.css";
+import { CHAIN_LABEL, DEPLOYMENT_LABEL, HAS_TEST_TOOLS } from "@/lib/network";
 
-export function MarketsSection({ factory }: { factory: Address }) {
+export function MarketsSection({ factory }: { factory: Address | null }) {
+  if (factory === null) {
+    return (
+      <section aria-labelledby="markets-title" className={styles.section}>
+        <div className={styles.head}>
+          <h2 id="markets-title">Markets</h2>
+        </div>
+        <div className={styles.preview}>
+          <p className={styles.previewTitle}>Markets open when {DEPLOYMENT_LABEL} goes live.</p>
+          <p>
+            Each market launched then shows here with its live price, open interest, skew, vault and
+            insurance.
+            {HAS_TEST_TOOLS &&
+              " Test USDC and a one-click test token will be ready on the test tokens page."}
+          </p>
+          {HAS_TEST_TOOLS && (
+            <Link href="/test-tokens/" className={styles.previewButton}>
+              Get test tokens
+            </Link>
+          )}
+        </div>
+      </section>
+    );
+  }
+  return <LiveMarkets factory={factory} />;
+}
+
+function LiveMarkets({ factory }: { factory: Address }) {
   const chain = useChainMarkets(factory);
   const indexer = useIndexedMarkets();
   const [sort, setSort] = useState<MarketSort>("openInterest");
@@ -61,11 +90,11 @@ export function MarketsSection({ factory }: { factory: Address }) {
 
       {chain.isPending ? (
         <p className={styles.panel} role="status">
-          Reading markets from Elysium testnet&hellip;
+          Reading markets from {CHAIN_LABEL}&hellip;
         </p>
       ) : chain.isError && !chain.data ? (
         <div className={styles.panel} role="alert">
-          <p>Elysium testnet did not answer. The list loads as soon as it does.</p>
+          <p>{CHAIN_LABEL} did not answer. The list loads as soon as it does.</p>
           <button type="button" className={styles.retry} onClick={() => void chain.refetch()}>
             Try again
           </button>
@@ -79,15 +108,15 @@ export function MarketsSection({ factory }: { factory: Address }) {
           <MarketsTable views={arranged} indexerUnavailable={indexer.unavailable} />
           <div className={styles.notes} aria-live="polite">
             {chain.isError && (
-              <p>Showing the last update: Elysium testnet did not answer the latest refresh.</p>
+              <p>Showing the last update: {CHAIN_LABEL} did not answer the latest refresh.</p>
             )}
             {indexer.unavailable ? (
               <p>
                 24 h change and volume come from the indexer, which is unavailable right now.
-                Everything else is read live from Elysium testnet.
+                Everything else is read live from {CHAIN_LABEL}.
               </p>
             ) : (
-              <p>Prices, open interest and capital are read live from Elysium testnet.</p>
+              <p>Prices, open interest and capital are read live from {CHAIN_LABEL}.</p>
             )}
           </div>
         </>

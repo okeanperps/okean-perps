@@ -6,6 +6,7 @@ import type { Address, PublicClient } from "viem";
 import { marketFactoryAbi, perpMarketAbi, poolTwapAdapterAbi } from "@/generated/abis";
 import type { PriceStatus } from "./indexer";
 import { listMarkets, priceStatusOf, type MarketInfo } from "./markets";
+import { windDownFrom } from "./windDown";
 
 const WAD = 10n ** 18n;
 
@@ -37,6 +38,11 @@ export interface VaultFigures {
   cooldown: bigint;
   /** Seconds a matured request stays open. */
   window: bigint;
+  /**
+   * When anyone may close the positions left (UTC seconds), or null while the market is not
+   * winding down. A winding-down market is close-only.
+   */
+  windDownOpensAt: bigint | null;
 }
 
 export interface WithdrawalRequest {
@@ -54,6 +60,8 @@ export interface VaultAccount {
   margin: bigint;
   size: bigint;
   request: WithdrawalRequest | null;
+  /** True when this account's shares were written off after the vault's liquidity hit zero. */
+  writtenOff: boolean;
 }
 
 export interface VaultState {
@@ -89,6 +97,7 @@ export async function readVaultFigures(
     vaultPaid,
     cooldown,
     window,
+    windDownOpensAt,
   ] = await Promise.all([
     client.readContract({
       address: factory,
@@ -111,6 +120,7 @@ export async function readVaultFigures(
     client.readContract({ ...market, functionName: "vaultPaid" }),
     client.readContract({ ...market, functionName: "WITHDRAWAL_COOLDOWN" }),
     client.readContract({ ...market, functionName: "WITHDRAWAL_WINDOW" }),
+    client.readContract({ ...market, functionName: "closeExpiredOpensAt" }),
   ]);
   return {
     active: current.toLowerCase() === info.address.toLowerCase(),
@@ -130,6 +140,7 @@ export async function readVaultFigures(
     vaultPaid,
     cooldown,
     window,
+    windDownOpensAt: windDownFrom(windDownOpensAt),
   };
 }
 
@@ -151,10 +162,27 @@ async function readVaultAccount(
     value: sharesValue(shares, figures),
     margin,
     size,
-    request:
-      requestShares === 0n
-        ? null
-        : { shares: requestShares, availableAt, closesAt: availableAt + figures.window },
+    ...heldShares(shares, requestShares, availableAt, figures.window),
+  };
+}
+
+/**
+ * An account's withdrawal request as it stands against the shares it holds. A request is never
+ * for more than the shares held, and a full withdrawal deletes it, so a request left with no
+ * shares means they were written off: the market reads them as zero and the request redeems
+ * nothing, so it is dropped.
+ */
+export function heldShares(
+  shares: bigint,
+  requestShares: bigint,
+  availableAt: bigint,
+  window: bigint,
+): { request: WithdrawalRequest | null; writtenOff: boolean } {
+  if (requestShares === 0n) return { request: null, writtenOff: false };
+  if (shares === 0n) return { request: null, writtenOff: true };
+  return {
+    request: { shares: requestShares, availableAt, closesAt: availableAt + window },
+    writtenOff: false,
   };
 }
 
@@ -217,10 +245,18 @@ export function sharesValue(shares: bigint, figures: VaultFigures): bigint {
 
 /** Shares a deposit of `amount` would get now, as the contract rounds them; null when it would refuse. */
 export function sharesForDeposit(amount: bigint, figures: VaultFigures): bigint | null {
-  if (figures.totalShares === 0n) return amount;
+  if (figures.totalShares === 0n || writeOffPending(figures)) return amount;
   if (figures.navForDeposit === 0n) return null;
   const shares = (amount * figures.totalShares) / figures.navForDeposit;
   return shares === 0n ? null : shares;
+}
+
+/**
+ * True when the vault's liquidity is zero with shares still issued. Those shares are worth
+ * nothing; the next deposit writes them off and is priced as the first, one share per USDC.
+ */
+export function writeOffPending(figures: Pick<VaultFigures, "lpAssets" | "totalShares">): boolean {
+  return figures.lpAssets === 0n && figures.totalShares !== 0n;
 }
 
 /**

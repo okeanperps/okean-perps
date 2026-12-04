@@ -12,6 +12,8 @@ export default defineConfig({
     include: ["test/**/*.test.{ts,tsx}"],
     exclude: ["test/integration/**", "node_modules/**"],
     setupFiles: ["test/setup.ts"],
+    // Rendering the whole landing page in jsdom can pass 5 s when every file runs in parallel.
+    testTimeout: 15_000,
     env: { NEXT_PUBLIC_ELYSIUM_TESTNET_RPC_URL: "http://127.0.0.1:8545" },
   },
 });

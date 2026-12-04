@@ -1,0 +1,779 @@
+/* The landing page: full-bleed sections over a grid-paper base in light mode, deep space in
+   dark. Colours come from the theme tokens in globals.css only. */
+
+.landing {
+  /* Break out of the page's centred column, and sit under the header and over the footer gap.
+     The grid paper and starfield behind it are the shared page backdrop in globals.css. */
+  margin: calc(-1 * clamp(1.25rem, 4vw, 2.5rem)) calc(50% - 50vw) -4rem;
+  padding-bottom: 4rem;
+}
+
+.visuallyHidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* ------------------------------------------------------------------ hero */
+
+.hero {
+  position: relative;
+  display: grid;
+  align-items: start;
+  /* The first screen, within sensible bounds on very short or very tall windows. */
+  min-height: min(max(34rem, calc(100svh - 7.25rem)), 54rem);
+  overflow: hidden;
+  isolation: isolate;
+}
+
+@media (min-width: 768px) {
+  .hero {
+    min-height: min(max(36rem, calc(100svh - 4.4rem)), 60rem);
+  }
+}
+
+.sea {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+}
+
+/* A soft wash behind the text, so the dots never compete with it. */
+.sea::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(
+      ellipse 75% 60% at 30% 22%,
+      color-mix(in oklch, var(--bg) 92%, transparent) 0%,
+      color-mix(in oklch, var(--bg) 70%, transparent) 45%,
+      transparent 75%
+    ),
+    linear-gradient(to bottom, transparent 70%, var(--bg));
+}
+
+.seaLayer {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  transition: opacity 0.9s ease;
+}
+
+.hidden {
+  opacity: 0;
+}
+
+.heroText {
+  display: grid;
+  justify-items: start;
+  gap: 1.1rem;
+  width: 100%;
+  max-width: 80rem;
+  margin: 0 auto;
+  padding: clamp(2.5rem, 9vh, 6rem) clamp(1rem, 4vw, 2.5rem) 2rem;
+}
+
+.pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.headline {
+  max-width: 15ch;
+  font-size: clamp(2.35rem, 7.2vw, 4.75rem);
+  font-weight: 680;
+  line-height: 1.08;
+  letter-spacing: -0.03em;
+}
+
+.wordBox {
+  display: inline-grid;
+  height: 1.08em;
+  overflow: hidden;
+  vertical-align: top;
+  color: var(--accent-text);
+  transition: width 0.55s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.word {
+  grid-area: 1 / 1;
+  justify-self: start;
+  white-space: nowrap;
+  transition:
+    transform 0.6s cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 0.45s ease;
+}
+
+.wordIn {
+  transform: none;
+  opacity: 1;
+}
+
+.wordOut {
+  transform: translateY(-105%);
+  opacity: 0;
+}
+
+.wordWait {
+  transform: translateY(105%);
+  opacity: 0;
+  transition: none;
+}
+
+.subhead {
+  max-width: 34rem;
+  font-size: clamp(1.05rem, 1.8vw, 1.3rem);
+  color: var(--ink-muted);
+}
+
+.ctas {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  margin-top: 0.5rem;
+}
+
+.ctaPrimary,
+.ctaSecondary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 3rem;
+  padding: 0.6rem 1.5rem;
+  border-radius: 999px;
+  font-weight: 600;
+  text-decoration: none;
+  transition: transform 0.2s ease;
+}
+
+.ctaPrimary {
+  background: var(--gradient);
+  color: var(--accent-ink);
+}
+
+.ctaSecondary {
+  border: 1px solid var(--accent-line);
+  background: var(--bg-raised);
+  color: var(--ink);
+}
+
+.ctaPrimary:hover,
+.ctaSecondary:hover {
+  transform: translateY(-1px);
+}
+
+/* ------------------------------------------------------------------ strip */
+
+.strip {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.4rem 0;
+  margin: 0;
+  padding: 1rem clamp(1rem, 4vw, 2.5rem);
+  list-style: none;
+  border-block: 1px solid var(--line);
+  background: var(--bg-raised);
+  color: var(--ink-muted);
+  font-size: 0.82rem;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+}
+
+.strip li {
+  white-space: nowrap;
+}
+
+/* On narrow screens the facts wrap as spaced items; separators only when they share a line. */
+@media (max-width: 639px) {
+  .strip {
+    gap: 0.45rem 1.4rem;
+  }
+}
+
+@media (min-width: 640px) {
+  .strip li + li::before {
+    content: "·";
+    margin: 0 0.85rem;
+    color: var(--accent-text);
+  }
+}
+
+/* ---------------------------------------------------------------- sections */
+
+.body {
+  display: grid;
+  gap: clamp(4rem, 10vw, 7.5rem);
+  max-width: 80rem;
+  margin: 0 auto;
+  padding: clamp(3.5rem, 9vw, 6.5rem) clamp(1rem, 4vw, 2.5rem) 0;
+}
+
+.section {
+  display: grid;
+  gap: clamp(1.5rem, 3vw, 2.25rem);
+  min-width: 0;
+}
+
+.revealWait {
+  opacity: 0;
+  transform: translateY(28px);
+}
+
+.revealIn {
+  animation: reveal 0.8s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes reveal {
+  from {
+    opacity: 0;
+    transform: translateY(28px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.sectionHead {
+  display: grid;
+  gap: 0.6rem;
+  max-width: 38rem;
+}
+
+.sectionHead h2 {
+  font-size: clamp(1.75rem, 4vw, 2.6rem);
+  font-weight: 650;
+  letter-spacing: -0.025em;
+}
+
+.eyebrow {
+  font-size: 0.78rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--accent-text);
+}
+
+.lede {
+  font-size: 1.05rem;
+  color: var(--ink-muted);
+}
+
+@media (min-width: 960px) {
+  .split {
+    grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.2fr);
+    align-items: center;
+    gap: clamp(2rem, 5vw, 4.5rem);
+  }
+}
+
+/* ---------------------------------------------------------- capped price */
+
+.diagram {
+  display: grid;
+  gap: 1rem;
+  margin: 0;
+  padding: clamp(1rem, 3vw, 1.75rem);
+  border: 1px solid var(--line);
+  border-radius: calc(var(--radius) * 1.3);
+  background: var(--bg-raised);
+}
+
+.capSvg {
+  width: 100%;
+  height: auto;
+  overflow: visible;
+}
+
+.capGrid line {
+  stroke: var(--line);
+  stroke-width: 1;
+}
+
+.capPool,
+.capMark {
+  fill: none;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+  stroke-dasharray: 1;
+  stroke-dashoffset: 0;
+  animation: draw 7s ease-in-out infinite;
+}
+
+.capPool {
+  stroke: var(--ink-muted);
+  stroke-width: 1.5;
+}
+
+.capMark {
+  stroke: var(--chart);
+  stroke-width: 3.5;
+}
+
+@keyframes draw {
+  0% {
+    stroke-dashoffset: 1;
+  }
+  55%,
+  90% {
+    stroke-dashoffset: 0;
+    opacity: 1;
+  }
+  100% {
+    stroke-dashoffset: 0;
+    opacity: 0;
+  }
+}
+
+.capNote line {
+  stroke: var(--ink-muted);
+  stroke-width: 1;
+}
+
+.capNote text {
+  fill: var(--ink-muted);
+  font-family: var(--font-mono);
+  font-size: 13px;
+}
+
+/* Too small to read once the drawing shrinks; the caption says the same. */
+@media (max-width: 599px) {
+  .capNote {
+    display: none;
+  }
+}
+
+.capLegend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem 1.5rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-family: var(--font-mono);
+  font-size: 0.8rem;
+  color: var(--ink-muted);
+}
+
+.capLegend li {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.capPoolKey,
+.capMarkKey {
+  display: inline-block;
+  width: 1.5rem;
+  border-radius: 999px;
+}
+
+.capPoolKey {
+  height: 1.5px;
+  background: var(--ink-muted);
+}
+
+.capMarkKey {
+  height: 3.5px;
+  background: var(--chart);
+}
+
+.caption {
+  font-size: 0.95rem;
+  color: var(--ink-muted);
+}
+
+/* --------------------------------------------------------------- waterfall */
+
+.waterfall {
+  display: grid;
+  gap: 0.75rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.fall {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 1rem;
+  align-items: start;
+  margin-left: calc(var(--i) * clamp(0.4rem, 3vw, 2.25rem));
+  padding: 1rem 1.15rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--bg-raised);
+}
+
+.fallIndex {
+  display: inline-grid;
+  place-items: center;
+  width: 2.25rem;
+  height: 2.25rem;
+  border: 1px solid var(--accent-line);
+  border-radius: 999px;
+  color: var(--accent-text);
+  font-size: 0.8rem;
+  animation: pulse 10s ease-in-out infinite;
+  animation-delay: calc(var(--i) * 1.5s);
+}
+
+.fallBody {
+  display: grid;
+  gap: 0.35rem;
+  min-width: 0;
+}
+
+.fallBody h3 {
+  font-size: 1.05rem;
+  font-weight: 600;
+}
+
+.fallBody p {
+  font-size: 0.92rem;
+  color: var(--ink-muted);
+}
+
+.fallTrack {
+  display: block;
+  height: 6px;
+  margin-top: 0.35rem;
+  border-radius: 999px;
+  background: var(--bg-sunken);
+  overflow: hidden;
+}
+
+.fallFill {
+  display: block;
+  width: var(--share);
+  height: 100%;
+  border-radius: 999px;
+  background: var(--gradient);
+  animation: absorb 10s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+  animation-delay: calc(var(--i) * 1.5s);
+}
+
+@keyframes absorb {
+  0% {
+    width: 0;
+  }
+  12%,
+  80% {
+    width: var(--share);
+  }
+  100% {
+    width: 0;
+  }
+}
+
+@keyframes pulse {
+  0%,
+  16%,
+  100% {
+    background: transparent;
+    box-shadow: none;
+  }
+  6% {
+    background: color-mix(in oklch, var(--accent) 14%, transparent);
+    box-shadow: 0 0 0 6px color-mix(in oklch, var(--accent) 12%, transparent);
+  }
+}
+
+/* ------------------------------------------------------------ how it works */
+
+.steps,
+.features,
+.tiers {
+  display: grid;
+  gap: 1rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.steps {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr));
+}
+
+.stepCard,
+.feature {
+  display: grid;
+  gap: 0.75rem;
+  align-content: start;
+  padding: clamp(1.25rem, 3vw, 1.75rem);
+  border: 1px solid var(--line);
+  border-radius: calc(var(--radius) * 1.2);
+  background: var(--bg-raised);
+}
+
+.stepCard h3,
+.feature h3 {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.6rem;
+  font-size: 1.15rem;
+  font-weight: 600;
+}
+
+.stepCard p,
+.feature p {
+  color: var(--ink-muted);
+}
+
+.stepIndex {
+  font-size: 0.8rem;
+  color: var(--accent-text);
+}
+
+.icon {
+  color: var(--accent-text);
+}
+
+.iconFaint {
+  opacity: 0.55;
+}
+
+/* The markets list keeps its own heading; on this page it matches the other sections. */
+.markets :global(#markets-title) {
+  font-size: clamp(1.75rem, 4vw, 2.6rem);
+  font-weight: 650;
+  letter-spacing: -0.025em;
+}
+
+.flag {
+  transform-box: fill-box;
+  transform-origin: bottom;
+  animation: bob 3.2s ease-in-out infinite;
+}
+
+.candleA,
+.candleB {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: breathe 2.6s ease-in-out infinite;
+}
+
+.candleB {
+  animation-delay: -1.3s;
+}
+
+.coin {
+  animation: drop 2.8s cubic-bezier(0.5, 0, 0.75, 0) infinite;
+}
+
+@keyframes bob {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-3px);
+  }
+}
+
+@keyframes breathe {
+  0%,
+  100% {
+    transform: scaleY(1);
+  }
+  50% {
+    transform: scaleY(0.6);
+  }
+}
+
+@keyframes drop {
+  0% {
+    transform: translateY(-4px);
+    opacity: 0;
+  }
+  20% {
+    opacity: 1;
+  }
+  70% {
+    transform: translateY(14px);
+    opacity: 1;
+  }
+  85%,
+  100% {
+    transform: translateY(14px);
+    opacity: 0;
+  }
+}
+
+/* -------------------------------------------------------------------- tiers */
+
+.tierSection {
+  position: relative;
+}
+
+/* Colour behind the glass, so the cards read as frosted. */
+.tierSection::before {
+  content: "";
+  position: absolute;
+  inset: 30% 10% 0;
+  z-index: -1;
+  border-radius: 50%;
+  background:
+    radial-gradient(
+      circle at 30% 50%,
+      color-mix(in oklch, var(--accent) 30%, transparent),
+      transparent 60%
+    ),
+    radial-gradient(
+      circle at 70% 50%,
+      color-mix(in oklch, var(--accent-2) 28%, transparent),
+      transparent 60%
+    );
+  filter: blur(40px);
+}
+
+.tiers {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr));
+  gap: clamp(1rem, 3vw, 1.75rem);
+}
+
+.tierCard {
+  display: grid;
+  gap: 1rem;
+  padding: clamp(1.5rem, 4vw, 2.25rem);
+  border: 1px solid color-mix(in oklch, var(--accent-line) 55%, var(--line));
+  border-radius: calc(var(--radius) * 1.5);
+  background: color-mix(in oklch, var(--bg-raised) 78%, transparent);
+  backdrop-filter: blur(16px) saturate(1.15);
+  -webkit-backdrop-filter: blur(16px) saturate(1.15);
+  box-shadow:
+    inset 0 1px 0 color-mix(in oklch, var(--bg-raised) 60%, transparent),
+    0 20px 50px -30px var(--shadow);
+}
+
+.tierHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.tierHead h3 {
+  font-size: 1.5rem;
+  font-weight: 650;
+}
+
+.tierPoints {
+  display: grid;
+  gap: 0.55rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.tierPoints li {
+  display: flex;
+  gap: 0.6rem;
+}
+
+.tierPoints li::before {
+  content: "";
+  flex: none;
+  width: 0.45rem;
+  height: 0.45rem;
+  margin-top: 0.55em;
+  border-radius: 999px;
+  background: var(--accent);
+}
+
+/* ----------------------------------------------------------------- features */
+
+.features {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr));
+}
+
+@media (min-width: 1100px) {
+  .features {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+/* ---------------------------------------------------------------------- faq */
+
+.faq {
+  display: grid;
+  gap: 0.6rem;
+  max-width: 52rem;
+}
+
+.question {
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--bg-raised);
+}
+
+.question summary {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 1rem 1.25rem;
+  font-weight: 600;
+  cursor: pointer;
+  list-style: none;
+}
+
+.question summary::-webkit-details-marker {
+  display: none;
+}
+
+.question summary::after {
+  content: "+";
+  font-family: var(--font-mono);
+  color: var(--accent-text);
+  transition: transform 0.2s ease;
+}
+
+.question[open] summary::after {
+  transform: rotate(45deg);
+}
+
+.question p {
+  padding: 0 1.25rem 1.15rem;
+  color: var(--ink-muted);
+}
+
+/* Shared pointer effects, from globals.css. */
+.stepCard {
+  composes: spot from global;
+}
+
+.feature {
+  composes: spot from global;
+}
+
+.tierCard {
+  composes: spot from global;
+}
+
+.fall {
+  composes: spot from global;
+}
+
+.question {
+  composes: spot from global;
+}
+
+.diagram {
+  composes: spot from global;
+}
+
+.ctaPrimary {
+  composes: btn-primary from global;
+}
+
+.ctaSecondary {
+  composes: btn-secondary from global;
+}

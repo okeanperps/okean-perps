@@ -14,6 +14,8 @@ export type Size = string;
 export type Price = string;
 /** 18 decimals, 1e18 = 1, as a decimal string. */
 export type Ratio = string;
+/** Vault shares, 6 decimals: the first deposit mints one share per USDC unit. */
+export type Shares = string;
 /** Unix seconds, UTC. */
 export type Time = number;
 
@@ -71,7 +73,8 @@ export interface IndexedMarket {
   created: EventRef;
   replacedBy: Address | null;
   active: boolean;
-  stats: MarketStats;
+  /** Null only before the market's state was first read. */
+  stats: MarketStats | null;
 }
 
 export type AccountEventType =
@@ -98,8 +101,7 @@ export interface VaultPoint {
   vaultSize: Usdc;
   creatorStake: Usdc;
   liquidity: Usdc;
-  /** Same 6 decimals as USDC. */
-  totalShares: string;
+  totalShares: Shares;
   /** USDC per share, 1e18 = 1 USDC. */
   shareValue: Ratio;
   insurance: Usdc;
@@ -177,4 +179,74 @@ export function getVaultHistory(
     `/markets/${market.toLowerCase()}/vault/history?${query}`,
     signal,
   );
+}
+
+export interface Trade extends EventRef {
+  market: Address;
+  account: Address;
+  kind: "trade" | "liquidation";
+  sizeDelta: Size;
+  newSize: Size;
+  entryPrice: Price;
+  fillPrice: Price;
+  /** |sizeDelta| x fillPrice. */
+  notional: Usdc;
+  /** Signed USDC. */
+  realizedPnl: string;
+  tradingFee: Usdc;
+  skewFee: Usdc;
+}
+
+export type CandleInterval = "1m" | "5m" | "15m" | "1h" | "4h" | "1d";
+
+export interface Candle {
+  /** Bucket start, aligned to UTC. */
+  time: Time;
+  open: Price;
+  high: Price;
+  low: Price;
+  close: Price;
+  volume: Usdc;
+  trades: number;
+}
+
+export interface Health {
+  chainId: number;
+  deployBlock: number;
+  indexedBlock: number;
+  indexedTime: Time;
+  headBlock: number;
+  lagBlocks: number;
+  status: "syncing" | "live" | "halted";
+}
+
+/** A market's price candles, the latest 200 buckets of `interval`. */
+export function getCandles(market: Address, interval: CandleInterval, signal?: AbortSignal) {
+  return fetchIndexer<{ interval: CandleInterval; candles: Candle[] } & Meta>(
+    `/markets/${market.toLowerCase()}/candles?interval=${interval}`,
+    signal,
+  );
+}
+
+/** A market's latest trades and liquidation fills, newest first. */
+export function getMarketTrades(market: Address, signal?: AbortSignal) {
+  return fetchIndexer<{ trades: Trade[] } & Page & Meta>(
+    `/markets/${market.toLowerCase()}/trades?limit=25`,
+    signal,
+  );
+}
+
+/** One page of a market's trades, 500 at a time (the most the indexer gives), newest first. */
+export function getMarketTradesPage(market: Address, cursor: string | null, signal?: AbortSignal) {
+  const query = new URLSearchParams({ limit: "500" });
+  if (cursor) query.set("cursor", cursor);
+  return fetchIndexer<{ trades: Trade[] } & Page & Meta>(
+    `/markets/${market.toLowerCase()}/trades?${query}`,
+    signal,
+  );
+}
+
+/** How far the indexer has read the chain. */
+export function getHealth(signal?: AbortSignal) {
+  return fetchIndexer<Health>("/health", signal);
 }

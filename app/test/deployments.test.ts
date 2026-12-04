@@ -34,16 +34,23 @@ describe("parseDeployments", () => {
     expect(parsed.contracts.MarketFactory.toLowerCase()).toBe(file.contracts.MarketFactory);
   });
 
+  it("rejects the mainnet chain in a testnet build", () => {
+    expect(() => parseDeployments({ ...validFile(), chainId: 99901 })).toThrow(/chainId/);
+  });
+
   it("rejects another chain", () => {
     expect(() => parseDeployments({ ...validFile(), chainId: 1 })).toThrow(/chainId/);
   });
 
-  it("rejects a missing contract", () => {
-    const file = validFile();
-    const contracts: Partial<typeof file.contracts> = { ...file.contracts };
-    delete contracts.TestUSDC;
-    expect(() => parseDeployments({ ...file, contracts })).toThrow(/TestUSDC/);
-  });
+  it.each(["MarketFactory", "MarketDeployer", "TestUSDC", "TestTokenLauncher"] as const)(
+    "rejects a missing contract %s",
+    (name) => {
+      const file = validFile();
+      const contracts: Partial<typeof file.contracts> = { ...file.contracts };
+      delete contracts[name];
+      expect(() => parseDeployments({ ...file, contracts })).toThrow(new RegExp(name));
+    },
+  );
 
   it.each(["UniswapV3Factory", "UniswapV3SwapRouter", "WrappedHYPE"] as const)(
     "rejects a missing external %s",
@@ -54,6 +61,17 @@ describe("parseDeployments", () => {
       expect(() => parseDeployments({ ...file, external })).toThrow(new RegExp(name));
     },
   );
+
+  it("rejects the mainnet file layout in a testnet build", () => {
+    const file = validFile();
+    expect(() =>
+      parseDeployments({
+        ...file,
+        contracts: { MarketFactory: randomAddress(), MarketDeployer: randomAddress() },
+        external: { UniswapV3Factory: randomAddress() },
+      }),
+    ).toThrow(/TestUSDC[\s\S]*TestTokenLauncher[\s\S]*UniswapV3SwapRouter[\s\S]*WrappedHYPE/);
+  });
 
   it("rejects a malformed address", () => {
     const file = validFile();

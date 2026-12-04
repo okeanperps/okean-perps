@@ -6,6 +6,8 @@ import type { Address, PublicClient } from "viem";
 import { perpMarketAbi, poolTwapAdapterAbi } from "@/generated/abis";
 import type { PriceStatus } from "./indexer";
 import { listMarkets, priceStatusOf, type MarketInfo } from "./markets";
+import { heldShares } from "./vault";
+import { windDownFrom } from "./windDown";
 
 export interface AccountPosition {
   market: MarketInfo;
@@ -20,8 +22,18 @@ export interface AccountPosition {
   /** Funding owed now: positive means the account pays. */
   pendingFunding: bigint;
   liquidatable: boolean;
+  /**
+   * Mark at which the position becomes liquidatable (at or below it for a long, at or above for
+   * a short), from the market's own view; null without a position or when there is none.
+   */
+  liquidationPrice: bigint | null;
   markPrice: bigint;
   priceStatus: PriceStatus;
+  /**
+   * When anyone may close the position (UTC seconds) in a market that is winding down, or null
+   * while it is not.
+   */
+  windDownOpensAt: bigint | null;
 }
 
 export interface AccountLiquidity {
@@ -31,6 +43,8 @@ export interface AccountLiquidity {
   value: bigint;
   /** Shares asked to withdraw, and when they can be (UTC seconds); null without a request. */
   request: { shares: bigint; availableAt: bigint; closesAt: bigint } | null;
+  /** True when the shares were written off after the vault's liquidity hit zero. */
+  writtenOff: boolean;
 }
 
 export interface AccountState {
@@ -40,7 +54,8 @@ export interface AccountState {
   unreadable: Address[];
 }
 
-async function readMarket(
+/** `account`'s position, margin and vault shares in one market. */
+export async function readAccountIn(
   client: PublicClient,
   account: Address,
   info: MarketInfo,
@@ -56,16 +71,27 @@ async function readMarket(
   let position: AccountPosition | null = null;
   if (size !== 0n || margin !== 0n) {
     const adapter = { address: info.adapter, abi: poolTwapAdapterAbi } as const;
-    const [equity, maintenance, withdrawable, pendingFunding, liquidatable, markPrice, status] =
-      await Promise.all([
-        client.readContract({ ...market, functionName: "equity", args: [account] }),
-        client.readContract({ ...market, functionName: "maintenanceMargin", args: [account] }),
-        client.readContract({ ...market, functionName: "withdrawable", args: [account] }),
-        client.readContract({ ...market, functionName: "pendingFunding", args: [account] }),
-        client.readContract({ ...market, functionName: "isLiquidatable", args: [account] }),
-        client.readContract({ ...adapter, functionName: "lastPrice" }),
-        client.readContract({ ...adapter, functionName: "status" }),
-      ]);
+    const [
+      equity,
+      maintenance,
+      withdrawable,
+      pendingFunding,
+      liquidatable,
+      [liquidationOk, liquidationPrice],
+      markPrice,
+      status,
+      windDownOpensAt,
+    ] = await Promise.all([
+      client.readContract({ ...market, functionName: "equity", args: [account] }),
+      client.readContract({ ...market, functionName: "maintenanceMargin", args: [account] }),
+      client.readContract({ ...market, functionName: "withdrawable", args: [account] }),
+      client.readContract({ ...market, functionName: "pendingFunding", args: [account] }),
+      client.readContract({ ...market, functionName: "isLiquidatable", args: [account] }),
+      client.readContract({ ...market, functionName: "liquidationPrice", args: [account] }),
+      client.readContract({ ...adapter, functionName: "lastPrice" }),
+      client.readContract({ ...adapter, functionName: "status" }),
+      client.readContract({ ...market, functionName: "closeExpiredOpensAt" }),
+    ]);
     position = {
       market: info,
       size,
@@ -76,8 +102,10 @@ async function readMarket(
       withdrawable,
       pendingFunding,
       liquidatable,
+      liquidationPrice: size !== 0n && liquidationOk ? liquidationPrice : null,
       markPrice,
       priceStatus: priceStatusOf(status),
+      windDownOpensAt: windDownFrom(windDownOpensAt),
     };
   }
 
@@ -92,10 +120,7 @@ async function readMarket(
       market: info,
       shares,
       value: totalShares === 0n ? 0n : (shares * nav) / totalShares,
-      request:
-        requestShares === 0n
-          ? null
-          : { shares: requestShares, availableAt, closesAt: availableAt + window },
+      ...heldShares(shares, requestShares, availableAt, window),
     };
   }
   return { position, liquidity };
@@ -115,7 +140,7 @@ export async function readAccount(
       try {
         return {
           address: entry.info.address,
-          result: await readMarket(client, account, entry.info),
+          result: await readAccountIn(client, account, entry.info),
         };
       } catch {
         return { address: entry.info.address, result: null };

@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 vi.mock("@/lib/contracts", async () => (await import("./fixtures")).contractsModule());
@@ -26,9 +26,12 @@ function renderApp() {
 describe("app shell without a wallet", () => {
   it("shows the page, the connect button and no network warning", async () => {
     renderApp();
-    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe(
-      "Perpetual markets for Elysium tokens",
-    );
+    expect(
+      screen.getByRole("heading", {
+        level: 1,
+        name: "Perpetuals for every token, pool, meme and launch on Elysium",
+      }),
+    ).toBeTruthy();
     expect(await screen.findByRole("button", { name: "Connect wallet" })).toBeTruthy();
     expect(screen.queryByText(/another network/)).toBeNull();
     expect(screen.getByText("Built on Elysium", { selector: "footer span" })).toBeTruthy();
@@ -36,7 +39,8 @@ describe("app shell without a wallet", () => {
 
   it("lists the six features, with HyperCore marked as coming", () => {
     renderApp();
-    const items = screen.getAllByRole("listitem");
+    const grid = screen.getByRole("heading", { name: "Margin in USDC" }).closest("ul")!;
+    const items = within(grid).getAllByRole("listitem");
     expect(items).toHaveLength(6);
     const hyperCore = items.find((item) => item.textContent?.startsWith("HyperCore pricing"));
     expect(hyperCore?.textContent).toContain("Coming");

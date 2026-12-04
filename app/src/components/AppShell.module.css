@@ -2,6 +2,11 @@
   min-height: 100vh;
   display: flex;
   flex-direction: column;
+  /* Full-bleed sections span the viewport; never let them add a sideways scroll. */
+  overflow-x: clip;
+  /* The page backdrop and grid glow sit at negative z-index: above the body, under content. */
+  position: relative;
+  isolation: isolate;
 }
 
 .skipLink {
@@ -51,11 +56,30 @@
 }
 
 .navLink {
+  position: relative;
   padding: 0.4rem 0.7rem;
   border-radius: var(--radius-small);
   color: var(--ink-muted);
   text-decoration: none;
   font-weight: 500;
+  white-space: nowrap;
+  transition:
+    color 0.18s ease,
+    background-color 0.18s ease;
+}
+
+/* An underline that grows from the centre on hover and focus, and stays for the current page. */
+.navLink::after {
+  content: "";
+  position: absolute;
+  left: 0.7rem;
+  right: 0.7rem;
+  bottom: 0.2rem;
+  height: 2px;
+  border-radius: 999px;
+  background: var(--accent-text);
+  transform: scaleX(0);
+  transition: transform 0.22s ease;
 }
 
 .navLink[aria-current="page"] {
@@ -63,9 +87,26 @@
   background: var(--bg-sunken);
 }
 
-.navLink:hover {
+.navLink[aria-current="page"]::after {
+  transform: scaleX(1);
+}
+
+.navLink:focus-visible {
   color: var(--ink);
-  background: var(--bg-sunken);
+}
+
+.navLink:focus-visible::after {
+  transform: scaleX(1);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .navLink:hover {
+    color: var(--ink);
+  }
+
+  .navLink:hover::after {
+    transform: scaleX(1);
+  }
 }
 
 .actions {
@@ -211,4 +252,22 @@
   border-top: 1px solid var(--line);
   color: var(--ink-muted);
   font-size: 0.9rem;
+}
+
+/* Shared pointer effects, from globals.css. */
+.primaryButton {
+  composes: btn-primary from global;
+}
+
+.walletButton {
+  composes: btn-secondary from global;
+}
+
+.iconButton {
+  composes: btn-secondary from global;
+}
+
+.risk {
+  max-width: 44rem;
+  color: var(--ink);
 }

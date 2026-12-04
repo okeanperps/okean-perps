@@ -1,14 +1,16 @@
 "use client";
 
-import Link from "next/link";
+import { AppLink as Link } from "@/components/AppLink";
 import type { Address } from "viem";
 import { useVaults } from "@/hooks/useVault";
 import { formatFixed, formatUsdc, shortAddress } from "@/lib/format";
 import { shareValue } from "@/lib/vault";
 import { PriceStatusPill, TierPill } from "./MarketPills";
+import { WindDownPill } from "./WindDown";
 import { Pill } from "./Pill";
 import styles from "./VaultView.module.css";
 import ui from "./ui.module.css";
+import { CHAIN_LABEL } from "@/lib/network";
 
 export function VaultList({ factory }: { factory: Address }) {
   const vaults = useVaults(factory);
@@ -25,11 +27,11 @@ export function VaultList({ factory }: { factory: Address }) {
 
       {vaults.isPending ? (
         <p className={ui.empty} role="status">
-          Reading vaults from Elysium testnet&hellip;
+          Reading vaults from {CHAIN_LABEL}&hellip;
         </p>
       ) : vaults.isError ? (
         <div className={ui.empty} role="alert">
-          <p>Elysium testnet did not answer. This list loads as soon as it does.</p>
+          <p>{CHAIN_LABEL} did not answer. This list loads as soon as it does.</p>
           <button type="button" className={ui.buttonQuiet} onClick={() => void vaults.refetch()}>
             Try again
           </button>
@@ -40,7 +42,7 @@ export function VaultList({ factory }: { factory: Address }) {
         <div className={ui.historyWrap}>
           <table className={ui.history}>
             <caption className={ui.visuallyHidden}>
-              Vaults on Elysium testnet, amounts in USDC
+              Vaults on {CHAIN_LABEL}, amounts in USDC
             </caption>
             <thead>
               <tr>
@@ -78,6 +80,7 @@ export function VaultList({ factory }: { factory: Address }) {
                           <PriceStatusPill status={figures.priceStatus} />
                         )}
                         {!figures.active && <Pill>Replaced</Pill>}
+                        {figures.windDownOpensAt !== null && <WindDownPill />}
                       </span>
                     </th>
                     <td className="num">{formatUsdc(figures.backing)}</td>

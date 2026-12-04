@@ -34,6 +34,20 @@ describe("describeError", () => {
     );
   });
 
+  it("explains the wind-down's refusals", () => {
+    expect(describeError(reverted("WindingDown", []))).toMatch(/winding down, so it is close-only/);
+    expect(describeError(reverted("WindDownAlreadyStarted", []))).toBe(
+      "This market's wind-down has already started.",
+    );
+    expect(describeError(reverted("WindDownNotExpired", [1_796_306_700n]))).toBe(
+      "Positions left in this market can be closed by anyone from 2026-12-03 14:05 UTC.",
+    );
+    expect(describeError(reverted("WindDownNotExpired", [0n]))).toMatch(/not winding down/);
+    expect(describeError(reverted("NotCreator", ["0x" + "11".repeat(20)]))).toBe(
+      "Only this market's creator can do this.",
+    );
+  });
+
   it("explains a USDC transfer failing inside a market call", () => {
     expect(
       describeError(reverted("ERC20InsufficientBalance", ["0x" + "11".repeat(20), 0n, 1n])),

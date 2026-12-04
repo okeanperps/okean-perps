@@ -1,6 +1,7 @@
 import { getAddress, isAddress, type Address } from "viem";
 import { z } from "zod";
-import { elysiumTestnet } from "./chain";
+import { elysium } from "./chain";
+import { IS_TESTNET } from "./network";
 
 const address = z
   .string()
@@ -8,30 +9,55 @@ const address = z
   .transform((value): Address => getAddress(value));
 
 /**
- * Shape of deployments/99801.json, written by the deploy script and read by every service.
+ * Keys that exist on testnet only: test tokens, and the swap router and wrapped HYPE used by the
+ * testnet's own Uniswap v3 deployment. A testnet build requires them; a mainnet file lists only
+ * the factory, the deployer and the official v3 factory, and a mainnet build never reads them.
+ */
+export const TESTNET_ONLY_KEYS = [
+  ["contracts", "TestUSDC"],
+  ["contracts", "TestTokenLauncher"],
+  ["external", "UniswapV3SwapRouter"],
+  ["external", "WrappedHYPE"],
+] as const;
+
+/**
+ * Shape of deployments/<chainId>.json, written by the deploy script and read by every service.
+ * The chain ID must be this build's network, and the testnet-only keys are required on testnet.
  * Unknown keys are rejected so nothing else, such as an account address, slips in unnoticed.
  */
 export const deploymentsSchema = z
   .object({
-    chainId: z.literal(elysiumTestnet.id),
+    chainId: z.literal(elysium.id),
     deployBlock: z.number().int().nonnegative(),
     contracts: z
       .object({
         MarketFactory: address,
         MarketDeployer: address,
-        TestUSDC: address,
-        TestTokenLauncher: address,
+        TestUSDC: address.optional(),
+        TestTokenLauncher: address.optional(),
       })
       .strict(),
     external: z
       .object({
         UniswapV3Factory: address,
-        UniswapV3SwapRouter: address,
-        WrappedHYPE: address,
+        UniswapV3SwapRouter: address.optional(),
+        WrappedHYPE: address.optional(),
       })
       .strict(),
   })
-  .strict();
+  .strict()
+  .superRefine((file, ctx) => {
+    if (!IS_TESTNET) return;
+    for (const [group, key] of TESTNET_ONLY_KEYS) {
+      if ((file[group] as Record<string, unknown>)[key] === undefined) {
+        ctx.addIssue({
+          code: "custom",
+          path: [group, key],
+          message: `${key} is required on testnet`,
+        });
+      }
+    }
+  });
 
 export type Deployments = z.infer<typeof deploymentsSchema>;
 

@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { readFileSync } from "node:fs";
-import { parse, wcagContrast } from "culori";
+import { parse, rgb, wcagContrast, type Color } from "culori";
 import { describe, expect, it } from "vitest";
 
 const css = readFileSync(new URL("../src/app/globals.css", import.meta.url), "utf8");
@@ -53,9 +53,41 @@ describe.each([
     expect(wcagContrast(parse(theme.focus!)!, parse(theme.bg!)!)).toBeGreaterThanOrEqual(3);
   });
 
-  it.each(["bg", "bg-raised"])("chart line stands out from %s", (background) => {
-    expect(wcagContrast(parse(theme.chart!)!, parse(theme[background]!)!)).toBeGreaterThanOrEqual(
+  it.each(
+    ["chart", "chart-up", "chart-down"].flatMap((mark) => [
+      [mark, "bg"],
+      [mark, "bg-raised"],
+    ]),
+  )("%s marks stand out from %s", (mark, background) => {
+    expect(wcagContrast(parse(theme[mark]!)!, parse(theme[background]!)!)).toBeGreaterThanOrEqual(
       3,
     );
   });
+
+  // Hover tints sit over cards and rows; text on top must still pass, at both stacked at once.
+  it.each([
+    ["ink", "bg-raised"],
+    ["ink-muted", "bg-raised"],
+    ["ink-muted", "bg"],
+    ["accent-text", "bg-raised"],
+    ["long", "bg-raised"],
+    ["short", "bg-raised"],
+  ])("%s on %s under the hover glow passes WCAG AA", (text, background) => {
+    let under = parse(theme[background]!)!;
+    for (const tint of ["spot-glow", "row-hover"]) under = over(parse(theme[tint]!)!, under);
+    expect(wcagContrast(parse(theme[text]!)!, under)).toBeGreaterThanOrEqual(4.5);
+  });
 });
+
+/** `top` (with its alpha) painted over the opaque `bottom`, as plain sRGB. */
+function over(top: Color, bottom: Color): Color {
+  const a = top.alpha ?? 1;
+  const t = rgb(top)!;
+  const b = rgb(bottom)!;
+  return {
+    mode: "rgb",
+    r: t.r * a + b.r * (1 - a),
+    g: t.g * a + b.g * (1 - a),
+    b: t.b * a + b.b * (1 - a),
+  };
+}

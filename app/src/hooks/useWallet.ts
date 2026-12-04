@@ -12,7 +12,7 @@ import {
   type GetConnectionReturnType,
 } from "@wagmi/core";
 import { useCallback, useState, useSyncExternalStore } from "react";
-import { elysiumTestnet } from "@/lib/chain";
+import { elysium } from "@/lib/chain";
 import { wagmiConfig } from "@/lib/wallet";
 
 const serverConnection = getConnection(wagmiConfig);
@@ -95,8 +95,8 @@ export function useWalletActions() {
   return {
     ...state,
     connect: (connector: Connector) =>
-      run(() => connect(wagmiConfig, { connector, chainId: elysiumTestnet.id })),
+      run(() => connect(wagmiConfig, { connector, chainId: elysium.id })),
     disconnect: () => run(() => disconnect(wagmiConfig)),
-    switchToElysium: () => run(() => switchChain(wagmiConfig, { chainId: elysiumTestnet.id })),
+    switchToElysium: () => run(() => switchChain(wagmiConfig, { chainId: elysium.id })),
   };
 }

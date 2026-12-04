@@ -12,23 +12,22 @@ export const USDC = 10n ** 6n;
 
 /** Stand-in for src/lib/contracts.ts, with random addresses made at runtime. */
 export function contractsModule() {
-  return {
-    deployments: {
-      chainId: 99801,
-      deployBlock: 0,
-      contracts: {
-        MarketFactory: randomAddress(),
-        MarketDeployer: randomAddress(),
-        TestUSDC: randomAddress(),
-        TestTokenLauncher: randomAddress(),
-      },
-      external: {
-        UniswapV3Factory: randomAddress(),
-        UniswapV3SwapRouter: randomAddress(),
-        WrappedHYPE: randomAddress(),
-      },
+  const deployments = {
+    chainId: 99801,
+    deployBlock: 0,
+    contracts: {
+      MarketFactory: randomAddress(),
+      MarketDeployer: randomAddress(),
+      TestUSDC: randomAddress(),
+      TestTokenLauncher: randomAddress(),
+    },
+    external: {
+      UniswapV3Factory: randomAddress(),
+      UniswapV3SwapRouter: randomAddress(),
+      WrappedHYPE: randomAddress(),
     },
   };
+  return { deployments, factoryAddress: deployments.contracts.MarketFactory };
 }
 
 /** A readable market row: 1 USDC price, 1,000 long and 400 short tokens, 2,000 USDC vault. */
@@ -60,6 +59,7 @@ export function marketRow(
     openInterestCap: 4_000n * USDC,
     vaultSize: 2_000n * USDC,
     insurance: 15n * USDC,
+    windDownOpensAt: null,
     ...overrides,
   };
 }

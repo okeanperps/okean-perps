@@ -1,16 +1,18 @@
 import { defineChain } from "viem";
 import { env } from "./env";
+import { CHAIN_ID, CHAIN_NAME, IS_TESTNET } from "./network";
 
 /**
- * Elysium testnet, defined here on purpose: library chain lists carry a different chain under
+ * The Elysium chain this build is for: testnet (99801) or mainnet (99901), set by
+ * NEXT_PUBLIC_NETWORK. Defined here on purpose: library chain lists carry a different chain under
  * the Elysium name.
  */
-export const elysiumTestnet = defineChain({
-  id: 99801,
-  name: "Elysium Testnet",
+export const elysium = defineChain({
+  id: CHAIN_ID,
+  name: CHAIN_NAME,
   nativeCurrency: { name: "HYPE", symbol: "HYPE", decimals: 18 },
   rpcUrls: {
     default: { http: [env.rpcUrl] },
   },
-  testnet: true,
+  testnet: IS_TESTNET,
 });

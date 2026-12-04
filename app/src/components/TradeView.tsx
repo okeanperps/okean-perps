@@ -1,0 +1,245 @@
+"use client";
+
+import { AppLink as Link } from "@/components/AppLink";
+import { useSearchParams } from "next/navigation";
+import { getAddress, isAddress, type Address } from "viem";
+import { useUsdcAddress } from "@/hooks/useAccount";
+import { useChainMarkets } from "@/hooks/useMarkets";
+import { useNow } from "@/hooks/useNow";
+import { useTradeAccount, useTradeMarket } from "@/hooks/useTrade";
+import { useConnection } from "@/hooks/useWallet";
+import { formatPrice, shortAddress } from "@/lib/format";
+import { MarketStats } from "./MarketStats";
+import { PriceStatusPill, TierPill } from "./MarketPills";
+import { OrderPanel } from "./OrderPanel";
+import { Pill } from "./Pill";
+import { PositionCard } from "./PositionCard";
+import { PreviewEmpty } from "./PreviewEmpty";
+import { PriceChart } from "./PriceChart";
+import { RecentTrades } from "./RecentTrades";
+import styles from "./TradeView.module.css";
+import ui from "./ui.module.css";
+import { WindDownPanel, WindDownPill } from "./WindDown";
+import { CHAIN_LABEL, DEPLOYMENT_LABEL } from "@/lib/network";
+
+/** One market's trade page with `?market=`, or a list to pick from without it. */
+export function TradeView({ factory }: { factory: Address | null }) {
+  const param = useSearchParams().get("market");
+  if (factory === null) return <TradePreview />;
+  if (param === null) return <MarketPicker factory={factory} />;
+  if (!isAddress(param, { strict: false })) {
+    return (
+      <div className={styles.page}>
+        <h1>Trade</h1>
+        <p className={ui.error} role="alert">
+          The market address in this link is not valid.
+        </p>
+      </div>
+    );
+  }
+  return <TradeMarketView factory={factory} market={getAddress(param)} />;
+}
+
+function TradePreview() {
+  return (
+    <div className={styles.page}>
+      <header className={styles.head}>
+        <h1>Trade</h1>
+      </header>
+      <div className={styles.layout}>
+        <div className={styles.main}>
+          <section aria-labelledby="chart-title" className={styles.panel}>
+            <h2 id="chart-title">Price</h2>
+            <PreviewEmpty>
+              Prices appear here when markets open on {DEPLOYMENT_LABEL}. Each one is time-averaged
+              from the market&rsquo;s own pool and capped per update.
+            </PreviewEmpty>
+          </section>
+          <section aria-labelledby="trades-title" className={styles.panel}>
+            <h2 id="trades-title">Latest trades</h2>
+            <PreviewEmpty>Trades are listed here once markets are live.</PreviewEmpty>
+          </section>
+        </div>
+        <div className={styles.side}>
+          <section aria-labelledby="order-title" className={styles.panel}>
+            <h2 id="order-title">Order</h2>
+            <PreviewEmpty>
+              Orders open when {DEPLOYMENT_LABEL} goes live. You choose long or short, a size and
+              leverage up to the market&rsquo;s live limit, and see the fill, fees and liquidation
+              price before you sign.
+            </PreviewEmpty>
+          </section>
+          <section aria-labelledby="position-title" className={styles.panel}>
+            <h2 id="position-title">Your position</h2>
+            <PreviewEmpty>Your position and margin in a market show here.</PreviewEmpty>
+          </section>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function MarketPicker({ factory }: { factory: Address }) {
+  const markets = useChainMarkets(factory);
+  const live = (markets.data ?? []).filter((m) => m.ok && m.active);
+  return (
+    <div className={styles.page}>
+      <header className={styles.head}>
+        <h1>Trade</h1>
+        <p className={ui.hint}>Pick a market to trade.</p>
+      </header>
+      {markets.isPending ? (
+        <p className={ui.empty} role="status">
+          Reading markets from {CHAIN_LABEL}&hellip;
+        </p>
+      ) : markets.isError ? (
+        <div className={ui.empty} role="alert">
+          <p>{CHAIN_LABEL} did not answer. The list loads as soon as it does.</p>
+          <button type="button" className={ui.buttonQuiet} onClick={() => void markets.refetch()}>
+            Try again
+          </button>
+        </div>
+      ) : live.length === 0 ? (
+        <div className={ui.empty}>
+          <p>
+            No markets yet. <Link href="/launch/">Launch one</Link> on a token with a USDC pool.
+          </p>
+        </div>
+      ) : (
+        <ul className={styles.picker}>
+          {live.map(
+            (m) =>
+              m.ok && (
+                <li key={m.address}>
+                  <Link href={`/trade/?market=${m.address}`} className={styles.pick}>
+                    <span className={styles.pickName}>{m.symbol ?? shortAddress(m.token)}</span>
+                    <span className="num">{formatPrice(m.price)}</span>
+                    <TierPill tier={m.tier} />
+                    {m.priceStatus !== "live" && <PriceStatusPill status={m.priceStatus} />}
+                    {m.windDownOpensAt !== null && <WindDownPill />}
+                  </Link>
+                </li>
+              ),
+          )}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+function TradeMarketView({ factory, market }: { factory: Address; market: Address }) {
+  const connection = useConnection();
+  const account = connection.status === "connected" ? connection.address : undefined;
+  const state = useTradeMarket(factory, market);
+  const mine = useTradeAccount(state.data, account);
+  const usdc = useUsdcAddress(factory);
+  const now = useNow(5_000);
+
+  const back = (
+    <p>
+      <Link href="/trade/">All markets</Link>
+    </p>
+  );
+  if (state.isPending) {
+    return (
+      <div className={styles.page}>
+        {back}
+        <p className={ui.empty} role="status">
+          Reading this market from {CHAIN_LABEL}&hellip;
+        </p>
+      </div>
+    );
+  }
+  if (state.isError) {
+    return (
+      <div className={styles.page}>
+        {back}
+        <div className={ui.empty} role="alert">
+          <p>{CHAIN_LABEL} did not answer. This market loads as soon as it does.</p>
+          <button type="button" className={ui.buttonQuiet} onClick={() => void state.refetch()}>
+            Try again
+          </button>
+        </div>
+      </div>
+    );
+  }
+  if (state.data === null) {
+    return (
+      <div className={styles.page}>
+        {back}
+        <h1>Trade</h1>
+        <p className={ui.error} role="alert">
+          No Okean Perps market was launched at {shortAddress(market)}.
+        </p>
+      </div>
+    );
+  }
+
+  const m = state.data;
+  const name = m.info.symbol ?? shortAddress(m.info.token);
+  const position = mine.data?.position ?? null;
+  return (
+    <div className={styles.page}>
+      {back}
+      <header className={styles.head}>
+        <h1>{name} perpetual</h1>
+        <p className={styles.pills}>
+          <TierPill tier={m.info.tier} />
+          <PriceStatusPill status={m.priceStatus} />
+          {!m.active && <Pill tone="warn">Replaced</Pill>}
+          {m.windDownOpensAt !== null && <WindDownPill />}
+          <Link href={`/vault/?market=${m.info.address}`}>Vault</Link>
+        </p>
+        {!m.active && (
+          <p className={ui.warn}>
+            A newer market replaced this one on the same pool. Closing and withdrawing here keep
+            working.
+          </p>
+        )}
+      </header>
+      <WindDownPanel market={m.info} opensAt={m.windDownOpensAt} account={account} />
+
+      <div className={styles.layout}>
+        <div className={styles.main}>
+          <PriceChart market={m.info.address} adapter={m.info.adapter} />
+          <section aria-labelledby="stats-title" className={styles.panel}>
+            <h2 id="stats-title">Market</h2>
+            <MarketStats market={m} now={now} />
+          </section>
+          <RecentTrades market={m.info.address} />
+        </div>
+        <div className={styles.side}>
+          <OrderPanel
+            market={m}
+            account={account}
+            position={position}
+            backer={mine.data?.backer ?? false}
+            usdc={usdc.data}
+          />
+          <section aria-labelledby="position-title" className={styles.panel}>
+            <h2 id="position-title">Your position</h2>
+            {!account ? (
+              <p className={ui.empty}>Connect a wallet to trade and see your position.</p>
+            ) : mine.isPending ? (
+              <p className={ui.hint} role="status">
+                Reading your position&hellip;
+              </p>
+            ) : position === null ? (
+              <p className={ui.empty}>No position or margin in this market.</p>
+            ) : (
+              <ul className={ui.list}>
+                <PositionCard
+                  position={position}
+                  account={account}
+                  canAct
+                  usdc={usdc.data}
+                  linkToTrade={false}
+                />
+              </ul>
+            )}
+          </section>
+        </div>
+      </div>
+    </div>
+  );
+}

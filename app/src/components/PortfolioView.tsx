@@ -11,11 +11,43 @@ import { AccountPicker } from "./AccountPicker";
 import { HistoryList } from "./HistoryList";
 import { LiquidityList } from "./LiquidityList";
 import { Pill } from "./Pill";
+import { PreviewEmpty } from "./PreviewEmpty";
 import { PositionCard } from "./PositionCard";
 import styles from "./PortfolioView.module.css";
 import ui from "./ui.module.css";
+import { CHAIN_LABEL, DEPLOYMENT_LABEL } from "@/lib/network";
 
-export function PortfolioView({ factory }: { factory: Address }) {
+export function PortfolioView({ factory }: { factory: Address | null }) {
+  if (factory === null) {
+    return (
+      <div className={styles.page}>
+        <header className={styles.head}>
+          <h1>Portfolio</h1>
+        </header>
+        <section aria-labelledby="positions-title" className={styles.section}>
+          <h2 id="positions-title">Positions and margin</h2>
+          <PreviewEmpty>
+            Positions and margin show here once {DEPLOYMENT_LABEL} goes live. Each one will have
+            close, add margin and withdraw margin, read straight from the chain.
+          </PreviewEmpty>
+        </section>
+        <section aria-labelledby="vaults-title" className={styles.section}>
+          <h2 id="vaults-title">Vault shares</h2>
+          <PreviewEmpty>Vault shares show here once there are markets to back.</PreviewEmpty>
+        </section>
+        <section aria-labelledby="history-title" className={styles.section}>
+          <h2 id="history-title">History</h2>
+          <PreviewEmpty>
+            Trades, funding, liquidations and transfers are listed here once markets are live.
+          </PreviewEmpty>
+        </section>
+      </div>
+    );
+  }
+  return <LivePortfolio factory={factory} />;
+}
+
+function LivePortfolio({ factory }: { factory: Address }) {
   const params = useSearchParams();
   const router = useRouter();
   const pathname = usePathname();
@@ -77,11 +109,11 @@ export function PortfolioView({ factory }: { factory: Address }) {
             <h2 id="positions-title">Positions and margin</h2>
             {account.isPending ? (
               <p className={ui.empty} role="status">
-                Reading this account from Elysium testnet&hellip;
+                Reading this account from {CHAIN_LABEL}&hellip;
               </p>
             ) : account.isError && !account.data ? (
               <div className={ui.empty} role="alert">
-                <p>Elysium testnet did not answer. This list loads as soon as it does.</p>
+                <p>{CHAIN_LABEL} did not answer. This list loads as soon as it does.</p>
                 <button
                   type="button"
                   className={ui.buttonQuiet}

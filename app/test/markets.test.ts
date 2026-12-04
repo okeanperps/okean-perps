@@ -17,6 +17,7 @@ interface FakeMarket {
   shortSize: bigint;
   price: bigint;
   status: number;
+  windDownOpensAt?: bigint;
 }
 
 function fakeMarket(overrides: Partial<FakeMarket> = {}): FakeMarket {
@@ -83,6 +84,7 @@ function fakeClient(factory: Address, markets: FakeMarket[]) {
         insurance: () => 15n * USDC,
         openInterestCap: () => 4_000n * USDC,
         skewCap: () => 1_000n * USDC,
+        closeExpiredOpensAt: () => byMarket.windDownOpensAt ?? 0n,
       };
       return reads[functionName]!();
     }
@@ -154,6 +156,13 @@ describe("readMarkets", () => {
     expect(row).toMatchObject({ ok: true, symbol: null, active: false });
   });
 
+  it("reads when a winding-down market's positions can be closed by anyone", async () => {
+    const factory = randomAddress();
+    const winding = fakeMarket({ windDownOpensAt: 1_900_000_000n });
+    const rows = await readMarkets(fakeClient(factory, [fakeMarket(), winding]), factory);
+    expect(rows.map((r) => (r.ok ? r.windDownOpensAt : "unread"))).toEqual([1_900_000_000n, null]);
+  });
+
   it("returns nothing for a factory with no markets", async () => {
     const factory = randomAddress();
     expect(await readMarkets(fakeClient(factory, []), factory)).toEqual([]);
@@ -200,7 +209,7 @@ describe("arrangeMarkets", () => {
       [big.address.toLowerCase(), indexedMarket(big, { volume24h: "1000000" })],
     ]);
     const views = joinIndexed(rows, byAddress);
-    expect(views[1]?.indexed?.stats.volume24h).toBe("900000000");
+    expect(views[1]?.indexed?.stats?.volume24h).toBe("900000000");
     expect(arrangeMarkets(views, "volume", false).map((v) => v.row.index)).toEqual([1, 0, 3]);
   });
 });

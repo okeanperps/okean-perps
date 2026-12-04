@@ -5,6 +5,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useState } from "react";
 import type { Hash } from "viem";
 import { describeError } from "@/lib/errors";
+import { CHAIN_LABEL } from "@/lib/network";
 import { wagmiConfig } from "@/lib/wallet";
 
 export interface TxStep {
@@ -65,7 +66,7 @@ export function describeTx(state: TxState, total: number, doneText: string): str
     case "wallet":
       return `${total > 1 ? `Step ${state.step + 1} of ${total}: ` : ""}confirm "${state.label}" in your wallet.`;
     case "pending":
-      return `${total > 1 ? `Step ${state.step + 1} of ${total}: ` : ""}waiting for Elysium testnet to include "${state.label}".`;
+      return `${total > 1 ? `Step ${state.step + 1} of ${total}: ` : ""}waiting for ${CHAIN_LABEL} to include "${state.label}".`;
     case "done":
       return doneText;
     case "error":

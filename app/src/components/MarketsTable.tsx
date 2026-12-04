@@ -9,7 +9,9 @@ import type { MarketView } from "@/lib/marketView";
 import { capUseBps } from "@/lib/markets";
 import { Pill } from "./Pill";
 import { PriceStatusPill, TierPill } from "./MarketPills";
+import { WindDownPill } from "./WindDown";
 import styles from "./MarketsTable.module.css";
+import { CHAIN_LABEL } from "@/lib/network";
 
 const NOT_INDEXED = "n/a";
 
@@ -54,7 +56,7 @@ export function MarketsTable({
   return (
     <table className={styles.table}>
       <caption className={styles.visuallyHidden}>
-        Markets on Elysium testnet, with prices and amounts in USDC
+        Markets on {CHAIN_LABEL}, with prices and amounts in USDC
       </caption>
       <thead>
         <tr>
@@ -83,7 +85,8 @@ export function MarketsTable({
               </tr>
             );
           }
-          const change = indexed?.stats.priceChange24h;
+          const stats = indexed?.stats ?? null;
+          const change = stats?.priceChange24h;
           return (
             <tr key={row.address} className={styles.row}>
               <th scope="row" className={styles.market}>
@@ -92,6 +95,7 @@ export function MarketsTable({
                   <TierPill tier={row.tier} />
                   <PriceStatusPill status={row.priceStatus} />
                   {!row.active && <Pill>Replaced</Pill>}
+                  {row.windDownOpensAt !== null && <WindDownPill />}
                 </span>
               </th>
               <td data-label="Price">
@@ -138,7 +142,7 @@ export function MarketsTable({
               </td>
               <td data-label="Volume 24 h">
                 <IndexedFigure
-                  value={indexed ? formatUsdc(BigInt(indexed.stats.volume24h)) : null}
+                  value={stats ? formatUsdc(BigInt(stats.volume24h)) : null}
                   unavailable={indexerUnavailable}
                 />
               </td>
