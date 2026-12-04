@@ -1,0 +1,11 @@
+{
+  "chainId": 99901,
+  "contracts": {
+    "MarketDeployer": "0x5E9aEf138E6b94502550458Dc3522C23e0cA862F",
+    "MarketFactory": "0x16FC5043D8f76D561ff221398f94639a7df81Fbf"
+  },
+  "deployBlock": 17174207,
+  "external": {
+    "UniswapV3Factory": "0x1707327F626496A7b5b3872e7E4d2879Df7d7a9f"
+  }
+}
