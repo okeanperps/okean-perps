@@ -1,10 +1,11 @@
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { ApiError, decodeCursor, encodeCursor } from "../src/api/format.js";
 import { candles } from "../src/api/queries.js";
-import { ConfigError, loadConfig, parseDeployments } from "../src/config.js";
+import { createClient, elysiumChain } from "../src/chain.js";
+import { ConfigError, deploymentsPath, loadConfig, parseDeployments } from "../src/config.js";
 import { DatabaseMismatchError, openDatabase, rollbackTo, getCursor, setCursor } from "../src/db/db.js";
 import { buildBatch, serializeArgs, type DecodedLog } from "../src/sync/decode.js";
 
@@ -13,6 +14,7 @@ const MARKET = "0x00000000000000000000000000000000000000a1";
 const ADAPTER = "0x00000000000000000000000000000000000000b1";
 const ACCOUNT = "0x00000000000000000000000000000000000000c1";
 const LIQUIDATOR = "0x00000000000000000000000000000000000000d1";
+const LAUNCHER = "0x00000000000000000000000000000000000000e1";
 const TX = `0x${"11".repeat(32)}` as const;
 const HASH = `0x${"22".repeat(32)}` as const;
 const TOKEN = 10n ** 18n;
@@ -20,7 +22,7 @@ const TOKEN = 10n ** 18n;
 const deployments = {
   chainId: 99801,
   deployBlock: 10,
-  contracts: { MarketFactory: FACTORY, MarketDeployer: MARKET, TestUSDC: ADAPTER },
+  contracts: { MarketFactory: FACTORY, MarketDeployer: MARKET, TestUSDC: ADAPTER, TestTokenLauncher: LAUNCHER },
 };
 
 function log(logIndex: number, address: string, eventName: string, args: Record<string, unknown>): DecodedLog {
@@ -41,17 +43,98 @@ describe("config", () => {
     );
   });
 
-  it("needs an RPC URL and a readable deployments file", () => {
-    const dir = mkdtempSync(join(tmpdir(), "indexer-unit-"));
-    const path = join(dir, "99801.json");
-    writeFileSync(path, JSON.stringify(deployments));
-    expect(() => loadConfig({ DEPLOYMENTS_PATH: path })).toThrow(/ELYSIUM_TESTNET_RPC_URL/);
-    expect(() => loadConfig({ ELYSIUM_TESTNET_RPC_URL: "http://127.0.0.1:1", DEPLOYMENTS_PATH: join(dir, "none.json") })).toThrow(
-      ConfigError,
+  it("parses the mainnet example from deployments/README.md, which has no test contracts", () => {
+    const mainnet = JSON.parse(`{
+      "chainId": 99901,
+      "deployBlock": 0,
+      "contracts": {
+        "MarketFactory": "0x5b286e3f50A3DC9393068aCC2C5Ae80eb7276FCA",
+        "MarketDeployer": "0x8B16134F2F3A1251520323AFF1BA8d401c8b8d35"
+      },
+      "external": {
+        "UniswapV3Factory": "0x9aB05F96b143b0b9cEe75E2df9cCFf9288D4b450"
+      }
+    }`) as unknown;
+    const d = parseDeployments(mainnet);
+    expect(d).toEqual({
+      chainId: 99901,
+      deployBlock: 0,
+      contracts: {
+        MarketFactory: "0x5b286e3f50A3DC9393068aCC2C5Ae80eb7276FCA",
+        MarketDeployer: "0x8B16134F2F3A1251520323AFF1BA8d401c8b8d35",
+      },
+      external: { UniswapV3Factory: "0x9aB05F96b143b0b9cEe75E2df9cCFf9288D4b450" },
+    });
+  });
+
+  it("refuses a testnet file missing a test contract", () => {
+    const without = (name: "TestUSDC" | "TestTokenLauncher") =>
+      Object.fromEntries(Object.entries(deployments.contracts).filter(([key]) => key !== name));
+    expect(() => parseDeployments({ ...deployments, contracts: without("TestUSDC") })).toThrow(
+      /contracts\.TestUSDC: required on chain 99801/,
     );
-    const config = loadConfig({ ELYSIUM_TESTNET_RPC_URL: "http://127.0.0.1:1", DEPLOYMENTS_PATH: path, PORT: "9000" });
-    expect(config).toMatchObject({ chainId: 99801, deployBlock: 10n, port: 9000, reorgDepth: 128 });
-    rmSync(dir, { recursive: true, force: true });
+    expect(() => parseDeployments({ ...deployments, contracts: without("TestTokenLauncher") })).toThrow(
+      /contracts\.TestTokenLauncher: required on chain 99801/,
+    );
+  });
+});
+
+describe("chain selection", () => {
+  const RPC = "http://127.0.0.1:1";
+  let dir: string;
+
+  /** A deployments directory with a testnet file and a mainnet file (no launcher on mainnet). */
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), "indexer-unit-"));
+    writeFileSync(join(dir, "99801.json"), JSON.stringify(deployments));
+    writeFileSync(join(dir, "99901.json"), JSON.stringify({ ...deployments, chainId: 99901, deployBlock: 20 }));
+  });
+  afterEach(() => rmSync(dir, { recursive: true, force: true }));
+
+  it("takes the chain id from CHAIN_ID, testnet by default, and only an Elysium id", () => {
+    expect(loadConfig({ ELYSIUM_RPC_URL: RPC, DEPLOYMENTS_DIR: dir })).toMatchObject({ chainId: 99801, deployBlock: 10n });
+    expect(loadConfig({ CHAIN_ID: "99801", ELYSIUM_RPC_URL: RPC, DEPLOYMENTS_DIR: dir }).chainId).toBe(99801);
+    expect(loadConfig({ CHAIN_ID: "99901", ELYSIUM_RPC_URL: RPC, DEPLOYMENTS_DIR: dir })).toMatchObject({
+      chainId: 99901,
+      deployBlock: 20n,
+    });
+    for (const id of ["1", "998", "abc", "99801.5"]) {
+      expect(() => loadConfig({ CHAIN_ID: id, ELYSIUM_RPC_URL: RPC, DEPLOYMENTS_DIR: dir })).toThrow(/CHAIN_ID/);
+    }
+  });
+
+  it("takes the RPC from ELYSIUM_RPC_URL, which is required", () => {
+    expect(() => loadConfig({ DEPLOYMENTS_DIR: dir })).toThrow(/ELYSIUM_RPC_URL/);
+    expect(() => loadConfig({ ELYSIUM_RPC_URL: "not a url", DEPLOYMENTS_DIR: dir })).toThrow(/ELYSIUM_RPC_URL/);
+    const url = "https://rpc.example.org/key-free";
+    expect(loadConfig({ CHAIN_ID: "99901", ELYSIUM_RPC_URL: url, DEPLOYMENTS_DIR: dir }).rpcUrl).toBe(url);
+  });
+
+  it("reads deployments/<chainId>.json, which must be for that chain", () => {
+    expect(deploymentsPath("deployments", 99901)).toBe(join("deployments", "99901.json"));
+    const config = loadConfig({ ELYSIUM_RPC_URL: RPC, DEPLOYMENTS_DIR: dir, PORT: "9000" });
+    expect(config).toMatchObject({ port: 9000, reorgDepth: 128, databasePath: "./data/99801.sqlite" });
+    expect(loadConfig({ CHAIN_ID: "99901", ELYSIUM_RPC_URL: RPC, DEPLOYMENTS_DIR: dir }).databasePath).toBe(
+      "./data/99901.sqlite",
+    );
+
+    rmSync(join(dir, "99901.json"));
+    expect(() => loadConfig({ CHAIN_ID: "99901", ELYSIUM_RPC_URL: RPC, DEPLOYMENTS_DIR: dir })).toThrow(/99901\.json/);
+    writeFileSync(join(dir, "99901.json"), JSON.stringify(deployments));
+    expect(() => loadConfig({ CHAIN_ID: "99901", ELYSIUM_RPC_URL: RPC, DEPLOYMENTS_DIR: dir })).toThrow(
+      /is for chain 99801, expected 99901/,
+    );
+  });
+
+  it("defines the chain for whichever id is set", () => {
+    const testnet = elysiumChain(99801);
+    expect(testnet).toMatchObject({ id: 99801, name: "Elysium Testnet", testnet: true });
+    expect(testnet.rpcUrls.default.http).toEqual(["https://testnet-rpc.elysium.kinetiq.xyz"]);
+    const mainnet = elysiumChain(99901);
+    expect(mainnet).toMatchObject({ id: 99901, name: "Elysium Mainnet", testnet: false });
+    expect(mainnet.rpcUrls.default.http).toEqual(["https://rpc.elysium.kinetiq.xyz"]);
+    expect(mainnet.nativeCurrency.symbol).toBe("HYPE");
+    expect(createClient(mainnet, "http://127.0.0.1:1").chain?.id).toBe(99901);
   });
 });
 

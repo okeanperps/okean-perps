@@ -1,6 +1,6 @@
 # Indexer
 
-Reads every event the Okean Perps contracts emit on Elysium testnet (chain 99801), from the block
+Reads every event the Okean Perps contracts emit on Elysium (testnet 99801 or mainnet 99901), from the block
 they were deployed at, and serves it over a read-only HTTP API: markets and their stats, trades,
 price candles, liquidations, funding, positions, account history and the vaults. The routes and
 types are in [API.md](API.md).
@@ -21,17 +21,19 @@ npm run build
 npm start
 ```
 
-Set `ELYSIUM_TESTNET_RPC_URL` in `.env` to any Elysium testnet RPC that serves `eth_getLogs` and
-`eth_call`. Contract addresses and the deploy block come from `deployments/99801.json`, written by
-the contracts deploy script; the ABIs come from the Foundry build output in `contracts/out`, so
+`CHAIN_ID` picks the chain: `99801` for Elysium testnet (the default) or `99901` for Elysium
+mainnet. Set `ELYSIUM_RPC_URL` in `.env` to an RPC for that chain that serves `eth_getLogs` and
+`eth_call`. Contract addresses and the deploy block come from `deployments/<CHAIN_ID>.json`, written
+by the contracts deploy script; the ABIs come from the Foundry build output in `contracts/out`, so
 nothing is copied by hand. The indexer checks that the RPC and the deployments file are both for
-chain 99801 before it starts.
+`CHAIN_ID` before it starts. Each chain keeps its own database file.
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
-| `ELYSIUM_TESTNET_RPC_URL` | none | Elysium testnet RPC. |
-| `DEPLOYMENTS_PATH` | `../deployments/99801.json` | Deployed addresses and deploy block. |
-| `DATABASE_PATH` | `./data/indexer.sqlite` | SQLite file holding the index. |
+| `CHAIN_ID` | `99801` | `99801` (Elysium testnet) or `99901` (Elysium mainnet). |
+| `ELYSIUM_RPC_URL` | none | RPC for that chain. |
+| `DEPLOYMENTS_DIR` | `../deployments` | Folder holding `<CHAIN_ID>.json`: deployed addresses and deploy block. |
+| `DATABASE_PATH` | `./data/<CHAIN_ID>.sqlite` | SQLite file holding the index. |
 | `HOST`, `PORT` | `127.0.0.1`, `8787` | Where the API listens. |
 | `POLL_INTERVAL_MS` | `2000` | How often it checks for new blocks. |
 | `LOG_RANGE_MAX` | `2000` | Most blocks per log request; halved when the RPC refuses a range. |

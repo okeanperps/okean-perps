@@ -1,6 +1,6 @@
 import { serve } from "@hono/node-server";
 import { createApi } from "./api/server.js";
-import { createClient, elysiumTestnet } from "./chain.js";
+import { createClient, elysiumChain } from "./chain.js";
 import { ConfigError, loadConfig } from "./config.js";
 import { DatabaseMismatchError, openDatabase } from "./db/db.js";
 import { createLogger } from "./log.js";
@@ -10,10 +10,8 @@ async function main(): Promise<void> {
   const config = loadConfig();
   const log = createLogger(config.logLevel);
 
-  if (config.chainId !== elysiumTestnet.id) {
-    throw new ConfigError(`deployments file is for chain ${config.chainId}, expected ${elysiumTestnet.id}`);
-  }
-  const client = createClient(config.rpcUrl);
+  const chain = elysiumChain(config.chainId);
+  const client = createClient(chain, config.rpcUrl);
   const rpcChainId = await client.getChainId();
   if (rpcChainId !== config.chainId) {
     throw new ConfigError(`RPC serves chain ${rpcChainId}, expected ${config.chainId}`);
@@ -35,7 +33,7 @@ async function main(): Promise<void> {
 
   indexer.start();
   const server = serve({ fetch: app.fetch, hostname: config.host, port: config.port }, (info) => {
-    log.info({ host: info.address, port: info.port, from: config.deployBlock.toString() }, "indexer started");
+    log.info({ chain: chain.name, host: info.address, port: info.port, from: config.deployBlock.toString() }, "indexer started");
   });
 
   const shutdown = async (signal: string) => {

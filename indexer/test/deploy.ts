@@ -10,6 +10,7 @@ export const marketArtifact = artifact("PerpMarket.sol");
 export const adapterArtifact = artifact("PoolTwapAdapter.sol");
 const deployerArtifact = artifact("MarketDeployer.sol");
 const poolBandArtifact = artifact("PoolBand.sol");
+const launcherArtifact = artifact("TestTokenLauncher.sol");
 const tokenArtifact = artifact("MockERC20Decimals.sol");
 const dexArtifact = artifact("MockDexFactory.sol");
 export const poolArtifact = artifact("MockLaunchPool.sol");
@@ -27,14 +28,14 @@ export interface System {
   factory: Address;
   pools: Address[];
   deployBlock: bigint;
-  deploymentsPath: string;
+  /** Holds the deployments file, as 99801.json. */
   dir: string;
 }
 
 /**
- * Deploys our contracts (test USDC, market deployer, market factory; markets and adapters
- * come from the factory) and, as the DEX side, the contracts' own test mocks: there is no
- * DEX on a local chain.
+ * Deploys our contracts (test USDC, market deployer, market factory, test-token launcher;
+ * markets and adapters come from the factory) and, as the DEX side, the contracts' own test
+ * mocks: there is no DEX on a local chain.
  */
 export async function deploySystem(chain: TestChain, poolCount = 2): Promise<System> {
   const deployer = await chain.account();
@@ -49,6 +50,7 @@ export async function deploySystem(chain: TestChain, poolCount = 2): Promise<Sys
   const marketDeployer = await chain.deploy(deployer, deployerArtifact, [predictedFactory]);
   const factory = await chain.deploy(deployer, factoryCode, [usdc, treasury.address, dex, marketDeployer]);
   if (factory.toLowerCase() !== predictedFactory.toLowerCase()) throw new Error("factory address mismatch");
+  const launcher = await chain.deploy(deployer, launcherArtifact, [factory]);
 
   const pools: Address[] = [];
   for (let i = 0; i < poolCount; i++) {
@@ -59,15 +61,14 @@ export async function deploySystem(chain: TestChain, poolCount = 2): Promise<Sys
   }
 
   const dir = mkdtempSync(join(tmpdir(), "indexer-test-"));
-  const deploymentsPath = join(dir, "99801.json");
   writeFileSync(
-    deploymentsPath,
+    join(dir, "99801.json"),
     JSON.stringify({
       chainId: 99801,
       deployBlock: Number(deployBlock),
-      contracts: { MarketFactory: factory, MarketDeployer: marketDeployer, TestUSDC: usdc },
+      contracts: { MarketFactory: factory, MarketDeployer: marketDeployer, TestUSDC: usdc, TestTokenLauncher: launcher },
       external: { UniswapV3Factory: dex },
     }),
   );
-  return { deployer, treasury, usdc, factory, pools, deployBlock, deploymentsPath, dir };
+  return { deployer, treasury, usdc, factory, pools, deployBlock, dir };
 }

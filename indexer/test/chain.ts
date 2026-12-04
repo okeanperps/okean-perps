@@ -17,7 +17,10 @@ import {
   type PublicClient,
 } from "viem";
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
-import { elysiumTestnet } from "../src/chain.js";
+import { ELYSIUM_TESTNET_ID, elysiumChain } from "../src/chain.js";
+
+/** The chain the tests run as: Elysium testnet's id on a local node. */
+export const testnet = elysiumChain(ELYSIUM_TESTNET_ID);
 
 const OUT = resolve(import.meta.dirname, "..", "..", "contracts", "out");
 
@@ -76,15 +79,15 @@ export class TestChain {
     readonly url: string,
     private readonly process: ChildProcess,
   ) {
-    this.client = createPublicClient({ chain: elysiumTestnet, transport: http(url), cacheTime: 0 });
-    this.test = createTestClient({ chain: elysiumTestnet, mode: "anvil", transport: http(url) });
+    this.client = createPublicClient({ chain: testnet, transport: http(url), cacheTime: 0 });
+    this.test = createTestClient({ chain: testnet, mode: "anvil", transport: http(url) });
   }
 
   static async start(): Promise<TestChain> {
     const port = await freePort();
     const child = spawn(
       "anvil",
-      ["--port", String(port), "--chain-id", String(elysiumTestnet.id), "--mnemonic-random", "--accounts", "1"],
+      ["--port", String(port), "--chain-id", String(testnet.id), "--mnemonic-random", "--accounts", "1"],
       { stdio: "ignore" },
     );
     const chain = new TestChain(`http://127.0.0.1:${port}`, child);
@@ -112,7 +115,7 @@ export class TestChain {
   }
 
   async deploy(from: Account, a: Artifact, args: unknown[] = []): Promise<Address> {
-    const wallet = createWalletClient({ account: from, chain: elysiumTestnet, transport: http(this.url) });
+    const wallet = createWalletClient({ account: from, chain: testnet, transport: http(this.url) });
     const hash = await wallet.deployContract({ abi: a.abi, bytecode: a.bytecode, args });
     const receipt = await this.client.waitForTransactionReceipt({ hash });
     if (receipt.contractAddress === null || receipt.contractAddress === undefined) {
@@ -123,7 +126,7 @@ export class TestChain {
 
   /** Sends a call and waits for it; throws if it reverts. */
   async send(from: Account, address: Address, abi: Abi, functionName: string, args: unknown[] = []): Promise<bigint> {
-    const wallet = createWalletClient({ account: from, chain: elysiumTestnet, transport: http(this.url) });
+    const wallet = createWalletClient({ account: from, chain: testnet, transport: http(this.url) });
     const { request } = await this.client.simulateContract({ account: from, address, abi, functionName, args });
     const hash = await wallet.writeContract(request);
     const receipt = await this.client.waitForTransactionReceipt({ hash });

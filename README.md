@@ -130,7 +130,7 @@ Without a fork, the fork tests are skipped.
 
 ## Indexer
 
-Indexes every market event on Elysium testnet and serves it over a read-only HTTP API: see [indexer/README.md](indexer/README.md).
+Indexes every market event on Elysium testnet or mainnet and serves it over a read-only HTTP API: see [indexer/README.md](indexer/README.md).
 
 ## Security
 

@@ -8,7 +8,7 @@ import { loadConfig } from "../src/config.js";
 import { getCursor, openDatabase, type Db } from "../src/db/db.js";
 import { createLogger } from "../src/log.js";
 import { Indexer } from "../src/sync/indexer.js";
-import { TestChain } from "./chain.js";
+import { TestChain, testnet } from "./chain.js";
 import {
   adapterArtifact,
   deploySystem,
@@ -120,7 +120,7 @@ describe("indexer against a local chain", () => {
     adapter = await chain.read<Address>(market, marketAbi, "adapter");
     for (const account of [lp, alice, bob, carol]) await fund(account, market);
 
-    h = harness(sys, createClient(chain.url), join(sys.dir, "main.sqlite"));
+    h = harness(sys, createClient(testnet, chain.url), join(sys.dir, "main.sqlite"));
   });
 
   afterAll(() => {
@@ -130,7 +130,7 @@ describe("indexer against a local chain", () => {
   });
 
   it("reads its settings from the deployments file", () => {
-    const config = loadConfig({ ELYSIUM_TESTNET_RPC_URL: chain.url, DEPLOYMENTS_PATH: sys.deploymentsPath });
+    const config = loadConfig({ ELYSIUM_RPC_URL: chain.url, DEPLOYMENTS_DIR: sys.dir });
     expect(config.factory.toLowerCase()).toBe(sys.factory.toLowerCase());
     expect(config.deployBlock).toBe(sys.deployBlock);
   });
@@ -357,7 +357,7 @@ describe("indexer against a local chain", () => {
   });
 
   it("resumes after a crash with the same rows as a clean run, shrinking log ranges as needed", async () => {
-    const client = createClient(chain.url);
+    const client = createClient(testnet, chain.url);
     const head = await chain.client.getBlockNumber();
     const middle = sys.deployBlock + (head - sys.deployBlock) / 2n;
     const crashing = harness(
