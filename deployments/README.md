@@ -26,3 +26,22 @@ writes it; the keeper, indexer and web app read it. Its schema:
   On testnet they are our deployments of the official, unmodified contracts, checked against
   their pinned packages by `contracts/script/VerifyUniswapV3.s.sol`.
 - No account addresses and no tier numbers: tiers are read from `MarketFactory.tierParams`.
+
+`99901.json` holds the Elysium mainnet addresses, written only by
+`contracts/script/DeployMainnet.s.sol`. Same layout, with only the contracts mainnet has:
+
+```json
+{
+  "chainId": 99901,
+  "deployBlock": 0,
+  "contracts": {
+    "MarketFactory": "0x...",
+    "MarketDeployer": "0x..."
+  },
+  "external": {
+    "UniswapV3Factory": "0x..."
+  }
+}
+```
+
+On mainnet `UniswapV3Factory` is Uniswap's official Elysium v3 factory.

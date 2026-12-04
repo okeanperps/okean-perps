@@ -5,8 +5,8 @@ script = "script"
 out = "out"
 libs = ["lib"]
 # Tests read the build output to check every contract's external functions. Deploy scripts and
-# their tests read the pinned Uniswap v3 and WETH9 build artifacts from npm; the testnet deploy
-# writes the deployments file.
+# their tests read the pinned Uniswap v3 and WETH9 build artifacts from npm; the testnet and
+# mainnet deploys write the deployments files.
 fs_permissions = [
   { access = "read", path = "./out" },
   { access = "read", path = "./node_modules/@uniswap" },
@@ -37,6 +37,7 @@ depth = 1000
 
 [rpc_endpoints]
 elysium_testnet = "${ELYSIUM_TESTNET_RPC_URL}"
+elysium_mainnet = "${ELYSIUM_MAINNET_RPC_URL}"
 
 [fmt]
 line_length = 100

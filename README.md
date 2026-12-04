@@ -41,6 +41,8 @@ tests deploy from (`contracts/package.json`); nothing from them is compiled into
 | `script/DeployTestnet.s.sol` | Deploys everything to Elysium testnet, refusing every other chain, funds the keeper, checks the deployment and writes `deployments/99801.json` |
 | `script/VerifyUniswapV3.s.sol` | Read-only: checks the deployed Uniswap v3 factory, SwapRouter and wrapped HYPE against their pinned packages, and that every launched pool is the factory's own |
 | `script/SeedDemoMarkets.s.sol` | Launches the three demo test tokens, then their Guarded markets a day later |
+| `script/DeployMainnet.s.sol` | Deploys the market deployer and market factory to Elysium mainnet, refusing every other chain, after checking Uniswap's official v3 factory and USDC on-chain; writes `deployments/99901.json` |
+| `script/ElysiumMainnet.sol` | The mainnet third-party addresses, each with its official source |
 
 ## Testnet deployment
 
@@ -89,6 +91,38 @@ forge script script/SeedDemoMarkets.s.sol --sig "create()" --rpc-url elysium_tes
 
 Demo markets are found from the market factory like any other; they are not listed in the
 deployments file.
+
+## Mainnet deployment
+
+Elysium mainnet only (chain 99901). The deploy puts up the market deployer and the market
+factory, with its linked pool band library, and nothing else: no test tokens, no launcher, no
+HyperCore stand-in, no demo markets. The deployer and treasury are
+their own dedicated accounts, set as `MAINNET_*` in `contracts/.env`.
+
+```
+cd contracts
+source .env
+forge script script/DeployMainnet.s.sol --rpc-url elysium_mainnet --broadcast --sender $MAINNET_DEPLOYER_ADDRESS
+```
+
+It uses, and checks on-chain before deploying anything:
+
+- **Uniswap v3 factory** `0x1707327F626496A7b5b3872e7E4d2879Df7d7a9f`, from Uniswap's
+  [Elysium v3 deployments](https://developers.uniswap.org/docs/protocols/v3/deployments/v3-elysium-deployments).
+  Its code must match the `@uniswap/v3-core` 1.0.0 runtime code, as on testnet.
+- **USDC** `0xb47c4C8F73F009CC0C0d3f92B388d13E293F0B65`, the canonical USDC in Elysium's
+  [contract addresses](https://elysium.kinetiq.xyz/docs/contract-addresses). Other tokens named
+  USDC exist on Elysium; only this one is accepted. It must have 6 decimals and be the ERC-20
+  gateway's representation of
+  [USDC on HyperEVM](https://developers.circle.com/stablecoins/usdc-contract-addresses).
+
+The deploy writes `deployments/99901.json`. Test it against a fork of mainnet:
+
+```
+forge test --fork-url $ELYSIUM_MAINNET_RPC_URL --match-path test/script/DeployMainnet.t.sol
+```
+
+Without a fork, the fork tests are skipped.
 
 ## Keeper
 
