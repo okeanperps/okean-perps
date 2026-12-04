@@ -32,6 +32,9 @@ import {MarketVault} from "./MarketVault.sol";
 ///         position is cut back to the tier's target first and closed in full only when that
 ///         is not enough; the cut fills at the trader's own close price and pays a fee shared
 ///         between the caller and insurance.
+///
+///         The creator can wind the market down: it turns close-only, and a week later anyone
+///         can close any position that is left, as its holder's own close would, without fees.
 /// @dev Price reads (including the adapter's permissionless update) happen first, then state
 ///      changes, then USDC transfers. Every external function that can reach a transfer, or
 ///      the adapter, is nonReentrant.
@@ -44,8 +47,9 @@ contract PerpMarket is IPerpMarket, MarketVault {
     //   Time only scales funding, and a few seconds of sequencer drift moves it by a negligible
     //   amount; no check here depends on a timestamp the sequencer could usefully shift.
     // - The only external call before state changes is the pinned price adapter's update(),
-    //   made inside nonReentrant so it cannot re-enter. USDC transfers always come last.
-    // slither-disable-start timestamp,incorrect-equality,reentrancy-benign
+    //   made inside nonReentrant so it cannot re-enter (every path to it, through
+    //   _syncAccount, starts at a nonReentrant function). USDC transfers always come last.
+    // slither-disable-start timestamp,incorrect-equality,reentrancy-benign,reentrancy-no-eth
     // forge-lint: disable-start(block-timestamp,reentrancy-events,reentrancy-no-eth)
 
     uint256 public constant BPS = 10_000;
@@ -57,7 +61,8 @@ contract PerpMarket is IPerpMarket, MarketVault {
     uint256 public constant LIQUIDATION_FEE_BPS = MarketMath.LIQUIDATION_FEE_BPS;
     /// @notice Most a caller earns from one liquidation's fee: 100 USDC.
     uint256 public constant LIQUIDATION_BOUNTY_CAP = MarketMath.LIQUIDATION_BOUNTY_CAP;
-    /// @notice Paid from insurance for liquidating an account that cannot pay a fee: 5 USDC.
+    /// @notice Most paid from insurance for liquidating an account that cannot pay a fee:
+    ///         5 USDC, or 1% of the closed notional at the mark when that is lower.
     uint256 public constant UNDERWATER_BOUNTY = MarketMath.UNDERWATER_BOUNTY;
     /// @notice Highest price the market works with: 1e12 USDC per token. A higher mark or
     ///         reference counts as this price, and nothing opens at it, so every product of size
@@ -218,9 +223,7 @@ contract PerpMarket is IPerpMarket, MarketVault {
     function depositMargin(uint256 amount) external nonReentrant {
         if (amount == 0) revert ZeroAmount();
         _checkMayTrade(msg.sender);
-        Prices memory p = _readPrices();
-        _accrue(p.mark);
-        _settle(msg.sender);
+        Prices memory p = _syncAccount(msg.sender);
 
         margin[msg.sender] += amount;
         emit MarginDeposited(msg.sender, amount);
@@ -230,9 +233,7 @@ contract PerpMarket is IPerpMarket, MarketVault {
     /// @inheritdoc IPerpMarket
     function withdrawMargin(uint256 amount) external nonReentrant {
         if (amount == 0) revert ZeroAmount();
-        Prices memory p = _readPrices();
-        _accrue(p.mark);
-        _settle(msg.sender);
+        Prices memory p = _syncAccount(msg.sender);
 
         Position memory pos = _positions[msg.sender];
         uint256 free = _freeMargin(pos, margin[msg.sender], backing(), p);
@@ -245,9 +246,7 @@ contract PerpMarket is IPerpMarket, MarketVault {
 
     /// @inheritdoc IPerpMarket
     function settleFunding(address account) external nonReentrant {
-        Prices memory p = _readPrices();
-        _accrue(p.mark);
-        _settle(account);
+        _syncAccount(account);
     }
 
     // ----------------------------------------------------------------- trading
@@ -260,25 +259,33 @@ contract PerpMarket is IPerpMarket, MarketVault {
     {
         if (sizeDelta == 0) revert ZeroSize();
         _checkMayTrade(msg.sender);
-        return _trade(msg.sender, sizeDelta, limitPrice);
+        return _trade(msg.sender, sizeDelta, limitPrice, false);
     }
 
     /// @inheritdoc IPerpMarket
     function close(uint256 limitPrice) external nonReentrant returns (TradeResult memory) {
         int256 size = _positions[msg.sender].size;
         if (size == 0) revert NoPosition();
-        return _trade(msg.sender, -size, limitPrice);
+        return _trade(msg.sender, -size, limitPrice, false);
+    }
+
+    /// @inheritdoc IPerpMarket
+    function closeExpired(address account) external nonReentrant {
+        uint256 opensAt = closeExpiredOpensAt();
+        if (opensAt == 0 || block.timestamp < opensAt) revert WindDownNotExpired(opensAt);
+        int256 size = _positions[account].size;
+        if (size == 0) revert NoPosition();
+        // The holder's own close, with any fill accepted and no fees.
+        _trade(account, -size, size > 0 ? 0 : type(uint256).max, true);
+        emit PositionExpired(account, msg.sender);
     }
 
     // ------------------------------------------------------------- liquidation
 
     /// @inheritdoc IPerpMarket
     function liquidate(address account) external nonReentrant returns (LiquidationResult memory r) {
-        Prices memory p = _readPrices();
+        Prices memory p = _syncAccount(account);
         if (p.status == PriceStatus.Paused) revert LiquidationsPaused();
-        _accrue(p.mark);
-        _settle(account);
-
         Position storage pos = _positions[account];
         if (pos.size == 0) revert NoPosition();
         (int256 eq, uint256 maint) = _health(pos.size, pos.entryPrice, margin[account], p.mark);
@@ -327,8 +334,7 @@ contract PerpMarket is IPerpMarket, MarketVault {
     function withdrawable(address account) external view returns (uint256) {
         Prices memory p = _viewPrices();
         Position memory pos = _positions[account];
-        (uint256 m, uint256 b) =
-            _afterFunding(margin[account], backing(), insurance, pendingFunding(account));
+        (uint256 m, uint256 b) = _afterFundingOf(account);
         return _freeMargin(pos, m, b, p);
     }
 
@@ -378,7 +384,7 @@ contract PerpMarket is IPerpMarket, MarketVault {
     /// @inheritdoc IPerpMarket
     function liquidationPrice(address account) external view returns (bool ok, uint256 price) {
         Position memory pos = _positions[account];
-        (uint256 m,) = _afterFunding(margin[account], backing(), insurance, pendingFunding(account));
+        (uint256 m,) = _afterFundingOf(account);
         return _liquidationPrice(pos.size, pos.entryPrice, m);
     }
 
@@ -392,6 +398,13 @@ contract PerpMarket is IPerpMarket, MarketVault {
     }
 
     // -------------------------------------------------------------- internals
+
+    /// @dev Reads prices, accrues funding to now and settles `account`'s.
+    function _syncAccount(address account) internal returns (Prices memory p) {
+        p = _readPrices();
+        _accrue(p.mark);
+        _settle(account);
+    }
 
     /// @dev Equity (margin plus unrealized PnL at the mark: gains rounded down, losses up) and
     ///      maintenance margin (notional at the mark times the tier's rate, rounded up). The
@@ -409,7 +422,7 @@ contract PerpMarket is IPerpMarket, MarketVault {
     /// @dev Health with margin as settling the account's funding now would leave it.
     function _healthNow(address account, uint256 mark) internal view returns (int256, uint256) {
         Position memory pos = _positions[account];
-        (uint256 m,) = _afterFunding(margin[account], backing(), insurance, pendingFunding(account));
+        (uint256 m,) = _afterFundingOf(account);
         return _health(pos.size, pos.entryPrice, m, mark);
     }
 
@@ -484,35 +497,37 @@ contract PerpMarket is IPerpMarket, MarketVault {
     }
 
     /// @dev Takes the fee from what margin is left, credits insurance, and sets the caller's
-    ///      bounty: its share of the fee, or the underwater bounty from insurance when no fee
-    ///      could be charged.
+    ///      bounty: its share of the fee, or, when no fee could be charged, the underwater
+    ///      bounty from insurance: the fee that was due (1% of the closed notional at the
+    ///      mark), at most 5 USDC, so a dust position never pays out more than its own fee.
     function _chargeLiquidationFee(address account, uint256 mark, LiquidationResult memory r)
         internal
     {
         uint256 m = margin[account];
-        r.fee = Math.min(_liquidationFee(r.sizeClosed, mark), m);
+        uint256 due = _liquidationFee(r.sizeClosed, mark);
+        r.fee = Math.min(due, m);
         margin[account] = m - r.fee;
         (uint256 bounty, uint256 toInsurance) = MarketMath.splitLiquidationFee(r.fee);
         _creditInsurance(toInsurance);
         if (r.fee == 0) {
-            r.insuranceBounty = _takeFromInsurance(MarketMath.UNDERWATER_BOUNTY);
+            r.insuranceBounty = _takeFromInsurance(Math.min(MarketMath.UNDERWATER_BOUNTY, due));
             bounty = r.insuranceBounty;
         }
         r.bounty = bounty;
     }
 
-    function _trade(address account, int256 delta, uint256 limitPrice)
+    /// @param feeFree For closeExpired: a full close that charges no trading or skew fee.
+    function _trade(address account, int256 delta, uint256 limitPrice, bool feeFree)
         internal
         returns (TradeResult memory r)
     {
-        Prices memory p = _readPrices();
-        _accrue(p.mark);
-        _settle(account);
+        Prices memory p = _syncAccount(account);
 
         Position storage pos = _positions[account];
         TradeState memory t = _newTradeState(pos.size, delta);
 
         if (t.openAbs > 0) {
+            if (windDownStartedAt != 0) revert WindingDown();
             if (p.status != PriceStatus.Live) revert PriceNotLive(p.status);
             if (!p.inRange) revert PriceOutOfRange();
             if (!p.band) revert MarkOutsideEntryBand();
@@ -550,7 +565,7 @@ contract PerpMarket is IPerpMarket, MarketVault {
             _checkOpen(account, pos, t, p, widened, tradingFee + skewFee);
             r.tradingFee = tradingFee;
             r.skewFee = skewFee;
-        } else {
+        } else if (!feeFree) {
             if (t.s1 != 0) _checkMinimum(t.s1, t.fill);
             r.tradingFee = Math.min(tradingFee, margin[account]);
             r.skewFee = Math.min(skewFee, margin[account] - r.tradingFee);
@@ -879,6 +894,11 @@ contract PerpMarket is IPerpMarket, MarketVault {
         return (m + fromBacking + fromIns, b - fromBacking);
     }
 
+    /// @dev `account`'s margin and the backing as settling its funding now would leave them.
+    function _afterFundingOf(address account) internal view returns (uint256, uint256) {
+        return _afterFunding(margin[account], backing(), insurance, pendingFunding(account));
+    }
+
     /// @dev Funding indexes as they would be after accruing to now at `mark`.
     function _indexesAt(uint256 mark) internal view returns (int256 longIdx, int256 shortIdx) {
         longIdx = longFundingIndex;
@@ -990,5 +1010,5 @@ contract PerpMarket is IPerpMarket, MarketVault {
     }
 
     // forge-lint: disable-end(block-timestamp,reentrancy-events,reentrancy-no-eth)
-    // slither-disable-end timestamp,incorrect-equality,reentrancy-benign
+    // slither-disable-end timestamp,incorrect-equality,reentrancy-benign,reentrancy-no-eth
 }

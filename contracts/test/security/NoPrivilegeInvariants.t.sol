@@ -23,7 +23,7 @@ import {MockERC20Decimals} from "../mocks/MockERC20Decimals.sol";
 ///         counts any change the rules do not allow for that caller and function.
 contract PrivilegeHandler is Test {
     uint256 internal constant N = 13;
-    uint256 internal constant FNS = 20;
+    uint256 internal constant FNS = 22;
 
     // Function ids.
     uint256 internal constant DEPOSIT_MARGIN = 0;
@@ -46,6 +46,8 @@ contract PrivilegeHandler is Test {
     uint256 internal constant DEPLOYER_SEED = 17;
     uint256 internal constant REGISTER = 18;
     uint256 internal constant CREATE = 19;
+    uint256 internal constant START_WIND_DOWN = 20;
+    uint256 internal constant CLOSE_EXPIRED = 21;
 
     struct Snap {
         uint256[] usdc;
@@ -68,6 +70,8 @@ contract PrivilegeHandler is Test {
         int256 targetFunding;
         bool targetLiquidatable;
         int256 actorFunding;
+        /// closeExpired is open on this market.
+        bool expired;
     }
 
     TestUSDC public usdc;
@@ -163,7 +167,7 @@ contract PrivilegeHandler is Test {
         c.fn = fnSeed % 4 == 0 ? (fnSeed / 4) % FNS : _ownFunction(c.actor, fnSeed / 4);
         if (attempt) {
             if (c.target == c.actor) c.target = (c.target + 1) % N;
-            uint256[8] memory foreign = [
+            uint256[10] memory foreign = [
                 SETTLE_FUNDING,
                 LIQUIDATE,
                 WITHDRAW_STAKE,
@@ -171,9 +175,11 @@ contract PrivilegeHandler is Test {
                 CLAIM_TREASURY,
                 CLAIM_CREATOR,
                 DEPLOYER_SEED,
-                SEED_STAKE
+                SEED_STAKE,
+                START_WIND_DOWN,
+                CLOSE_EXPIRED
             ];
-            if (!_isAttempt(c)) c.fn = foreign[fnSeed % 8];
+            if (!_isAttempt(c)) c.fn = foreign[fnSeed % 10];
             if (!_isAttempt(c)) c.fn = LIQUIDATE;
         }
         PerpMarket m = markets[c.m];
@@ -182,6 +188,8 @@ contract PrivilegeHandler is Test {
         c.actorFunding = m.pendingFunding(actors[c.actor]);
         c.targetFunding = m.pendingFunding(actors[c.target]);
         c.targetLiquidatable = m.isLiquidatable(actors[c.target]);
+        uint256 opensAt = m.closeExpiredOpensAt();
+        c.expired = opensAt != 0 && vm.getBlockTimestamp() >= opensAt;
 
         (address to, bytes memory data) = _payload(c, amount, size);
         Snap memory before = _snap();
@@ -190,6 +198,9 @@ contract PrivilegeHandler is Test {
         if (ok) {
             ++successes;
             ++succeeded[c.fn];
+            if (c.fn == START_WIND_DOWN && actors[c.actor] != m.creator()) {
+                _flag("wind-down by non-creator", c, c.actor);
+            }
         }
         Snap memory afterCall = _snap();
 
@@ -228,6 +239,8 @@ contract PrivilegeHandler is Test {
         }
         if (c.fn == SETTLE_FUNDING) return (address(m), abi.encodeCall(m.settleFunding, (target)));
         if (c.fn == LIQUIDATE) return (address(m), abi.encodeCall(m.liquidate, (target)));
+        if (c.fn == START_WIND_DOWN) return (address(m), abi.encodeCall(m.startWindDown, ()));
+        if (c.fn == CLOSE_EXPIRED) return (address(m), abi.encodeCall(m.closeExpired, (target)));
         if (c.fn == DEPOSIT_LIQUIDITY) {
             return (address(m), abi.encodeCall(m.depositLiquidity, (small)));
         }
@@ -314,7 +327,10 @@ contract PrivilegeHandler is Test {
     function _isAttempt(Call memory c) internal view returns (bool) {
         address actor = actors[c.actor];
         PerpMarket m = markets[c.m];
-        if (c.fn == SETTLE_FUNDING || c.fn == LIQUIDATE) return c.target != c.actor;
+        if (c.fn == SETTLE_FUNDING || c.fn == LIQUIDATE || c.fn == CLOSE_EXPIRED) {
+            return c.target != c.actor;
+        }
+        if (c.fn == START_WIND_DOWN) return actor != m.creator();
         if (c.fn == DEPOSIT_STAKE || c.fn == REQUEST_STAKE || c.fn == WITHDRAW_STAKE) {
             return actor != m.creator();
         }
@@ -361,7 +377,9 @@ contract PrivilegeHandler is Test {
     }
 
     /// Nobody's USDC, margin or shares go down through someone else's call, except margin
-    /// through funding the account owes or its liquidation below maintenance.
+    /// through funding the account owes, its liquidation below maintenance or closeExpired
+    /// once the wind-down period has passed, and shares written off by a deposit when the
+    /// liquidity they owned was already zero.
     function _checkAccounts(Call memory c, Snap memory b, Snap memory a) internal {
         for (uint256 i; i < N; ++i) {
             if (i == c.actor) continue;
@@ -371,7 +389,8 @@ contract PrivilegeHandler is Test {
                 uint256 ma = k == 0 ? a.margin0[i] : a.margin1[i];
                 uint256 sb = k == 0 ? b.shares0[i] : b.shares1[i];
                 uint256 sa = k == 0 ? a.shares0[i] : a.shares1[i];
-                if (sa < sb) _flag("foreign debit", c, i);
+                bool writtenOff = c.fn == DEPOSIT_LIQUIDITY && c.m == k && b.lp[k] == 0;
+                if (sa < sb && !writtenOff) _flag("foreign debit", c, i);
                 if (ma < mb && !_marginDebitAllowed(c, i, k, mb - ma)) {
                     _flag("foreign debit", c, i);
                 }
@@ -432,12 +451,14 @@ contract PrivilegeHandler is Test {
             return c.targetFunding > 0 && debit <= uint256(c.targetFunding);
         }
         if (c.fn == LIQUIDATE) return c.targetLiquidatable;
+        // Its loss, realized as its own close would, once the wind-down period has passed.
+        if (c.fn == CLOSE_EXPIRED) return c.expired;
         return false;
     }
 
     function _isTradingCall(uint256 fn) internal pure returns (bool) {
         return fn == DEPOSIT_MARGIN || fn == WITHDRAW_MARGIN || fn == TRADE || fn == CLOSE
-            || fn == SETTLE_FUNDING || fn == LIQUIDATE;
+            || fn == SETTLE_FUNDING || fn == LIQUIDATE || fn == CLOSE_EXPIRED;
     }
 
     /// Stake, liquidity and insurance fall only through trading (profit, funding, bad debt,
@@ -600,9 +621,10 @@ contract NoPrivilegeInvariantTest is Test {
     }
 
     /// Invariant 9: nobody moves another account's money. No call by any party lowered
-    /// someone else's USDC, shares or margin (beyond funding owed and liquidation below
-    /// maintenance), and stake, liquidity, insurance and fees owed only fell through the paths
-    /// that may lower them.
+    /// someone else's USDC, shares or margin (beyond funding owed, liquidation below
+    /// maintenance, closeExpired after the wind-down period and worthless shares written off),
+    /// and stake, liquidity, insurance and fees owed only fell through the paths that may
+    /// lower them. Nobody but the creator starts the wind-down.
     function invariant_NoForeignDebit() public view {
         assertEq(handler.foreignDebits(), 0, handler.firstBreak());
         assertEq(handler.disallowedPoolDebits(), 0, handler.firstBreak());

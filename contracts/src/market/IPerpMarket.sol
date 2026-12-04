@@ -61,6 +61,8 @@ interface IPerpMarket is IMarketVault {
     error AccountHealthy(int256 equity, uint256 maintenance);
     error PriceOutOfRange();
     error SideSizeExceeded(uint256 size, uint256 maxSize);
+    /// closeExpired is not open yet; opensAt is zero before the wind-down has started.
+    error WindDownNotExpired(uint256 opensAt);
 
     event MarginDeposited(address indexed account, uint256 amount);
     event MarginWithdrawn(address indexed account, uint256 amount);
@@ -75,6 +77,9 @@ interface IPerpMarket is IMarketVault {
         uint256 skewFee
     );
     event FundingSettled(address indexed account, int256 owed);
+    /// `caller` closed `account`'s position with closeExpired. The PositionChanged just before
+    /// it in the same transaction carries the size, price and PnL.
+    event PositionExpired(address indexed account, address indexed caller);
     event Liquidated(
         address indexed account,
         address indexed liquidator,
@@ -101,6 +106,13 @@ interface IPerpMarket is IMarketVault {
     /// @notice Closes the caller's whole position. Allowed in every price state.
     function close(uint256 limitPrice) external returns (TradeResult memory);
 
+    /// @notice Closes `account`'s whole position exactly as its own close would, at the price
+    ///         worse for it, with profit paid under the haircut and clamped when the price is
+    ///         not live, but with no trading or skew fee and no bounty. Anyone may call it, from
+    ///         closeExpiredOpensAt() on; reverts before the wind-down has started or before then.
+    ///         Emits PositionChanged and PositionExpired.
+    function closeExpired(address account) external;
+
     /// @notice Brings `account`'s funding up to date. Anyone may call it.
     function settleFunding(address account) external;
 
@@ -114,8 +126,9 @@ interface IPerpMarket is IMarketVault {
     ///         own close would get, with the same profit clamp, and pays a 1% fee on the cut
     ///         notional at the mark instead of trading and skew fees, capped at the margin
     ///         left. Half the fee, up to 100 USDC, goes to the caller, the rest to insurance.
-    ///         When no fee can be charged, the caller is paid 5 USDC from insurance if it
-    ///         holds it after covering the account's bad debt.
+    ///         When no fee can be charged, the caller is paid the lower of 5 USDC and 1% of the
+    ///         closed notional at the mark from insurance, if it holds that after covering the
+    ///         account's bad debt.
     function liquidate(address account) external returns (LiquidationResult memory);
 
     /// @notice True when liquidate(account) would succeed now: a position, a price that is

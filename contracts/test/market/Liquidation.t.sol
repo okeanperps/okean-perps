@@ -313,6 +313,53 @@ contract LiquidationTest is PerpMarketTestBase {
         assertEq(market.insurance(), ins0 - 0.2e6);
     }
 
+    /// The fee a liquidation would charge: 1% of the closed notional at the mark, rounded up.
+    function _feeDue(int256 sizeClosed, uint256 mark) internal pure returns (uint256) {
+        return Math.mulDiv(_notional(sizeClosed, mark), 100, BPS, Math.Rounding.Ceil);
+    }
+
+    /// A dust position under water earns the caller only the fee that was due, 1% of its
+    /// notional at the mark, not the full 5 USDC.
+    function test_UnderwaterBountyIsOnePercentForDust() public {
+        _growInsurance(50e6);
+        _openLong(dave, 5e6, 0.2e18); // 20 USDC of notional
+        adapter.setPrice(70e18); // a 6 USDC loss against about 4.99 of margin
+        uint256 ins0 = market.insurance();
+        uint256 debt0 = market.badDebt();
+
+        IPerpMarket.LiquidationResult memory r = _liquidate(dave, keeper);
+        assertEq(r.fee, 0);
+        assertEq(r.sizeClosed, 0.2e18);
+        assertEq(r.insuranceBounty, 0.14e6); // 1% of 14 USDC
+        assertEq(r.bounty, 0.14e6);
+        assertEq(usdc.balanceOf(keeper), 0.14e6);
+        assertEq(market.insurance(), ins0 - (market.badDebt() - debt0) - 0.14e6);
+    }
+
+    /// For any underwater position the bounty is the lower of 5 USDC and the fee that was due,
+    /// paid only when insurance holds it after the bad debt; never more than either.
+    function testFuzz_UnderwaterBountyBound(uint256 sizeSeed, uint256 dropBps) public {
+        _growInsurance(20e6);
+        uint256 size = bound(sizeSeed, 0.11e18, 300e18);
+        // Margin of 30% of notional: a 40% to 70% drop always puts the account under water.
+        uint256 deposit = Math.mulDiv(size, 100e18, 1e30) * 3 / 10 + 1;
+        _openLong(dave, deposit, size);
+        uint256 mark = Math.mulDiv(100e18, BPS - bound(dropBps, 4000, 7000), BPS);
+        adapter.setPrice(mark);
+        uint256 ins0 = market.insurance();
+        uint256 debt0 = market.badDebt();
+
+        IPerpMarket.LiquidationResult memory r = _liquidate(dave, keeper);
+        assertEq(r.fee, 0);
+        assertEq(r.sizeLeft, 0);
+        uint256 cap = Math.min(5e6, _feeDue(r.sizeClosed, mark));
+        uint256 left = ins0 - Math.min(market.badDebt() - debt0, ins0);
+        assertEq(r.insuranceBounty, left >= cap ? cap : 0);
+        assertEq(r.bounty, r.insuranceBounty);
+        assertLe(r.bounty, 5e6);
+        assertLe(r.bounty, _feeDue(r.sizeClosed, mark));
+    }
+
     // ---------------------------------------------------------------- price
 
     function test_LongFillsAtLowerOfMarkAndReference() public {

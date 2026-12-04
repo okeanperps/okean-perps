@@ -27,7 +27,7 @@ library TickMath {
     /// @dev If ever MIN_TICK and MAX_TICK are not centered around 0, the absTick logic in getSqrtPriceAtTick cannot be used
     int24 internal constant MAX_TICK = 887_272;
 
-    // Reviewed: the assembly is the original's, and the right shifts are fixed-point products,
+    // The assembly is the original's, and the right shifts are fixed-point products,
     // so the final inversion is not a division followed by a multiplication.
     // slither-disable-start assembly,divide-before-multiply
     /// @notice Calculates sqrt(1.0001^tick) * 2^96

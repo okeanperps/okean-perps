@@ -660,8 +660,9 @@ contract MarketAttackTest is PerpMarketTestBase {
 
     /// The same pair with nobody liquidating until the long is under water: the owner
     /// liquidates it from a third wallet for the underwater bounty. Measures what the owner
-    /// takes per pair: the long's bad debt plus the 5 USDC bounty, less fees, from insurance
-    /// and the vault.
+    /// takes per pair: the long's bad debt plus the bounty, less fees, from insurance and the
+    /// vault. The bounty is the fee that was due on the dust position, about 0.09 USDC, not
+    /// 5 USDC, so the pair cannot farm insurance.
     function test_UnderwaterBountyDrainPerPair() public {
         _seedInsurance(10_000e6);
         uint256 pairs = 20;
@@ -691,6 +692,8 @@ contract MarketAttackTest is PerpMarketTestBase {
             vm.prank(keeper);
             IPerpMarket.LiquidationResult memory r = market.liquidate(accounts[2 * i]);
             assertEq(r.fee, 0, "long not under water");
+            uint256 notional = Math.mulDiv(0.12e18, price, 1e30, Math.Rounding.Ceil);
+            assertEq(r.bounty, Math.mulDiv(notional, 100, 10_000, Math.Rounding.Ceil));
             bounties += r.bounty;
             _close(market, accounts[2 * i + 1]);
         }
@@ -703,7 +706,7 @@ contract MarketAttackTest is PerpMarketTestBase {
         emit log_named_decimal_uint("owner gain per pair (USDC)", gain / pairs, 6);
         emit log_named_decimal_uint("of which bounty per pair", bounties / pairs, 6);
         emit log_named_decimal_uint("bad debt per pair", badDebt / pairs, 6);
-        assertEq(bounties, pairs * market.UNDERWATER_BOUNTY());
+        assertLt(bounties, pairs * 0.1e6);
         // The owner never takes more than the long's bad debt plus the bounty.
         assertLe(gain, badDebt + bounties);
         accounts[pairs * 2] = keeper;
@@ -847,7 +850,7 @@ contract MarketAttackTest is PerpMarketTestBase {
 
 /// @notice The external surface of every deployed contract, read from the build output: no
 ///         owner, admin, pause, setter or rescue function exists, and anything added breaks
-///         this test until it is reviewed here.
+///         this test until it is listed here.
 contract SurfaceTest is Test {
     function _functions(string memory name) internal view returns (string[] memory) {
         string memory path = string.concat(vm.projectRoot(), "/out/", name, ".sol/", name, ".json");
@@ -862,7 +865,7 @@ contract SurfaceTest is Test {
             for (uint256 j; j < allowed.length && !found; ++j) {
                 found = keccak256(bytes(fns[i])) == keccak256(bytes(allowed[j]));
             }
-            assertTrue(found, string.concat(name, ": unreviewed function ", fns[i]));
+            assertTrue(found, string.concat(name, ": unlisted function ", fns[i]));
         }
     }
 
@@ -895,11 +898,12 @@ contract SurfaceTest is Test {
         _assertSurface("MarketDeployer", s);
     }
 
-    /// The state-changing functions are the trader's, the backer's, the creator's, the
-    /// deployer's one-time seed, and the two fee claims to fixed addresses.
+    /// The state-changing functions are the trader's, the backer's, the creator's (the
+    /// one-way wind-down among them), the deployer's one-time seed, the two fee claims to
+    /// fixed addresses, and closeExpired once the wind-down period has passed.
     function test_MarketSurface() public view {
-        string[] memory s = new string[](77);
-        string[77] memory names = [
+        string[] memory s = new string[](81);
+        string[81] memory names = [
             "BPS()",
             "INSURANCE_TARGET_BPS()",
             "LIQUIDATION_BOUNTY_CAP()",
@@ -917,6 +921,8 @@ contract SurfaceTest is Test {
             "claimCreatorFees()",
             "claimTreasury()",
             "close(uint256)",
+            "closeExpired(address)",
+            "closeExpiredOpensAt()",
             "creator()",
             "creatorFeesOwed()",
             "creatorStake()",
@@ -963,6 +969,7 @@ contract SurfaceTest is Test {
             "skewCap()",
             "source()",
             "stakeWithdrawalRequest()",
+            "startWindDown()",
             "tier()",
             "totalShares()",
             "trade(int256,uint256)",
@@ -972,13 +979,14 @@ contract SurfaceTest is Test {
             "usdc()",
             "vaultIncome()",
             "vaultPaid()",
+            "windDownStartedAt()",
             "withdrawCreatorStake()",
             "withdrawLiquidity()",
             "withdrawMargin(uint256)",
             "withdrawable(address)",
             "withdrawalRequest(address)"
         ];
-        for (uint256 i; i < 77; ++i) {
+        for (uint256 i; i < 81; ++i) {
             s[i] = names[i];
         }
         _assertSurface("PerpMarket", s);

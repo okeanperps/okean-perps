@@ -36,6 +36,8 @@ abstract contract MarketVault is IMarketVault, ReentrancyGuard {
     uint256 public constant WITHDRAWAL_WINDOW = 48 hours;
     /// @notice Insurance takes its fee share until it holds 5% of open interest.
     uint256 public constant INSURANCE_TARGET_BPS = 500;
+    /// @dev Time from the start of the wind-down until anyone may close any position.
+    uint256 internal constant WIND_DOWN_PERIOD = 7 days;
 
     struct Prices {
         uint256 mark;
@@ -74,7 +76,14 @@ abstract contract MarketVault is IMarketVault, ReentrancyGuard {
     uint256 public vaultIncome;
     uint256 public vaultPaid;
 
-    mapping(address provider => uint256 shares) public sharesOf;
+    /// @inheritdoc IMarketVault
+    uint256 public windDownStartedAt;
+
+    /// @dev Shares are counted per write-off epoch: a provider's balance from an earlier epoch
+    ///      was written off and reads as zero.
+    uint256 internal _shareEpoch;
+    mapping(address provider => uint256 shares) internal _shares;
+    mapping(address provider => uint256 epoch) internal _sharesEpoch;
     /// @notice Accounts that have provided liquidity. They can never trade this market.
     mapping(address account => bool backer) public isBacker;
 
@@ -169,9 +178,18 @@ abstract contract MarketVault is IMarketVault, ReentrancyGuard {
     /// @inheritdoc IMarketVault
     function depositLiquidity(uint256 amount) external nonReentrant returns (uint256 shares) {
         if (amount == 0) revert ZeroAmount();
+        if (windDownStartedAt != 0) revert WindingDown();
         if (_isTrader(msg.sender)) revert SelfTrade(msg.sender);
         Prices memory p = _sync();
         if (p.status != PriceStatus.Live || !p.refOk) revert DepositsPaused();
+        // Liquidity at zero stays at zero until a deposit: gains then go to the stake and bad
+        // debt cannot move stake into it. Shares left over are worth nothing, so they are
+        // written off and the deposit is priced as the first one.
+        if (lpAssets == 0 && totalShares != 0) {
+            emit SharesWrittenOff(totalShares);
+            totalShares = 0;
+            ++_shareEpoch;
+        }
         if (totalShares == 0) {
             shares = amount;
         } else {
@@ -182,7 +200,13 @@ abstract contract MarketVault is IMarketVault, ReentrancyGuard {
         if (shares == 0) revert ZeroShares();
 
         isBacker[msg.sender] = true;
-        sharesOf[msg.sender] += shares;
+        if (_sharesEpoch[msg.sender] != _shareEpoch) {
+            // Written-off shares and any request for them go before new shares arrive.
+            _sharesEpoch[msg.sender] = _shareEpoch;
+            _shares[msg.sender] = 0;
+            delete _lpRequests[msg.sender];
+        }
+        _shares[msg.sender] += shares;
         totalShares += shares;
         lpAssets += amount;
         emit LiquidityDeposited(msg.sender, amount, shares);
@@ -192,7 +216,7 @@ abstract contract MarketVault is IMarketVault, ReentrancyGuard {
     /// @inheritdoc IMarketVault
     function requestWithdrawal(uint256 shares) external {
         if (shares == 0) revert ZeroAmount();
-        uint256 held = sharesOf[msg.sender];
+        uint256 held = sharesOf(msg.sender);
         if (shares > held) revert InsufficientShares(shares, held);
         uint256 availableAt = block.timestamp + WITHDRAWAL_COOLDOWN;
         _lpRequests[msg.sender] = Request(shares, availableAt);
@@ -203,6 +227,8 @@ abstract contract MarketVault is IMarketVault, ReentrancyGuard {
     function withdrawLiquidity() external nonReentrant returns (uint256 amount) {
         Request memory req = _lpRequests[msg.sender];
         _checkWindow(req);
+        // A request for shares since written off has nothing left to redeem.
+        if (_sharesEpoch[msg.sender] != _shareEpoch) revert InsufficientShares(req.amount, 0);
         _sync();
 
         uint256 value = Math.mulDiv(req.amount, navForWithdrawal(), totalShares);
@@ -220,7 +246,7 @@ abstract contract MarketVault is IMarketVault, ReentrancyGuard {
         if (burned == req.amount) delete _lpRequests[msg.sender];
         else _lpRequests[msg.sender].amount = req.amount - burned;
 
-        sharesOf[msg.sender] -= burned;
+        _shares[msg.sender] -= burned;
         totalShares -= burned;
         lpAssets -= amount;
         // When the last shares leave below the liquidity they held, the remainder goes to
@@ -233,6 +259,21 @@ abstract contract MarketVault is IMarketVault, ReentrancyGuard {
         }
         emit LiquidityWithdrawn(msg.sender, burned, amount);
         if (amount > 0) USDC.safeTransfer(msg.sender, amount);
+    }
+
+    // ------------------------------------------------------------- wind-down
+
+    /// @inheritdoc IMarketVault
+    function startWindDown() external onlyCreator {
+        if (windDownStartedAt != 0) revert WindDownAlreadyStarted();
+        windDownStartedAt = block.timestamp;
+        emit WindDownStarted(block.timestamp, block.timestamp + WIND_DOWN_PERIOD);
+    }
+
+    /// @inheritdoc IMarketVault
+    function closeExpiredOpensAt() public view returns (uint256) {
+        uint256 started = windDownStartedAt;
+        return started == 0 ? 0 : started + WIND_DOWN_PERIOD;
     }
 
     // ----------------------------------------------------------------- fees
@@ -268,6 +309,11 @@ abstract contract MarketVault is IMarketVault, ReentrancyGuard {
 
     function minCreatorStake() external view returns (uint256) {
         return MIN_CREATOR_STAKE;
+    }
+
+    /// @inheritdoc IMarketVault
+    function sharesOf(address provider) public view returns (uint256) {
+        return _sharesEpoch[provider] == _shareEpoch ? _shares[provider] : 0;
     }
 
     function withdrawalRequest(address provider)

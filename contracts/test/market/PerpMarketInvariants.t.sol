@@ -15,8 +15,9 @@ import {MockPriceAdapter} from "../mocks/MockPriceAdapter.sol";
 
 /// @notice Drives one market through random deposits, trades, closes, withdrawals, funding
 ///         settlements, liquidations, creator stake and liquidity moves, fee claims, price
-///         moves, price-status changes and time. Checks rounding, fill and payout rules on
-///         every call and counts anything that breaks them.
+///         moves, price-status changes and time, and, where enabled, the wind-down and
+///         closeExpired. Checks rounding, fill and payout rules on every call and counts
+///         anything that breaks them.
 contract MarketHandler is Test {
     int256 internal constant SCALE = 1e30;
     uint256 internal constant BPS = 10_000;
@@ -78,6 +79,16 @@ contract MarketHandler is Test {
     uint256 public liquidationBountiesPaid;
     uint256 public insuranceBountiesPaid;
 
+    /// The wind-down is off unless the suite turns it on: once started, a market stays
+    /// close-only for the rest of the run.
+    bool public windDownEnabled;
+    address internal immutable SUITE;
+    uint256 public windDownViolations;
+    uint256 public expiredCloses;
+    uint256 public expiredRefusals;
+    /// closeExpired was due but every position had already gone.
+    uint256 public expiredEmptyBooks;
+
     constructor(
         PerpMarket market_,
         TestUSDC usdc_,
@@ -93,6 +104,11 @@ contract MarketHandler is Test {
         traders = [makeAddr("trader0"), makeAddr("trader1"), makeAddr("trader2")];
         lps = [backer_, makeAddr("lp1")];
         keeper = makeAddr("keeper");
+        SUITE = msg.sender;
+    }
+
+    function enableWindDown() external {
+        if (msg.sender == SUITE) windDownEnabled = true;
     }
 
     function lp(uint256 i) public view returns (address) {
@@ -137,6 +153,7 @@ contract MarketHandler is Test {
             usdcIn += amount;
             capitalIn += amount;
             ++lpDeposits;
+            if (market.windDownStartedAt() != 0) ++windDownViolations;
         } catch {}
         vm.stopPrank();
     }
@@ -249,6 +266,10 @@ contract MarketHandler is Test {
             _checkTrade(t, s0, e0, delta, r, st, refOk);
             _checkCaps(before);
             _checkPayout(r, b, c);
+            (int256 s1,,) = market.positions(t);
+            bool opened =
+                s1 != 0 && (s0 == 0 || (s1 > 0) != (s0 > 0) || (s1 > 0 ? s1 > s0 : s1 < s0));
+            if (opened && market.windDownStartedAt() != 0) ++windDownViolations;
         } catch {}
     }
 
@@ -614,8 +635,9 @@ contract MarketHandler is Test {
     }
 
     /// The fee is 1% of the liquidated notional at the mark at most; the bounty is half of it,
-    /// capped, or the flat underwater bounty when no fee could be charged and insurance
-    /// still holds it after covering bad debt. Insurance receives exactly the rest.
+    /// capped, or, when no fee could be charged, the underwater bounty: the fee that was due,
+    /// at most 5 USDC, paid only if insurance still holds it after covering bad debt.
+    /// Insurance receives exactly the rest.
     function _checkLiquidationFee(
         LiquidationSnapshot memory snap,
         IPerpMarket.LiquidationResult memory r
@@ -625,18 +647,139 @@ contract MarketHandler is Test {
         if (r.fee * BPS > n * 100 + BPS) ++liquidationPayoutViolations;
         uint256 feeBounty = r.bounty - r.insuranceBounty;
         if (feeBounty * 2 > r.fee || feeBounty > 100e6) ++liquidationPayoutViolations;
-        if (r.insuranceBounty != 0 && (r.insuranceBounty != 5e6 || r.fee != 0)) {
+        uint256 underwater = Math.min(5e6, Math.mulDiv(n, 100, BPS, Math.Rounding.Ceil));
+        if (r.insuranceBounty != 0 && (r.insuranceBounty != underwater || r.fee != 0)) {
             ++liquidationPayoutViolations;
         }
         if (r.realizedPnl > 0) return; // a paid profit may draw on insurance too
 
         uint256 debt = market.badDebt() - snap.badDebt;
         uint256 mid = snap.insurance - Math.min(debt, snap.insurance);
-        bool flat = r.fee == 0 && mid >= 5e6;
-        if (r.insuranceBounty != (flat ? 5e6 : 0)) ++liquidationPayoutViolations;
+        bool paid = r.fee == 0 && mid >= underwater;
+        if (r.insuranceBounty != (paid ? underwater : 0)) ++liquidationPayoutViolations;
         if (market.insurance() != mid + r.fee - feeBounty - r.insuranceBounty) {
             ++liquidationPayoutViolations;
         }
+    }
+
+    // ----------------------------------------------------------- wind-down
+
+    /// Where enabled: someone other than the creator tries to start the wind-down and is
+    /// refused; the creator starts it, after opening a position if none is left, so there is
+    /// something to close; a second start is refused.
+    function windDown(uint256 seed) external {
+        if (!windDownEnabled) return;
+        if (market.windDownStartedAt() != 0) this.closeExpired(seed, seed / 2, true);
+        vm.prank(seed % 2 == 0 ? keeper : trader(seed));
+        try market.startWindDown() {
+            ++windDownViolations;
+        } catch {}
+        bool started = market.windDownStartedAt() != 0;
+        if (!started && _largestPosition() == address(0)) _openFor(trader(seed), seed);
+        vm.prank(creator);
+        try market.startWindDown() {
+            if (started) ++windDownViolations;
+            if (market.closeExpiredOpensAt() != vm.getBlockTimestamp() + 7 days) {
+                ++windDownViolations;
+            }
+        } catch {
+            if (!started) ++windDownViolations;
+        }
+    }
+
+    /// Anyone calls closeExpired on `who`'s position, or the next trader's that holds one.
+    /// Before the wind-down period has passed it must revert; with `jump`, time then moves to
+    /// the moment it opens. After that it must close the whole position as the account's own
+    /// close would, without fees and without paying the caller. With no position left once
+    /// the wind-down has started, time moves past the period: the book is already empty.
+    function closeExpired(uint256 who, uint256 callerSeed, bool jump) external {
+        address t = trader(who);
+        (int256 s0,,) = market.positions(t);
+        for (uint256 i = 1; i < 3 && s0 == 0; ++i) {
+            t = trader(who + i);
+            (s0,,) = market.positions(t);
+        }
+        uint256 opensAt = market.closeExpiredOpensAt();
+        if (s0 == 0) {
+            if (opensAt == 0) return;
+            if (vm.getBlockTimestamp() < opensAt) vm.warp(opensAt);
+            ++expiredEmptyBooks;
+            return;
+        }
+        address caller = _caller(callerSeed, t);
+        if (opensAt == 0 || vm.getBlockTimestamp() < opensAt) {
+            vm.prank(caller);
+            try market.closeExpired(t) {
+                ++windDownViolations;
+            } catch {
+                ++expiredRefusals;
+            }
+            if (opensAt == 0 || !jump) return;
+            vm.warp(opensAt);
+        }
+        _closeExpired(t, caller);
+    }
+
+    function _closeExpired(address t, address caller) internal {
+        LiquidationSnapshot memory snap = _snapshot(t, caller);
+
+        vm.recordLogs();
+        vm.prank(caller);
+        try market.closeExpired(t) {
+            ++expiredCloses;
+            IPerpMarket.TradeResult memory r = _positionChanged();
+            _checkFill(snap.size < 0, r.fillPrice, snap.mark, snap.refOk, snap.ref);
+            (int256 s1,,) = market.positions(t);
+            bool fees = r.tradingFee != 0 || r.skewFee != 0;
+            if (s1 != 0 || fees || usdc.balanceOf(caller) != snap.callerBalance) {
+                ++windDownViolations;
+            }
+            _checkExpiredPnl(t, snap, r);
+            _checkPayout(r, snap.backing, snap.claims);
+        } catch {
+            // Once open, closing an expired position is an exit like any other.
+            ++closeReverts;
+        }
+    }
+
+    /// Realized as a close: never above the exact PnL, clamped unless the price is live with a
+    /// readable reference, and within one unit otherwise. Margin moves by exactly the PnL as
+    /// paid, and by nothing else. Sets the profit paid on `r`.
+    function _checkExpiredPnl(
+        address t,
+        LiquidationSnapshot memory snap,
+        IPerpMarket.TradeResult memory r
+    ) internal {
+        int256 exact =
+            snap.size * (int256(r.fillPrice) - int256(snap.entry));
+        bool clamp = snap.status != PriceStatus.Live || !snap.refOk;
+        if (r.realizedPnl * SCALE > exact) ++roundingViolations;
+        if (clamp && r.realizedPnl > 0) ++roundingViolations;
+        if (!(clamp && exact > 0) && r.realizedPnl * SCALE + SCALE <= exact) {
+            ++roundingViolations;
+        }
+        uint256 m1 = market.margin(t);
+        if (r.realizedPnl > 0) {
+            if (m1 < snap.margin) ++windDownViolations;
+            else r.profitPaid = m1 - snap.margin;
+        } else {
+            int256 expected = int256(snap.margin) + r.realizedPnl;
+            if (int256(m1) != (expected > 0 ? expected : int256(0))) ++windDownViolations;
+        }
+    }
+
+    /// The market's one PositionChanged in the recorded logs, as a trade result.
+    function _positionChanged() internal returns (IPerpMarket.TradeResult memory r) {
+        Vm.Log[] memory logs = vm.getRecordedLogs();
+        uint256 found;
+        for (uint256 i; i < logs.length; ++i) {
+            if (logs[i].topics[0] != IPerpMarket.PositionChanged.selector) continue;
+            ++found;
+            (,,, r.fillPrice, r.realizedPnl, r.tradingFee, r.skewFee) = abi.decode(
+                logs[i].data, (int256, int256, uint256, uint256, int256, uint256, uint256)
+            );
+        }
+        if (found != 1) ++windDownViolations;
     }
 
     // ------------------------------------------------------- price and time
@@ -790,7 +933,7 @@ contract PerpMarketInvariantTest is Test {
     address internal creator = makeAddr("creator");
     address internal treasury = makeAddr("treasury");
 
-    function setUp() public {
+    function setUp() public virtual {
         vm.warp(1_800_000_000);
         usdc = new TestUSDC();
         adapter = new MockPriceAdapter(keccak256("pinned pool"), 100e18);
@@ -807,6 +950,17 @@ contract PerpMarketInvariantTest is Test {
         handler.provideLiquidity(0, 100_000e6);
         handler.provideLiquidity(1, 100_000e6);
         targetContract(address(handler));
+        _excludeCalls();
+    }
+
+    /// The wind-down leaves a market close-only for the rest of a run, so this suite leaves it
+    /// to the wind-down suite and drives the market exactly as before it existed.
+    function _excludeCalls() internal virtual {
+        bytes4[] memory calls = new bytes4[](3);
+        calls[0] = MarketHandler.windDown.selector;
+        calls[1] = MarketHandler.closeExpired.selector;
+        calls[2] = MarketHandler.enableWindDown.selector;
+        excludeSelector(FuzzSelector(address(handler), calls));
     }
 
     function _sumMargins() internal view returns (uint256 sum) {
@@ -922,26 +1076,68 @@ contract PerpMarketInvariantTest is Test {
         assertEq(handler.worseThanCloseViolations(), 0);
     }
 
-    /// Liquidation payouts never exceed the fees collected plus insurance used for flat
-    /// underwater bounties, and a flat bounty is only paid from insurance that holds it.
+    /// Liquidation payouts never exceed the fees collected plus insurance used for underwater
+    /// bounties, and an underwater bounty is only paid from insurance that holds it, never
+    /// above 5 USDC or the fee that was due.
     function invariant_LiquidationPayoutsCovered() public view {
         assertEq(handler.liquidationPayoutViolations(), 0);
         assertLe(
             handler.liquidationBountiesPaid(),
             handler.liquidationFees() + handler.insuranceBountiesPaid(),
-            "bounties exceed fees and flat bounties"
+            "bounties exceed fees and underwater bounties"
         );
+    }
+
+    /// Only the creator starts the wind-down, and only once; after it nothing opens, grows or
+    /// deposits liquidity; closeExpired is refused before the wind-down period has passed and
+    /// afterwards closes in full exactly as the account's own close would, without fees and
+    /// without paying the caller.
+    function invariant_WindDownRules() public view {
+        assertEq(handler.windDownViolations(), 0);
     }
 
     /// Every run must open and close real positions, take liquidity, and liquidate in part,
     /// in full and underwater, so no invariant above can pass without exercising them.
-    function afterInvariant() public view {
+    function afterInvariant() public view virtual {
         assertGt(handler.trades(), 0, "no successful trade in this run");
         assertGt(handler.closes(), 0, "no successful close in this run");
         assertGt(handler.lpDeposits(), 0, "no liquidity deposit in this run");
         assertGt(handler.partialLiquidations(), 0, "no partial liquidation in this run");
         assertGt(handler.fullLiquidations(), 0, "no full liquidation in this run");
         assertGt(handler.underwaterLiquidations(), 0, "no underwater liquidation in this run");
+    }
+}
+
+/// @notice Every invariant above, with the wind-down in play: the creator may start it at any
+///         point in a run, after which the market is close-only and anyone may close what is
+///         left once the wind-down period has passed. The accounting invariants (no value
+///         created, vault loss bounded, winners never overpaid, funding zero-sum, exit open)
+///         hold across it.
+contract PerpMarketWindDownInvariantTest is PerpMarketInvariantTest {
+    function setUp() public override {
+        super.setUp();
+        handler.enableWindDown();
+    }
+
+    /// Positions leave only through liquidation (and the closes it makes on the way) or
+    /// closeExpired, so the book is not emptied before the wind-down period passes.
+    function _excludeCalls() internal override {
+        bytes4[] memory calls = new bytes4[](2);
+        calls[0] = MarketHandler.close.selector;
+        calls[1] = MarketHandler.enableWindDown.selector;
+        excludeSelector(FuzzSelector(address(handler), calls));
+    }
+
+    /// Every run must open real positions, start the wind-down and reach the end of its
+    /// period, closing what was left with closeExpired or finding the book already empty.
+    function afterInvariant() public view override {
+        assertGt(handler.trades(), 0, "no successful trade in this run");
+        assertTrue(market.windDownStartedAt() != 0, "wind-down never started");
+        assertGt(
+            handler.expiredCloses() + handler.expiredEmptyBooks(),
+            0,
+            "wind-down period never ran out in this run"
+        );
     }
 }
 

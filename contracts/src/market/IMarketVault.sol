@@ -24,6 +24,8 @@ interface IMarketVault {
     error WithdrawalExpired(uint256 expiredAt);
     error NoFreeCapital();
     error OpenInterestNotZero();
+    error WindingDown();
+    error WindDownAlreadyStarted();
 
     event CreatorStakeDeposited(uint256 amount);
     event StakeWithdrawalRequested(uint256 amount, uint256 availableAt);
@@ -41,6 +43,10 @@ interface IMarketVault {
     event HaircutApplied(address indexed account, uint256 owed, uint256 paid);
     event TreasuryClaimed(uint256 amount);
     event CreatorFeesClaimed(uint256 amount);
+    /// Every liquidity share was written off: liquidity had fallen to zero, so they were worth
+    /// nothing. Every holder's balance reads zero from here on.
+    event SharesWrittenOff(uint256 shares);
+    event WindDownStarted(uint256 startedAt, uint256 closeExpiredOpensAt);
 
     /// @notice Adds to the creator's first-loss stake. Creator only.
     function depositCreatorStake(uint256 amount) external;
@@ -60,7 +66,10 @@ interface IMarketVault {
     function withdrawCreatorStake() external;
 
     /// @notice Adds liquidity for shares priced at the deposit NAV. Needs a live price and a
-    ///         readable entry reference. Accounts with margin or a position cannot provide it.
+    ///         readable entry reference, and is refused once the wind-down has started.
+    ///         Accounts with margin or a position cannot provide it. When liquidity has fallen
+    ///         to zero with shares still outstanding, those shares are written off first, and
+    ///         the deposit gets one share per USDC, as the first deposit does.
     function depositLiquidity(uint256 amount) external returns (uint256 shares);
 
     /// @notice Starts the cooldown to redeem `shares`. Replaces any earlier request.
@@ -69,6 +78,23 @@ interface IMarketVault {
     /// @notice Redeems the requested shares at the withdrawal NAV at this moment, within the
     ///         window, up to the capital not needed to back the current skew.
     function withdrawLiquidity() external returns (uint256 amount);
+
+    /// @notice Starts the wind-down, once; it cannot be undone. Creator only. From then on the
+    ///         market is close-only: no opens, no size increases and no liquidity deposits,
+    ///         while closes, margin withdrawals, liquidations and liquidity withdrawals keep
+    ///         working. Seven days later anyone may close any position with closeExpired, so
+    ///         the creator can take the stake out once open interest is zero.
+    function startWindDown() external;
+
+    /// @notice When the wind-down started; zero before it has.
+    function windDownStartedAt() external view returns (uint256);
+
+    /// @notice When closeExpired opens: seven days after the wind-down started. Zero before
+    ///         the wind-down has started.
+    function closeExpiredOpensAt() external view returns (uint256);
+
+    /// @notice Shares `provider` holds. Zero for shares written off when liquidity fell to zero.
+    function sharesOf(address provider) external view returns (uint256);
 
     /// @notice Pays the treasury what it is owed. Anyone may call it.
     function claimTreasury() external;

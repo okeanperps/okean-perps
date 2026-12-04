@@ -431,4 +431,98 @@ contract MarketVaultTest is PerpMarketTestBase {
         assertEq(market.creatorStake(), 0);
         assertEq(market.lpAssets(), v0 + margin0 + ins0);
     }
+
+    // -------------------------------------------------- wiped liquidity
+
+    event SharesWrittenOff(uint256 shares);
+
+    /// A small market whose liquidity a winner wipes out: 5,000 USDC of stake and 1,000 of
+    /// liquidity from `backer`, which then asks to redeem everything. Dave and frank go long,
+    /// erin short; the price triples and dave closes, and the haircut empties stake, liquidity
+    /// and insurance (his fee then refills only the stake). The 1,000 shares stay outstanding,
+    /// with frank's and erin's positions still open.
+    function _wiped() internal returns (PerpMarket m) {
+        m = _newMarket(MarketTiers.Tier.Standard, MAX_OI);
+        _stake(m, STAKE);
+        _lp(m, backer, 1000e6);
+        vm.prank(backer);
+        m.requestWithdrawal(1000e6);
+        address dave = makeAddr("dave");
+        address erin = makeAddr("erin");
+        address frank = makeAddr("frank");
+        _deposit(m, dave, 10_000e6);
+        _deposit(m, erin, 3000e6);
+        _deposit(m, frank, 1000e6);
+        _buy(m, dave, 50e18);
+        _sell(m, erin, 10e18);
+        _buy(m, frank, 5e18);
+        adapter.setPrice(300e18);
+        _close(m, dave);
+        assertEq(m.lpAssets(), 0);
+        assertEq(m.totalShares(), 1000e6);
+        assertEq(m.navForDeposit(), 0);
+    }
+
+    /// The first deposit after the wipe does not revert: the old shares are written off and
+    /// the depositor's shares are worth exactly what it put in.
+    function test_DepositAfterLiquidityWipedGetsItsFullValue() public {
+        PerpMarket m = _wiped();
+        _fund(m, zed, 700e6);
+        vm.expectEmit(address(m));
+        emit SharesWrittenOff(1000e6);
+        vm.prank(zed);
+        uint256 shares = m.depositLiquidity(700e6);
+
+        assertEq(shares, 700e6);
+        assertEq(m.sharesOf(zed), 700e6);
+        assertEq(m.totalShares(), 700e6);
+        assertEq(m.sharesOf(backer), 0);
+        assertEq(m.lpAssets(), 700e6);
+        // The traders' open positions are a net loss, so the new shares redeem at exactly
+        // what was put in.
+        assertEq(Math.mulDiv(shares, m.navForWithdrawal(), m.totalShares()), 700e6);
+
+        // A second depositor is priced against the new shares alone: it can never redeem
+        // more than it paid.
+        uint256 more = _lp(m, bob, 300e6);
+        assertLe(Math.mulDiv(more, m.navForWithdrawal(), m.totalShares()), 300e6);
+        assertEq(m.totalShares(), 700e6 + more);
+    }
+
+    /// A written-off holder can neither redeem its old request nor ask for a new one.
+    function test_WrittenOffSharesCannotBeRedeemed() public {
+        PerpMarket m = _wiped();
+        _lp(m, zed, 700e6);
+        vm.warp(block.timestamp + m.WITHDRAWAL_COOLDOWN());
+        vm.expectRevert(abi.encodeWithSelector(IMarketVault.InsufficientShares.selector, 1000e6, 0));
+        _withdraw(m, backer);
+        vm.expectRevert(abi.encodeWithSelector(IMarketVault.InsufficientShares.selector, 1, 0));
+        _request(m, backer, 1);
+        assertEq(m.lpAssets(), 700e6);
+        assertEq(m.sharesOf(zed), 700e6);
+    }
+
+    /// A written-off holder that deposits again starts fresh: only its new shares, and its
+    /// old matured request is gone, so it cannot skip the cooldown on the new ones.
+    function test_WrittenOffHolderStartsFresh() public {
+        PerpMarket m = _wiped();
+        vm.warp(block.timestamp + m.WITHDRAWAL_COOLDOWN());
+        assertEq(_lp(m, backer, 2000e6), 2000e6);
+        assertEq(m.sharesOf(backer), 2000e6);
+        (uint256 requested, uint256 availableAt) = m.withdrawalRequest(backer);
+        assertEq(requested, 0);
+        assertEq(availableAt, 0);
+        vm.expectRevert(IMarketVault.NoWithdrawalRequest.selector);
+        _withdraw(m, backer);
+    }
+
+    /// Before anyone deposits again, holders of the wiped shares can still burn them for
+    /// nothing, as before.
+    function test_WipedSharesBurnForNothingBeforeANewDeposit() public {
+        PerpMarket m = _wiped();
+        vm.warp(block.timestamp + m.WITHDRAWAL_COOLDOWN());
+        assertEq(_withdraw(m, backer), 0);
+        assertEq(m.totalShares(), 0);
+        assertEq(m.sharesOf(backer), 0);
+    }
 }

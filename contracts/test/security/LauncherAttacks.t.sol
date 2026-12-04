@@ -270,7 +270,7 @@ contract LauncherAttacksTest is RealUniswapBase {
             for (uint256 j; j < allowed.length && !found; ++j) {
                 found = keccak256(bytes(fns[i])) == keccak256(bytes(allowed[j]));
             }
-            assertTrue(found, string.concat("launcher: unreviewed function ", fns[i]));
+            assertTrue(found, string.concat("launcher: unlisted function ", fns[i]));
         }
     }
 

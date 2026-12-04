@@ -24,8 +24,9 @@ library MarketMath {
     /// @notice The caller's half of a liquidation fee is capped at 100 USDC; the rest goes to
     ///         insurance.
     uint256 internal constant LIQUIDATION_BOUNTY_CAP = 100e6;
-    /// @notice Paid from insurance, when it holds it, to whoever liquidates an account whose
-    ///         margin cannot pay a fee: 5 USDC.
+    /// @notice Most paid from insurance, when it holds it, to whoever liquidates an account
+    ///         whose margin cannot pay a fee: 5 USDC, or the liquidation fee that was due (1%
+    ///         of the closed notional at the mark) when that is lower.
     uint256 internal constant UNDERWATER_BOUNTY = 5e6;
 
     /// @notice USDC value of `absSize` tokens at `price`.

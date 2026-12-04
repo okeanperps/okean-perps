@@ -3,7 +3,9 @@ pragma solidity 0.8.28;
 
 /// @title MarketTiers
 /// @notice The preset risk tiers. A market is created with a tier, never with raw risk
-///         numbers. Starting values for Elysium testnet, to be tuned before mainnet.
+///         numbers. Guarded is for younger, shallower pools: lower leverage, a higher
+///         maintenance margin and a tighter circuit breaker. Standard needs an older, deeper
+///         pool and allows more.
 library MarketTiers {
     enum Tier {
         Guarded,
