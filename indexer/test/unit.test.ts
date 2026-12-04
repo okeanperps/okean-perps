@@ -3,11 +3,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { ApiError, decodeCursor, encodeCursor } from "../src/api/format.js";
-import { candles } from "../src/api/queries.js";
+import { candles, getMarket, liquidations, lpPositions, vaultFlows } from "../src/api/queries.js";
 import { createClient, elysiumChain } from "../src/chain.js";
 import { ConfigError, deploymentsPath, loadConfig, parseDeployments } from "../src/config.js";
 import { DatabaseMismatchError, openDatabase, rollbackTo, getCursor, setCursor } from "../src/db/db.js";
 import { buildBatch, serializeArgs, type DecodedLog } from "../src/sync/decode.js";
+import { writeBlock } from "../src/sync/write.js";
 
 const FACTORY = "0x00000000000000000000000000000000000000f1";
 const MARKET = "0x00000000000000000000000000000000000000a1";
@@ -25,8 +26,55 @@ const deployments = {
   contracts: { MarketFactory: FACTORY, MarketDeployer: MARKET, TestUSDC: ADAPTER, TestTokenLauncher: LAUNCHER },
 };
 
-function log(logIndex: number, address: string, eventName: string, args: Record<string, unknown>): DecodedLog {
-  return { address, blockNumber: 5n, blockHash: HASH, transactionHash: TX, logIndex, eventName, args };
+function log(
+  logIndex: number,
+  address: string,
+  eventName: string,
+  args: Record<string, unknown>,
+  tx: `0x${string}` = TX,
+): DecodedLog {
+  return { address, blockNumber: 5n, blockHash: HASH, transactionHash: tx, logIndex, eventName, args };
+}
+
+const marketCreated = (logIndex: number) =>
+  log(logIndex, FACTORY, "MarketCreated", {
+    market: MARKET,
+    pool: ACCOUNT,
+    creator: LIQUIDATOR,
+    adapter: ADAPTER,
+    token: ACCOUNT,
+    tier: 0,
+    maxOpenInterest: 5n,
+    stake: 7n,
+  });
+
+const positionChanged = (logIndex: number, sizeDelta: bigint, newSize: bigint, fees = 0n, tx: `0x${string}` = TX) =>
+  log(
+    logIndex,
+    MARKET,
+    "PositionChanged",
+    {
+      account: ACCOUNT,
+      sizeDelta,
+      newSize,
+      entryPrice: 3n * TOKEN,
+      fillPrice: 2n * TOKEN,
+      realizedPnl: -3_000_000n,
+      tradingFee: fees,
+      skewFee: 0n,
+    },
+    tx,
+  );
+
+/** Writes one block of `logs` (with its header at `number`) through the indexer's own path. */
+function writeLogs(db: ReturnType<typeof openDatabase>, number: number, logs: DecodedLog[]): void {
+  const batch = buildBatch(
+    { number: BigInt(number), hash: HASH, parentHash: HASH, time: number * 100 },
+    logs.map((l) => ({ ...l, blockNumber: BigInt(number) })),
+    FACTORY,
+    new Map([[ADAPTER, MARKET]]),
+  );
+  writeBlock(db, batch, [], []);
 }
 
 describe("config", () => {
@@ -204,6 +252,48 @@ describe("decoding", () => {
     expect(adapters.get(ADAPTER)).toBe(MARKET);
   });
 
+  it("lists an expiry close once, as the expiry, with the caller who closed it", () => {
+    const batch = buildBatch(
+      { number: 5n, hash: HASH, parentHash: HASH, time: 1_000 },
+      [
+        positionChanged(1, -4n * TOKEN, 0n),
+        log(2, MARKET, "PositionExpired", { account: ACCOUNT, caller: LIQUIDATOR }),
+        positionChanged(3, TOKEN, TOKEN, 9n, `0x${"33".repeat(32)}`),
+      ],
+      FACTORY,
+      new Map(),
+    );
+    expect(batch.trades.map((t) => [t.log_index, t.kind])).toEqual([
+      [1, "expiry"],
+      [3, "trade"],
+    ]);
+    expect(batch.events.map((e) => [e.name, e.account_type])).toEqual([
+      ["PositionChanged", "expiry"],
+      ["PositionExpired", null],
+      ["PositionChanged", "trade"],
+    ]);
+    expect(JSON.parse(batch.events[0]?.data ?? "{}")).toMatchObject({ sizeDelta: (-4n * TOKEN).toString(), caller: LIQUIDATOR });
+    expect(batch.touchedAccounts.get(MARKET)).toEqual(new Set([ACCOUNT]));
+  });
+
+  it("reads a wind-down's start and when closeExpired opens, and a write-off as a vault flow", () => {
+    const batch = buildBatch(
+      { number: 5n, hash: HASH, parentHash: HASH, time: 1_000 },
+      [
+        log(0, MARKET, "WindDownStarted", { startedAt: 1_000n, closeExpiredOpensAt: 605_800n }),
+        log(1, MARKET, "SharesWrittenOff", { shares: 7_000_000n }),
+      ],
+      FACTORY,
+      new Map(),
+    );
+    expect(batch.windDowns).toEqual([{ market: MARKET, startedAt: 1_000, closeExpiredOpensAt: 605_800 }]);
+    expect(batch.events.map((e) => [e.name, e.vault_type, e.account_type])).toEqual([
+      ["WindDownStarted", null, null],
+      ["SharesWrittenOff", "sharesWrittenOff", null],
+    ]);
+    expect(batch.touchedMarkets).toEqual(new Set([MARKET]));
+  });
+
   it("writes integers as strings and addresses in lowercase", () => {
     expect(serializeArgs({ a: 12n, b: "0xABCdef", c: true, d: 3 })).toEqual({ a: "12", b: "0xabcdef", c: true, d: 3 });
   });
@@ -231,6 +321,79 @@ describe("api helpers", () => {
       { time: 3_660, open: "90", high: "90", low: "90", close: "90", volume: "0", trades: 0 },
       { time: 3_720, open: "90", high: "90", low: "90", close: "90", volume: "0", trades: 0 },
       { time: 3_780, open: "95", high: "95", low: "95", close: "95", volume: "0", trades: 0 },
+    ]);
+    db.close();
+  });
+});
+
+describe("wind-down, write-off and liquidation bounty", () => {
+  it("stores a market's wind-down, serves it, and undoes it on a rollback", () => {
+    const db = openDatabase(":memory:", { chainId: 99801, deployBlock: 1n, factory: FACTORY });
+    writeLogs(db, 5, [marketCreated(0)]);
+    expect(getMarket(db, MARKET, 600).windDown).toBeNull();
+
+    writeLogs(db, 6, [log(0, MARKET, "WindDownStarted", { startedAt: 600n, closeExpiredOpensAt: 605_400n })]);
+    expect(getMarket(db, MARKET, 605_399).windDown).toEqual({
+      startedAt: 600,
+      closeExpiredOpensAt: 605_400,
+      closeExpiredOpen: false,
+    });
+    expect(getMarket(db, MARKET, 605_400).windDown?.closeExpiredOpen).toBe(true);
+
+    rollbackTo(db, 5n);
+    expect(getMarket(db, MARKET, 605_400).windDown).toBeNull();
+    db.close();
+  });
+
+  it("zeroes every share balance and pending withdrawal in the market on a write-off", () => {
+    const db = openDatabase(":memory:", { chainId: 99801, deployBlock: 1n, factory: FACTORY });
+    const other = LIQUIDATOR;
+    writeLogs(db, 5, [
+      marketCreated(0),
+      log(1, MARKET, "LiquidityDeposited", { provider: ACCOUNT, amount: 5_000_000n, shares: 5_000_000n }),
+      log(2, MARKET, "LiquidityDeposited", { provider: other, amount: 2_000_000n, shares: 2_000_000n }),
+      log(3, MARKET, "WithdrawalRequested", { provider: ACCOUNT, shares: 1_000_000n, availableAt: 900n }),
+    ]);
+    expect(lpPositions(db, ACCOUNT)[0]).toMatchObject({ shares: "5000000", pendingWithdrawal: { shares: "1000000" } });
+
+    // The next deposit, by someone else, writes off the worthless shares first.
+    writeLogs(db, 6, [
+      log(0, MARKET, "SharesWrittenOff", { shares: 7_000_000n }),
+      log(1, MARKET, "LiquidityDeposited", { provider: other, amount: 3_000_000n, shares: 3_000_000n }),
+    ]);
+    expect(lpPositions(db, ACCOUNT)).toEqual([
+      expect.objectContaining({ market: MARKET, shares: "0", deposited: "5000000", pendingWithdrawal: null }),
+    ]);
+    expect(lpPositions(db, other)[0]).toMatchObject({ shares: "3000000", deposited: "5000000" });
+    expect(vaultFlows(db, MARKET, "sharesWrittenOff", undefined, 10).flows).toEqual([
+      expect.objectContaining({ type: "sharesWrittenOff", data: { shares: "7000000" } }),
+    ]);
+
+    // A new deposit after the write-off counts from zero.
+    writeLogs(db, 7, [log(0, MARKET, "LiquidityDeposited", { provider: ACCOUNT, amount: 1_000_000n, shares: 1_000_000n })]);
+    expect(lpPositions(db, ACCOUNT)[0]).toMatchObject({ shares: "1000000", deposited: "6000000" });
+    db.close();
+  });
+
+  it("serves the insurance bounty the event reports, below the old flat 5 USDC", () => {
+    const db = openDatabase(":memory:", { chainId: 99801, deployBlock: 1n, factory: FACTORY });
+    writeLogs(db, 5, [
+      marketCreated(0),
+      positionChanged(1, -TOKEN / 2n, 0n),
+      log(2, MARKET, "Liquidated", {
+        account: ACCOUNT,
+        liquidator: LIQUIDATOR,
+        sizeClosed: -TOKEN / 2n,
+        sizeLeft: 0n,
+        price: 2n * TOKEN,
+        realizedPnl: -3_000_000n,
+        fee: 0n,
+        bounty: 10_000n,
+        insuranceBounty: 10_000n,
+      }),
+    ]);
+    expect(liquidations(db, MARKET, undefined, 10).liquidations).toEqual([
+      expect.objectContaining({ fee: "0", bounty: "10000", insuranceBounty: "10000", partial: false }),
     ]);
     db.close();
   });

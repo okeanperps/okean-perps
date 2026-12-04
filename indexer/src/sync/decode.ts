@@ -43,6 +43,13 @@ export interface Replacement {
   newMarket: string;
 }
 
+/** A market's wind-down, as WindDownStarted reports it. */
+export interface WindDown {
+  market: string;
+  startedAt: number;
+  closeExpiredOpensAt: number;
+}
+
 export interface EventRow {
   block: number;
   log_index: number;
@@ -63,7 +70,7 @@ export interface TradeRow {
   tx: string;
   market: string;
   account: string;
-  kind: "trade" | "liquidation";
+  kind: "trade" | "liquidation" | "expiry";
   size_delta: string;
   new_size: string;
   entry_price: string;
@@ -92,6 +99,7 @@ export interface BlockBatch {
   pools: PoolRow[];
   markets: MarketRow[];
   replacements: Replacement[];
+  windDowns: WindDown[];
   events: EventRow[];
   trades: TradeRow[];
   prices: PriceRow[];
@@ -134,6 +142,7 @@ const VAULT_TYPES: Record<string, string> = {
   HaircutApplied: "haircut",
   TreasuryClaimed: "treasuryClaim",
   CreatorFeesClaimed: "creatorFeesClaim",
+  SharesWrittenOff: "sharesWrittenOff",
 };
 
 /** Events whose account's margin or position the snapshot must re-read. */
@@ -197,6 +206,7 @@ export function buildBatch(
     pools: [],
     markets: [],
     replacements: [],
+    windDowns: [],
     events: [],
     trades: [],
     prices: [],
@@ -309,18 +319,51 @@ export function buildBatch(
       // A liquidation emits PositionChanged first, in the same transaction, for the same
       // account: that trade is the liquidation's fill, listed once in history as the
       // liquidation.
-      const liquidated = lower(args.account);
-      for (let i = batch.trades.length - 1; i >= 0; i--) {
-        const trade = batch.trades[i];
-        if (trade === undefined) continue;
-        if (trade.tx === base.tx && trade.market === market && trade.account === liquidated && trade.kind === "trade") {
-          trade.kind = "liquidation";
-          const event = batch.events.find((e) => e.block === trade.block && e.log_index === trade.log_index);
-          if (event !== undefined) event.account_type = null;
-          break;
-        }
+      const fill = pairFill(batch, base.tx, market, lower(args.account), "liquidation");
+      if (fill !== undefined) fill.event.account_type = null;
+    } else if (name === "PositionExpired") {
+      // closeExpired emits PositionChanged just before PositionExpired, in the same
+      // transaction: that trade is the expiry close, listed once in history as the expiry,
+      // with its fill and the caller who closed it.
+      const expired = batch.events.at(-1) as EventRow;
+      const fill = pairFill(batch, base.tx, market, lower(args.account), "expiry");
+      if (fill === undefined) {
+        expired.account_type = "expiry";
+      } else {
+        fill.event.account_type = "expiry";
+        fill.event.data = JSON.stringify({ ...(JSON.parse(fill.event.data) as object), caller: lower(args.caller) });
       }
+    } else if (name === "WindDownStarted") {
+      batch.windDowns.push({
+        market,
+        startedAt: Number(big(args.startedAt)),
+        closeExpiredOpensAt: Number(big(args.closeExpiredOpensAt)),
+      });
     }
   }
   return batch;
+}
+
+/**
+ * Marks the latest plain trade of `account` in `market` and transaction `tx` as `kind`, and
+ * returns it with its event row; undefined when there is none.
+ */
+function pairFill(
+  batch: BlockBatch,
+  tx: string,
+  market: string,
+  account: string,
+  kind: "liquidation" | "expiry",
+): { trade: TradeRow; event: EventRow } | undefined {
+  for (let i = batch.trades.length - 1; i >= 0; i--) {
+    const trade = batch.trades[i];
+    if (trade === undefined) continue;
+    if (trade.tx === tx && trade.market === market && trade.account === account && trade.kind === "trade") {
+      const event = batch.events.find((e) => e.block === trade.block && e.log_index === trade.log_index);
+      if (event === undefined) return undefined;
+      trade.kind = kind;
+      return { trade, event };
+    }
+  }
+  return undefined;
 }

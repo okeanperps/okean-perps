@@ -35,6 +35,11 @@ export function writeBlock(
         r.oldMarket,
       );
     }
+    for (const w of batch.windDowns) {
+      db.prepare(
+        "UPDATE markets SET wind_down_started_at = ?, close_expired_opens_at = ?, wind_down_block = ? WHERE address = ?",
+      ).run(w.startedAt, w.closeExpiredOpensAt, Number(batch.number), w.market);
+    }
     for (const row of batch.events) insert(db, "events", row);
     for (const row of batch.trades) insert(db, "trades", row);
     for (const row of batch.prices) insert(db, "price_updates", row);

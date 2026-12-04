@@ -356,6 +356,41 @@ describe("indexer against a local chain", () => {
     expect((await h.get("/v1/health")).indexedBlock).toBe(Number(head));
   });
 
+  it("follows a wind-down and lists an expiry close once", async () => {
+    await chain.send(creator, market, marketAbi, "startWindDown");
+    await h.sync();
+    const startedAt = Number(await chain.read<bigint>(market, marketAbi, "windDownStartedAt"));
+    const opensAt = Number(await chain.read<bigint>(market, marketAbi, "closeExpiredOpensAt"));
+    expect(opensAt).toBe(startedAt + 7 * DAY);
+    expect((await h.get(`/v1/markets/${market}`)).market.windDown).toEqual({
+      startedAt,
+      closeExpiredOpensAt: opensAt,
+      closeExpiredOpen: false,
+    });
+    expect((await h.get(`/v1/markets/${market2}`)).market.windDown).toBeNull();
+
+    const [size] = await chain.read<[bigint]>(market, marketAbi, "positions", [bob.address]);
+    expect(size).toBeLessThan(0n);
+    await chain.wait(7 * DAY);
+    await chain.send(keeper, market, marketAbi, "closeExpired", [bob.address]);
+    await h.sync();
+
+    expect((await h.get(`/v1/markets/${market}`)).market.windDown.closeExpiredOpen).toBe(true);
+    const { trades } = await h.get(`/v1/markets/${market}/trades?account=${bob.address}`);
+    expect(trades[0]).toMatchObject({ kind: "expiry", sizeDelta: (-size).toString(), newSize: "0", tradingFee: "0", skewFee: "0" });
+    expect(trades.filter((t: Json) => t.kind === "expiry")).toHaveLength(1);
+
+    const { events } = await h.get(`/v1/accounts/${bob.address}/history`);
+    const expiries = events.filter((e: Json) => e.type === "expiry");
+    expect(expiries).toHaveLength(1);
+    expect(expiries[0]).toMatchObject({ tx: trades[0].tx, data: { caller: keeper.address.toLowerCase(), newSize: "0" } });
+    // The close settles funding in the same transaction; the fill itself is listed once.
+    const inTx = events.filter((e: Json) => e.tx === trades[0].tx).map((e: Json) => e.type);
+    expect(inTx.filter((t: string) => t !== "funding")).toEqual(["expiry"]);
+    expect((await h.get(`/v1/accounts/${bob.address}/positions`)).positions).toEqual([]);
+    expect((await h.get(`/v1/accounts/${bob.address}/history?type=expiry`)).events).toHaveLength(1);
+  });
+
   it("resumes after a crash with the same rows as a clean run, shrinking log ranges as needed", async () => {
     const client = createClient(testnet, chain.url);
     const head = await chain.client.getBlockNumber();

@@ -63,8 +63,9 @@ interface MarketStats {
   fundingRatePerHour: Ratio | null; // the market's fundingRate() view: signed share of price
                                     // per hour, > 0 when longs pay; null where the deployed
                                     // market has no such view
-  volume24h: Usdc;                  // trades and liquidations, |size| x fill price
-  trades24h: number;                // trades and liquidations
+  volume24h: Usdc;                  // every fill (trades, liquidations, expiry closes),
+                                    // |size| x fill price
+  trades24h: number;                // every fill
   vaultSize: Usdc;                  // backing: creator stake + liquidity
   creatorStake: Usdc;
   liquidity: Usdc;                  // LP assets
@@ -74,6 +75,12 @@ interface MarketStats {
   badDebt: Usdc;
   haircutRatio: Ratio;              // 1e18 = winners paid in full
   asOf: Time;                       // time of the block these were read at
+}
+
+interface WindDown {
+  startedAt: Time;                  // from then on the market is close-only
+  closeExpiredOpensAt: Time;        // from then on anyone may close any position
+  closeExpiredOpen: boolean;        // indexedTime >= closeExpiredOpensAt
 }
 
 interface Market {
@@ -88,6 +95,7 @@ interface Market {
   created: EventRef;
   replacedBy: Address | null;       // a later market on the same pool
   active: boolean;                  // false once replaced
+  windDown: WindDown | null;        // null until its creator starts the wind-down
   stats: MarketStats | null;        // null only before its state was first read
 }
 
@@ -103,7 +111,7 @@ interface Pool {
 interface Trade extends EventRef {
   market: Address;
   account: Address;
-  kind: "trade" | "liquidation";
+  kind: "trade" | "liquidation" | "expiry"; // expiry: closed by anyone after the wind-down
   sizeDelta: Size;
   newSize: Size;
   entryPrice: Price;                // average entry after the trade
@@ -124,8 +132,10 @@ interface Liquidation extends EventRef {
   price: Price;
   realizedPnl: string;              // signed Usdc
   fee: Usdc;
-  bounty: Usdc;
-  insuranceBounty: Usdc;
+  bounty: Usdc;                     // paid to the liquidator in total
+  insuranceBounty: Usdc;            // the part paid from insurance when no fee could be
+                                    // charged: as the event reports it, at most 5 USDC and
+                                    // at most 1% of the closed notional; otherwise "0"
 }
 
 interface Candle {
@@ -148,7 +158,7 @@ interface Position {
 }
 
 type AccountEventType =
-  | "trade" | "liquidation" | "funding" | "marginDeposit" | "marginWithdraw"
+  | "trade" | "liquidation" | "expiry" | "funding" | "marginDeposit" | "marginWithdraw"
   | "lpDeposit" | "lpWithdrawRequest" | "lpWithdraw" | "haircut" | "badDebt";
 
 interface AccountEvent extends EventRef {
@@ -169,7 +179,8 @@ interface VaultPoint {
 type VaultFlowType =
   | "lpDeposit" | "lpWithdrawRequest" | "lpWithdraw" | "stakeDeposit" | "stakeWithdrawRequest"
   | "stakeWithdraw" | "feeDistribution" | "insuranceUsed" | "remainderToInsurance"
-  | "stakeCoveredLiquidity" | "badDebt" | "haircut" | "treasuryClaim" | "creatorFeesClaim";
+  | "stakeCoveredLiquidity" | "badDebt" | "haircut" | "treasuryClaim" | "creatorFeesClaim"
+  | "sharesWrittenOff";
 
 interface VaultFlow extends EventRef {
   market: Address;
@@ -179,7 +190,7 @@ interface VaultFlow extends EventRef {
 
 interface LpPosition {
   market: Address;
-  shares: Shares;
+  shares: Shares;                   // "0" after a write-off
   value: Usdc;                      // shares x shareValue
   deposited: Usdc;                  // lifetime
   withdrawn: Usdc;                  // lifetime
@@ -190,6 +201,15 @@ interface LpPosition {
 A liquidation is one `Liquidation`, one `Trade` with `kind: "liquidation"` (its fill, counted
 once in volume) and one `liquidation` entry in the account's history. `expiresAt` is
 `availableAt` plus the vault's `WITHDRAWAL_WINDOW`, read from the contract.
+
+Once a market's creator starts the wind-down, the market is close-only: no opens, no size
+increases and no liquidity deposits. From `closeExpiredOpensAt` on, anyone may close any
+position; each such close is one `Trade` with `kind: "expiry"`, without fees, and one `expiry`
+entry in the account's history whose `data` holds the fill's fields plus `caller`, who closed it.
+
+When a market's liquidity has fallen to zero with shares still outstanding, the next deposit
+writes every share off first (a `sharesWrittenOff` vault flow, `data.shares` the total): from
+then on every earlier provider holds `"0"` shares and has no pending withdrawal.
 
 ## Routes
 

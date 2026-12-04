@@ -29,6 +29,8 @@ interface MarketRow {
   time: number;
   tx: string;
   replaced_by: string | null;
+  wind_down_started_at: number | null;
+  close_expired_opens_at: number | null;
 }
 
 interface EventRow {
@@ -137,6 +139,16 @@ export function marketStats(db: Db, market: string, indexedTime: number) {
   };
 }
 
+/** The market's wind-down, null before its creator has started one. */
+function windDownView(row: MarketRow, indexedTime: number) {
+  if (row.wind_down_started_at === null || row.close_expired_opens_at === null) return null;
+  return {
+    startedAt: row.wind_down_started_at,
+    closeExpiredOpensAt: row.close_expired_opens_at,
+    closeExpiredOpen: indexedTime >= row.close_expired_opens_at,
+  };
+}
+
 function marketView(db: Db, row: MarketRow, indexedTime: number) {
   return {
     address: row.address,
@@ -150,6 +162,7 @@ function marketView(db: Db, row: MarketRow, indexedTime: number) {
     created: eventRef(row),
     replacedBy: row.replaced_by,
     active: row.replaced_by === null,
+    windDown: windDownView(row, indexedTime),
     stats: marketStats(db, row.address, indexedTime),
   };
 }
@@ -368,6 +381,7 @@ export const VAULT_FLOW_TYPES = [
   "haircut",
   "treasuryClaim",
   "creatorFeesClaim",
+  "sharesWrittenOff",
 ];
 
 export function vaultFlows(db: Db, market: string, type: string | undefined, cursor: Position | undefined, size: number) {
@@ -490,6 +504,7 @@ export function positions(db: Db, account: string) {
 export const ACCOUNT_EVENT_TYPES = [
   "trade",
   "liquidation",
+  "expiry",
   "funding",
   "marginDeposit",
   "marginWithdraw",
@@ -530,20 +545,34 @@ export function history(
   };
 }
 
-/** LP shares and the pending request follow exactly from the vault's own events. */
+/**
+ * LP shares and the pending request follow exactly from the vault's own events. A write-off
+ * zeroes every balance in its market and voids every pending request: those shares can no
+ * longer be redeemed.
+ */
 export function lpPositions(db: Db, account: string) {
   const rows = db
-    .prepare<[string], EventRow>(
-      `SELECT * FROM events WHERE account = ?
-       AND name IN ('LiquidityDeposited', 'WithdrawalRequested', 'LiquidityWithdrawn')
+    .prepare<[string, string], EventRow>(
+      `SELECT * FROM events WHERE (account = ?
+       AND name IN ('LiquidityDeposited', 'WithdrawalRequested', 'LiquidityWithdrawn'))
+       OR (name = 'SharesWrittenOff'
+       AND market IN (SELECT market FROM events WHERE account = ? AND name = 'LiquidityDeposited'))
        ORDER BY block, log_index`,
     )
-    .all(account);
+    .all(account, account);
   const state = new Map<
     string,
     { shares: bigint; deposited: bigint; withdrawn: bigint; request: { shares: bigint; availableAt: number } | null }
   >();
   for (const row of rows) {
+    if (row.name === "SharesWrittenOff") {
+      const s = state.get(row.market);
+      if (s !== undefined) {
+        s.shares = 0n;
+        s.request = null;
+      }
+      continue;
+    }
     const s = state.get(row.market) ?? { shares: 0n, deposited: 0n, withdrawn: 0n, request: null };
     const d = data(row);
     if (row.name === "LiquidityDeposited") {

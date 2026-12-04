@@ -1,5 +1,5 @@
 /** Bumped on any change below; an older database must be rebuilt from the deploy block. */
-export const SCHEMA_VERSION = 1;
+export const SCHEMA_VERSION = 2;
 
 /**
  * Every row that comes from the chain carries the block it came from, so a reorg is undone by
@@ -44,7 +44,10 @@ CREATE TABLE IF NOT EXISTS markets (
   time INTEGER NOT NULL,
   tx TEXT NOT NULL,
   replaced_by TEXT,
-  replaced_block INTEGER
+  replaced_block INTEGER,
+  wind_down_started_at INTEGER,
+  close_expired_opens_at INTEGER,
+  wind_down_block INTEGER
 );
 CREATE INDEX IF NOT EXISTS markets_pool ON markets (pool, block);
 CREATE INDEX IF NOT EXISTS markets_adapter ON markets (adapter);

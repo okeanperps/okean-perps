@@ -102,6 +102,10 @@ export function rollbackTo(db: Db, ancestor: bigint): void {
       db.prepare(`DELETE FROM ${table} WHERE ${column} > ?`).run(n);
     }
     db.prepare("UPDATE markets SET replaced_by = NULL, replaced_block = NULL WHERE replaced_block > ?").run(n);
+    db.prepare(
+      "UPDATE markets SET wind_down_started_at = NULL, close_expired_opens_at = NULL, wind_down_block = NULL " +
+        "WHERE wind_down_block > ?",
+    ).run(n);
     setCursor(db, ancestor);
   })();
 }
