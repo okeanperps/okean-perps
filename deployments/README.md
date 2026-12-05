@@ -45,3 +45,7 @@ writes it; the keeper, indexer and web app read it. Its schema:
 ```
 
 On mainnet `UniswapV3Factory` is Uniswap's official Elysium v3 factory.
+
+`4663.json` holds the Robinhood Chain mainnet addresses, written only by
+`contracts/script/DeployRobinhood.s.sol`. It has the same layout as `99901.json`, with
+`"chainId": 4663`; `UniswapV3Factory` is Uniswap's official Robinhood Chain v3 factory.

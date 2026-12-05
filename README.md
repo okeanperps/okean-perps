@@ -43,6 +43,8 @@ tests deploy from (`contracts/package.json`); nothing from them is compiled into
 | `script/SeedDemoMarkets.s.sol` | Launches the three demo test tokens, then their Guarded markets a day later |
 | `script/DeployMainnet.s.sol` | Deploys the market deployer and market factory to Elysium mainnet, refusing every other chain, after checking Uniswap's official v3 factory and USDC on-chain; writes `deployments/99901.json` |
 | `script/ElysiumMainnet.sol` | The mainnet third-party addresses, each with its official source |
+| `script/DeployRobinhood.s.sol` | Deploys the market deployer and market factory to Robinhood Chain mainnet, refusing every other chain, after checking Uniswap's official v3 factory and USDG on-chain; writes `deployments/4663.json` |
+| `script/RobinhoodMainnet.sol` | Robinhood Chain's chain ID and third-party addresses, each with its official source |
 
 ## Testnet deployment
 
@@ -123,6 +125,36 @@ forge test --fork-url $ELYSIUM_MAINNET_RPC_URL --match-path test/script/DeployMa
 ```
 
 Without a fork, the fork tests are skipped.
+
+## Robinhood Chain deployment
+
+Robinhood Chain mainnet (chain 4663), a separate deployment with its own contracts and
+accounts; gas is paid in ETH and nothing is bridged between chains. As on Elysium mainnet, the
+deploy puts up only the market deployer and the market factory, with its linked pool band
+library. The deployer and treasury are their own dedicated accounts, set as `ROBINHOOD_*` in
+`contracts/.env`.
+
+```
+cd contracts
+source .env
+forge script script/DeployRobinhood.s.sol --rpc-url robinhood_mainnet --broadcast --sender $ROBINHOOD_DEPLOYER_ADDRESS
+```
+
+It uses, and checks on-chain before deploying anything:
+
+- **Uniswap v3 factory** `0x1f7d7550B1b028f7571E69A784071F0205FD2EfA`, from Uniswap's
+  [Robinhood Chain v3 deployments](https://developers.uniswap.org/docs/protocols/v3/deployments/v3-robinhood-chain-deployments).
+  Its code must match the `@uniswap/v3-core` 1.0.0 runtime code.
+- **USDG** `0x5fc5360D0400a0Fd4f2af552ADD042D716F1d168`, the dollar stablecoin in Robinhood
+  Chain's [token contracts](https://docs.robinhood.com/chain/contracts), margin and pool quote
+  for every market. Other tokens named USDG or USDC exist on the chain; only this one is
+  accepted. It must have 6 decimals.
+
+The deploy writes `deployments/4663.json`. Test it against a fork:
+
+```
+forge test --fork-url $ROBINHOOD_MAINNET_RPC_URL --match-path test/script/DeployRobinhood.t.sol
+```
 
 ## Keeper
 
