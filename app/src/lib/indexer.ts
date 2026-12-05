@@ -3,6 +3,7 @@
  * that decides money is read from here, and every page keeps working when it is down.
  */
 import { env } from "./env";
+import { DEFAULT_NETWORK, type NetworkKey } from "./network";
 
 export type Address = `0x${string}`;
 export type Hash = `0x${string}`;
@@ -124,18 +125,28 @@ export class IndexerUnavailableError extends Error {
 
 export const INDEXER_TIMEOUT_MS = 4_000;
 
-export function indexerConfigured(): boolean {
-  return env.indexerUrl !== undefined;
+/** `network`'s indexer, if the build names one. Each indexer follows one chain. */
+function indexerUrl(network: NetworkKey): string | undefined {
+  return env[network]?.indexerUrl;
 }
 
-/** GET `/v1{path}` with a timeout. Any failure becomes IndexerUnavailableError. */
-export async function fetchIndexer<T>(path: string, signal?: AbortSignal): Promise<T> {
-  if (!env.indexerUrl) throw new IndexerUnavailableError("No indexer configured.");
+export function indexerConfigured(network: NetworkKey = DEFAULT_NETWORK): boolean {
+  return indexerUrl(network) !== undefined;
+}
+
+/** GET `/v1{path}` from `network`'s indexer with a timeout. Any failure becomes IndexerUnavailableError. */
+export async function fetchIndexer<T>(
+  path: string,
+  signal?: AbortSignal,
+  network: NetworkKey = DEFAULT_NETWORK,
+): Promise<T> {
+  const base = indexerUrl(network);
+  if (!base) throw new IndexerUnavailableError("No indexer configured.");
   const timeout = AbortSignal.timeout(INDEXER_TIMEOUT_MS);
   const combined = signal ? AbortSignal.any([signal, timeout]) : timeout;
   let response: Response;
   try {
-    response = await fetch(`${env.indexerUrl}/v1${path}`, {
+    response = await fetch(`${base}/v1${path}`, {
       signal: combined,
       headers: { accept: "application/json" },
     });
@@ -153,18 +164,24 @@ export async function fetchIndexer<T>(path: string, signal?: AbortSignal): Promi
 }
 
 /** One page of an account's history across all markets, newest first. */
-export function getAccountHistory(account: Address, cursor: string | null, signal?: AbortSignal) {
+export function getAccountHistory(
+  account: Address,
+  cursor: string | null,
+  signal?: AbortSignal,
+  network: NetworkKey = DEFAULT_NETWORK,
+) {
   const query = new URLSearchParams({ limit: "50" });
   if (cursor) query.set("cursor", cursor);
   return fetchIndexer<{ events: AccountEvent[] } & Page & Meta>(
     `/accounts/${account.toLowerCase()}/history?${query}`,
     signal,
+    network,
   );
 }
 
 /** Every market the indexer knows, active and replaced. */
-export function getIndexedMarkets(signal?: AbortSignal) {
-  return fetchIndexer<{ markets: IndexedMarket[] } & Meta>("/markets", signal);
+export function getIndexedMarkets(signal?: AbortSignal, network: NetworkKey = DEFAULT_NETWORK) {
+  return fetchIndexer<{ markets: IndexedMarket[] } & Meta>("/markets", signal, network);
 }
 
 /** A vault's snapshots from `from` (UTC seconds) to now, the last one in each interval. */
@@ -173,11 +190,13 @@ export function getVaultHistory(
   interval: VaultInterval,
   from: number,
   signal?: AbortSignal,
+  network: NetworkKey = DEFAULT_NETWORK,
 ) {
   const query = new URLSearchParams({ interval, from: String(from) });
   return fetchIndexer<{ interval: VaultInterval; points: VaultPoint[] } & Meta>(
     `/markets/${market.toLowerCase()}/vault/history?${query}`,
     signal,
+    network,
   );
 }
 
@@ -221,32 +240,49 @@ export interface Health {
 }
 
 /** A market's price candles, the latest 200 buckets of `interval`. */
-export function getCandles(market: Address, interval: CandleInterval, signal?: AbortSignal) {
+export function getCandles(
+  market: Address,
+  interval: CandleInterval,
+  signal?: AbortSignal,
+  network: NetworkKey = DEFAULT_NETWORK,
+) {
   return fetchIndexer<{ interval: CandleInterval; candles: Candle[] } & Meta>(
     `/markets/${market.toLowerCase()}/candles?interval=${interval}`,
     signal,
+    network,
   );
 }
 
 /** A market's latest trades and liquidation fills, newest first. */
-export function getMarketTrades(market: Address, signal?: AbortSignal) {
+export function getMarketTrades(
+  market: Address,
+  signal?: AbortSignal,
+  network: NetworkKey = DEFAULT_NETWORK,
+) {
   return fetchIndexer<{ trades: Trade[] } & Page & Meta>(
     `/markets/${market.toLowerCase()}/trades?limit=25`,
     signal,
+    network,
   );
 }
 
 /** One page of a market's trades, 500 at a time (the most the indexer gives), newest first. */
-export function getMarketTradesPage(market: Address, cursor: string | null, signal?: AbortSignal) {
+export function getMarketTradesPage(
+  market: Address,
+  cursor: string | null,
+  signal?: AbortSignal,
+  network: NetworkKey = DEFAULT_NETWORK,
+) {
   const query = new URLSearchParams({ limit: "500" });
   if (cursor) query.set("cursor", cursor);
   return fetchIndexer<{ trades: Trade[] } & Page & Meta>(
     `/markets/${market.toLowerCase()}/trades?${query}`,
     signal,
+    network,
   );
 }
 
 /** How far the indexer has read the chain. */
-export function getHealth(signal?: AbortSignal) {
-  return fetchIndexer<Health>("/health", signal);
+export function getHealth(signal?: AbortSignal, network: NetworkKey = DEFAULT_NETWORK) {
+  return fetchIndexer<Health>("/health", signal, network);
 }

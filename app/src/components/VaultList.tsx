@@ -11,9 +11,11 @@ import { Pill } from "./Pill";
 import { VaultsHead } from "./VaultsHead";
 import styles from "./VaultView.module.css";
 import ui from "./ui.module.css";
-import { CHAIN_LABEL } from "@/lib/network";
+import { ChainLabel } from "@/components/NetworkName";
+import { useMarginSymbol } from "@/hooks/useMarginToken";
 
 export function VaultList({ factory }: { factory: Address }) {
+  const m = useMarginSymbol();
   const vaults = useVaults(factory);
 
   return (
@@ -22,11 +24,14 @@ export function VaultList({ factory }: { factory: Address }) {
 
       {vaults.isPending ? (
         <p className={ui.empty} role="status">
-          Reading vaults from {CHAIN_LABEL}&hellip;
+          Reading vaults from <ChainLabel />
+          &hellip;
         </p>
       ) : vaults.isError ? (
         <div className={ui.empty} role="alert">
-          <p>{CHAIN_LABEL} did not answer. This list loads as soon as it does.</p>
+          <p>
+            <ChainLabel /> did not answer. This list loads as soon as it does.
+          </p>
           <button type="button" className={ui.buttonQuiet} onClick={() => void vaults.refetch()}>
             Try again
           </button>
@@ -37,7 +42,7 @@ export function VaultList({ factory }: { factory: Address }) {
         <div className={ui.historyWrap}>
           <table className={ui.history}>
             <caption className={ui.visuallyHidden}>
-              Vaults on {CHAIN_LABEL}, amounts in USDC
+              Vaults on <ChainLabel />, amounts in {m}
             </caption>
             <thead>
               <tr>

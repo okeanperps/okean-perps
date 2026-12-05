@@ -9,7 +9,8 @@ import { CandleChart } from "./CandleChart";
 import { LineChart } from "./LineChart";
 import styles from "./TradeView.module.css";
 import ui from "./ui.module.css";
-import { CHAIN_LABEL } from "@/lib/network";
+import { ChainLabel } from "@/components/NetworkName";
+import { useMarginSymbol } from "@/hooks/useMarginToken";
 
 const INTERVALS: ReadonlyArray<{ key: CandleInterval; label: string }> = [
   { key: "5m", label: "5 m" },
@@ -24,6 +25,7 @@ const INTERVALS: ReadonlyArray<{ key: CandleInterval; label: string }> = [
  * price updates read from the adapter's own events.
  */
 export function PriceChart({ market, adapter }: { market: Address; adapter: Address }) {
+  const m = useMarginSymbol();
   const [interval, setRange] = useState<CandleInterval>("1h");
   const candles = useCandles(market, interval);
   const updates = usePriceUpdates(adapter, candles.unavailable);
@@ -57,7 +59,7 @@ export function PriceChart({ market, adapter }: { market: Address; adapter: Addr
         ) : candles.data.candles.length === 0 ? (
           <p className={ui.empty}>No accepted prices yet in this range.</p>
         ) : (
-          <CandleChart title="Mark price (USDC per token)" candles={candles.data.candles} />
+          <CandleChart title={`Mark price (${m} per token)`} candles={candles.data.candles} />
         )
       ) : (
         <>
@@ -67,7 +69,8 @@ export function PriceChart({ market, adapter }: { market: Address; adapter: Addr
           </p>
           {updates.isPending ? (
             <p className={ui.hint} role="status">
-              Reading price updates from {CHAIN_LABEL}&hellip;
+              Reading price updates from <ChainLabel />
+              &hellip;
             </p>
           ) : updates.isError ? (
             <p className={ui.empty}>The chain did not return price updates just now.</p>
@@ -75,7 +78,7 @@ export function PriceChart({ market, adapter }: { market: Address; adapter: Addr
             <p className={ui.empty}>Too few price updates in the latest blocks to draw a line.</p>
           ) : (
             <LineChart
-              title="Accepted price (USDC per token)"
+              title={`Accepted price (${m} per token)`}
               points={updates.data.map((p) => ({ time: p.time, value: p.price }))}
               decimals={18}
               format={formatPrice}

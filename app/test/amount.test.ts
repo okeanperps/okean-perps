@@ -1,5 +1,11 @@
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 import { parseUsdcInput, usdcToInput } from "@/lib/amount";
+import { marginTokenRead } from "./fixtures";
+
+// The margin token as the factory names it on testnet, as the page reads it.
+beforeEach(() => {
+  marginTokenRead("USDC");
+});
 
 describe("parseUsdcInput", () => {
   it("reads whole and decimal amounts exactly", () => {

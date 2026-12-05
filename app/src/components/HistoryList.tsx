@@ -5,6 +5,7 @@ import { useAccountHistory } from "@/hooks/useAccount";
 import { formatUtc, shortAddress } from "@/lib/format";
 import { describeEvent, EVENT_LABEL } from "@/lib/history";
 import styles from "./ui.module.css";
+import { useMarginSymbol } from "@/hooks/useMarginToken";
 
 /** Account history from the indexer; positions and exits never depend on it. */
 export function HistoryList({
@@ -15,6 +16,7 @@ export function HistoryList({
   /** Market address (lowercase) to its token symbol, for labelling rows. */
   symbols: ReadonlyMap<string, string>;
 }) {
+  const m = useMarginSymbol();
   const history = useAccountHistory(account);
 
   if (history.unavailable) {
@@ -55,7 +57,7 @@ export function HistoryList({
               <td className="num">{formatUtc(event.time).replace(" UTC", "")}</td>
               <td>{symbols.get(event.market.toLowerCase()) ?? shortAddress(event.market)}</td>
               <td>{EVENT_LABEL[event.type] ?? event.type}</td>
-              <td className="num">{describeEvent(event)}</td>
+              <td className="num">{describeEvent(event, m)}</td>
             </tr>
           ))}
         </tbody>

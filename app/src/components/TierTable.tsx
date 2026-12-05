@@ -7,7 +7,8 @@ import { TIER_ORDER } from "@/lib/trade";
 import { Pill } from "./Pill";
 import { PreviewEmpty } from "./PreviewEmpty";
 import ui from "./ui.module.css";
-import { DEPLOYMENT_LABEL } from "@/lib/network";
+import { DeploymentLabel } from "@/components/NetworkName";
+import { useMarginSymbol } from "@/hooks/useMarginToken";
 
 const TIER_NAME = { guarded: "Guarded", standard: "Standard" } as const;
 
@@ -23,7 +24,7 @@ export function TierTable({ factory }: { factory: Address | null }) {
       {factory === null ? (
         <PreviewEmpty>
           Each tier&rsquo;s leverage, maintenance margin, creator stake, pool age, depth and price
-          cap are read from the market factory once {DEPLOYMENT_LABEL} goes live. There are two
+          cap are read from the market factory once <DeploymentLabel /> goes live. There are two
           tiers, Guarded and Standard; HyperCore pricing is coming.
         </PreviewEmpty>
       ) : (
@@ -34,6 +35,7 @@ export function TierTable({ factory }: { factory: Address | null }) {
 }
 
 function LiveTierTable({ factory }: { factory: Address }) {
+  const m = useMarginSymbol();
   const params = useTierParams(factory);
   if (params.isPending) {
     return (
@@ -55,9 +57,9 @@ function LiveTierTable({ factory }: { factory: Address }) {
   const rows: ReadonlyArray<[string, (t: (typeof TIER_ORDER)[number]) => string]> = [
     ["Largest leverage", (t) => `${params.data[t].maxLeverage}x`],
     ["Maintenance margin", (t) => formatBps(params.data[t].maintenanceMarginBps)],
-    ["Creator stake, at least", (t) => `${formatUsdc(params.data[t].minCreatorStake)} USDC`],
+    ["Creator stake, at least", (t) => `${formatUsdc(params.data[t].minCreatorStake)} ${m}`],
     ["Pool watched before launch", (t) => formatDuration(params.data[t].minPoolAge)],
-    ["Cost to move the pool 2%, at least", (t) => `${formatUsdc(params.data[t].minMoveCost)} USDC`],
+    ["Cost to move the pool 2%, at least", (t) => `${formatUsdc(params.data[t].minMoveCost)} ${m}`],
     [
       "Open-interest cap, share of that cost",
       (t) => formatBps(params.data[t].openInterestShareBps),

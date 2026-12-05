@@ -1,7 +1,7 @@
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 import { describeEvent, EVENT_LABEL } from "@/lib/history";
 import type { AccountEvent } from "@/lib/indexer";
-import { randomAddress } from "./fixtures";
+import { randomAddress, marginTokenRead } from "./fixtures";
 
 function event(type: AccountEvent["type"], data: AccountEvent["data"]): AccountEvent {
   return {
@@ -14,6 +14,11 @@ function event(type: AccountEvent["type"], data: AccountEvent["data"]): AccountE
     data,
   };
 }
+
+// The margin token as the factory names it on testnet, as the page reads it.
+beforeEach(() => {
+  marginTokenRead("USDC");
+});
 
 describe("describeEvent", () => {
   it("describes trades by side, size, price and PnL", () => {

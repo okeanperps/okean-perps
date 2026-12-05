@@ -1,18 +1,33 @@
 import type { Address } from "viem";
-import { parseDeployments, type Deployments } from "./deployments";
+import { parseDeployments, type DeploymentsByNetwork } from "./deployments";
+import { NETWORKS, NETWORK_KEYS, type NetworkKey } from "./network";
 
-function load(): Deployments | null {
-  // Inlined at build time from deployments/99801.json by next.config.ts; empty without it.
+function load(): DeploymentsByNetwork {
+  // Inlined at build time by next.config.ts from each chain's deployments file, as a JSON object
+  // keyed by chain ID; empty when no chain of the build has one.
   const raw = process.env.OKEAN_DEPLOYMENTS;
-  return raw ? parseDeployments(JSON.parse(raw)) : null;
+  const files: Record<string, unknown> = raw ? JSON.parse(raw) : {};
+  return Object.fromEntries(
+    NETWORK_KEYS.map((key) => {
+      const file = files[String(NETWORKS[key].CHAIN_ID)];
+      return [key, file === undefined ? null : parseDeployments(file, key)];
+    }),
+  );
 }
 
 /**
- * Addresses of our contracts on this build's network, checked when the app loads. Null in a
- * preview build made before the deployment: every page then shows its layout with empty states
- * and reads nothing from our contracts.
+ * Addresses of our contracts on each network this build serves, checked when pages are built.
+ * Null for a network not deployed yet: its pages then show their layout with empty states and
+ * read nothing from our contracts.
  */
-export const deployments: Deployments | null = load();
+export const deploymentsByNetwork: DeploymentsByNetwork = load();
 
-/** The market factory, or null before the deployment. */
-export const factoryAddress: Address | null = deployments?.contracts.MarketFactory ?? null;
+/** `key`'s market factory, or null before its deployment. */
+export function factoryFor(key: NetworkKey): Address | null {
+  return deploymentsByNetwork[key]?.contracts.MarketFactory ?? null;
+}
+
+/** Each network's market factory, null before its deployment. */
+export const factoriesByNetwork: Partial<Record<NetworkKey, Address | null>> = Object.fromEntries(
+  NETWORK_KEYS.map((key) => [key, factoryFor(key)]),
+);

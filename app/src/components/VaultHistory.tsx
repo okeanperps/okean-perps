@@ -8,6 +8,7 @@ import type { VaultInterval, VaultPoint } from "@/lib/indexer";
 import { LineChart, type ChartPoint } from "./LineChart";
 import styles from "./VaultView.module.css";
 import ui from "./ui.module.css";
+import { useMarginSymbol } from "@/hooks/useMarginToken";
 
 function series(points: readonly VaultPoint[], key: "shareValue" | "insurance"): ChartPoint[] {
   const out: ChartPoint[] = [];
@@ -26,6 +27,7 @@ function series(points: readonly VaultPoint[], key: "shareValue" | "insurance"):
  * from the chain, so while the indexer is down this section is left out.
  */
 export function VaultHistory({ market }: { market: Address }) {
+  const m = useMarginSymbol();
   const [interval, setRange] = useState<VaultInterval>("1h");
   const history = useVaultHistory(market, interval);
   if (history.unavailable) return null;
@@ -61,12 +63,17 @@ export function VaultHistory({ market }: { market: Address }) {
       ) : (
         <div className={styles.charts}>
           <LineChart
-            title="Share value (USDC per share)"
+            title={`Share value (${m} per share)`}
             points={shareValue}
             decimals={18}
             format={(v) => formatFixed(v, 18, 4)}
           />
-          <LineChart title="Insurance (USDC)" points={insurance} decimals={6} format={formatUsdc} />
+          <LineChart
+            title={`Insurance (${m})`}
+            points={insurance}
+            decimals={6}
+            format={formatUsdc}
+          />
         </div>
       )}
     </section>

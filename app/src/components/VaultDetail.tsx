@@ -15,7 +15,8 @@ import { VaultHistory } from "./VaultHistory";
 import styles from "./VaultView.module.css";
 import ui from "./ui.module.css";
 import { WindDownPanel, WindDownPill } from "./WindDown";
-import { CHAIN_LABEL } from "@/lib/network";
+import { ChainLabel } from "@/components/NetworkName";
+import { useMarginSymbol } from "@/hooks/useMarginToken";
 
 function Figure({ label, children }: { label: string; children: React.ReactNode }) {
   return (
@@ -26,27 +27,36 @@ function Figure({ label, children }: { label: string; children: React.ReactNode 
   );
 }
 
-function perShare(value: bigint) {
-  return `${formatFixed(value, 18, 4)} USDC`;
+function perShare(value: bigint, m: string) {
+  return `${formatFixed(value, 18, 4)} ${m}`;
 }
 
 function Figures({ figures }: { figures: VaultFigures }) {
+  const m = useMarginSymbol();
   return (
     <>
       <section aria-labelledby="capital-title" className={styles.section}>
         <h2 id="capital-title">Capital</h2>
         <dl className={ui.stats}>
-          <Figure label="Backing">{formatUsdc(figures.backing)} USDC</Figure>
-          <Figure label="Creator stake">{formatUsdc(figures.creatorStake)} USDC</Figure>
-          <Figure label="Liquidity">{formatUsdc(figures.lpAssets)} USDC</Figure>
+          <Figure label="Backing">
+            {formatUsdc(figures.backing)} {m}
+          </Figure>
+          <Figure label="Creator stake">
+            {formatUsdc(figures.creatorStake)} {m}
+          </Figure>
+          <Figure label="Liquidity">
+            {formatUsdc(figures.lpAssets)} {m}
+          </Figure>
           <Figure label="Shares issued">{formatShares(figures.totalShares)}</Figure>
           <Figure label="Share value to deposit">
-            {perShare(shareValue(figures.navForDeposit, figures.totalShares))}
+            {perShare(shareValue(figures.navForDeposit, figures.totalShares), m)}
           </Figure>
           <Figure label="Share value to withdraw">
-            {perShare(shareValue(figures.navForWithdrawal, figures.totalShares))}
+            {perShare(shareValue(figures.navForWithdrawal, figures.totalShares), m)}
           </Figure>
-          <Figure label="Free to withdraw now">{formatUsdc(figures.freeCapital)} USDC</Figure>
+          <Figure label="Free to withdraw now">
+            {formatUsdc(figures.freeCapital)} {m}
+          </Figure>
         </dl>
         <p className={ui.hint}>
           New shares are priced as if open positions closed at the price worse for traders, and
@@ -59,14 +69,22 @@ function Figures({ figures }: { figures: VaultFigures }) {
       <section aria-labelledby="risk-title" className={styles.section}>
         <h2 id="risk-title">Insurance and claims</h2>
         <dl className={ui.stats}>
-          <Figure label="Insurance">{formatUsdc(figures.insurance)} USDC</Figure>
-          <Figure label="Insurance target">{formatUsdc(figures.insuranceTarget)} USDC</Figure>
+          <Figure label="Insurance">
+            {formatUsdc(figures.insurance)} {m}
+          </Figure>
+          <Figure label="Insurance target">
+            {formatUsdc(figures.insuranceTarget)} {m}
+          </Figure>
           <Figure label="Traders' unrealized profit">
-            {formatUsdc(figures.traderClaims)} USDC
+            {formatUsdc(figures.traderClaims)} {m}
           </Figure>
           <Figure label="Winners paid now">{formatFixed(figures.haircutRatio, 16, 2)}%</Figure>
-          <Figure label="Earned by the vault">{formatUsdc(figures.vaultIncome)} USDC</Figure>
-          <Figure label="Paid to traders">{formatUsdc(figures.vaultPaid)} USDC</Figure>
+          <Figure label="Earned by the vault">
+            {formatUsdc(figures.vaultIncome)} {m}
+          </Figure>
+          <Figure label="Paid to traders">
+            {formatUsdc(figures.vaultPaid)} {m}
+          </Figure>
         </dl>
       </section>
     </>
@@ -109,7 +127,8 @@ export function VaultDetail({ factory, market }: { factory: Address; market: Add
       <div className={styles.page}>
         {back}
         <p className={ui.empty} role="status">
-          Reading this vault from {CHAIN_LABEL}&hellip;
+          Reading this vault from <ChainLabel />
+          &hellip;
         </p>
       </div>
     );
@@ -119,7 +138,9 @@ export function VaultDetail({ factory, market }: { factory: Address; market: Add
       <div className={styles.page}>
         {back}
         <div className={ui.empty} role="alert">
-          <p>{CHAIN_LABEL} did not answer. This vault loads as soon as it does.</p>
+          <p>
+            <ChainLabel /> did not answer. This vault loads as soon as it does.
+          </p>
           <button type="button" className={ui.buttonQuiet} onClick={() => void vault.refetch()}>
             Try again
           </button>

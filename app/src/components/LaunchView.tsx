@@ -14,17 +14,18 @@ import { PreviewEmpty } from "./PreviewEmpty";
 import { TierTable } from "./TierTable";
 import styles from "./VaultView.module.css";
 import ui from "./ui.module.css";
-import { CHAIN_LABEL, DEPLOYMENT_LABEL } from "@/lib/network";
+import { ChainLabel, DeploymentLabel } from "@/components/NetworkName";
+import { useMarginSymbol } from "@/hooks/useMarginToken";
 
-const STEPS = [
-  "Find the token's USDC pool.",
+const steps = (stable: string) => [
+  `Find the token's ${stable} pool.`,
   "Register the pool, so the factory starts watching it.",
   "Wait out the tier's watch period while the pool builds price history.",
   "Pick a tier the pool qualifies for and stake the tier's minimum to launch.",
 ];
 
 /**
- * Launch a market: find a token's USDC pool, register it, wait for a tier to qualify, then
+ * Launch a market: find a token's margin-token pool, register it, wait for a tier to qualify, then
  * launch with the creator stake. `?token=` or `?pool=` in the link picks the token.
  */
 export function LaunchView({
@@ -34,16 +35,17 @@ export function LaunchView({
   factory: Address | null;
   launcher: Address | null;
 }) {
+  const m = useMarginSymbol();
   return (
     <div className={styles.page}>
       <header className={styles.head}>
         <h1>Launch a market</h1>
         <p className={styles.lede}>
-          Anyone can launch a perpetual market for a token with a USDC pool on Elysium. The launch
-          takes four steps:
+          Anyone can launch a perpetual market for a token with a {m} pool on <ChainLabel />. The
+          launch takes four steps:
         </p>
         <ol className={styles.lossOrder}>
-          {STEPS.map((step) => (
+          {steps(m).map((step) => (
             <li key={step}>{step}</li>
           ))}
         </ol>
@@ -52,8 +54,8 @@ export function LaunchView({
         <section aria-labelledby="token-title" className={styles.section}>
           <h2 id="token-title">Token</h2>
           <PreviewEmpty>
-            Launching opens when {DEPLOYMENT_LABEL} goes live. You will paste a token address here
-            and see its USDC pools, each with the step it is at.
+            Launching opens when <DeploymentLabel /> goes live. You will paste a token address here
+            and see its {m} pools, each with the step it is at.
           </PreviewEmpty>
         </section>
       ) : (
@@ -65,6 +67,7 @@ export function LaunchView({
 }
 
 function LiveLaunch({ factory, launcher }: { factory: Address; launcher: Address | null }) {
+  const m = useMarginSymbol();
   const params = useSearchParams();
   const router = useRouter();
   const pathname = usePathname();
@@ -141,11 +144,13 @@ function LiveLaunch({ factory, launcher }: { factory: Address; launcher: Address
       {token &&
         (found.isPending ? (
           <p className={ui.hint} role="status">
-            Looking for USDC pools of {shortAddress(token)}&hellip;
+            Looking for {m} pools of {shortAddress(token)}&hellip;
           </p>
         ) : found.isError ? (
           <div className={ui.empty} role="alert">
-            <p>{CHAIN_LABEL} did not answer. The pools load as soon as it does.</p>
+            <p>
+              <ChainLabel /> did not answer. The pools load as soon as it does.
+            </p>
             <button type="button" className={ui.buttonQuiet} onClick={() => void found.refetch()}>
               Try again
             </button>
@@ -164,7 +169,7 @@ function LiveLaunch({ factory, launcher }: { factory: Address; launcher: Address
             </p>
             {found.data.pools.length === 0 ? (
               <p className={ui.empty}>
-                This token has no USDC pool on the Uniswap v3 factory the market factory accepts. A
+                This token has no {m} pool on the Uniswap v3 factory the market factory accepts. A
                 pool needs to exist, with liquidity, before a market can launch on it.
               </p>
             ) : (

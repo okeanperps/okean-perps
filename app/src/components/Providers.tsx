@@ -1,11 +1,27 @@
 "use client";
 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import dynamic from "next/dynamic";
 import { useEffect, useState, type ReactNode } from "react";
+import type { Address } from "viem";
+import type { NetworkKey } from "@/lib/network";
 import { connectedBefore } from "@/lib/walletLoader";
 import { startWallet } from "@/hooks/useWallet";
 
-export function Providers({ children }: { children: ReactNode }) {
+// The margin token is read with the chain code, which loads after the page.
+const MarginTokenReader = dynamic(
+  () => import("./MarginTokenReader").then((m) => m.MarginTokenReader),
+  { ssr: false },
+);
+
+export function Providers({
+  children,
+  factories = {},
+}: {
+  children: ReactNode;
+  /** Each network's market factory, whose margin token every page names. */
+  factories?: Partial<Record<NetworkKey, Address | null>>;
+}) {
   const [queryClient] = useState(
     () =>
       new QueryClient({
@@ -21,5 +37,11 @@ export function Providers({ children }: { children: ReactNode }) {
     if (connectedBefore()) startWallet();
   }, []);
 
-  return <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>;
+  const deployed = Object.values(factories).some(Boolean);
+  return (
+    <QueryClientProvider client={queryClient}>
+      {deployed && <MarginTokenReader factories={factories} />}
+      {children}
+    </QueryClientProvider>
+  );
 }

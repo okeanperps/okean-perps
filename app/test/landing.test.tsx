@@ -1,7 +1,7 @@
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("@/lib/contracts", () => ({ deployments: null, factoryAddress: null }));
+vi.mock("@/lib/contracts", async () => (await import("./fixtures")).noContractsModule());
 
 import HomePage from "@/app/page";
 import { LOSS_STEPS } from "@/components/landing/LossWaterfall";
@@ -9,6 +9,7 @@ import { OceanHero } from "@/components/landing/OceanHero";
 import { OceanStatic } from "@/components/landing/OceanStatic";
 import { WordCycle } from "@/components/landing/WordCycle";
 import { crestLine, depthAlpha, dotSize, gridFor, oceanPoints, waveHeight } from "@/lib/ocean";
+import { marginTokenRead } from "./fixtures";
 
 function motion(reduced: boolean) {
   window.matchMedia = ((query: string) => ({
@@ -156,15 +157,26 @@ describe("landing page", () => {
     expect(document.querySelector("canvas")).toBeNull();
   });
 
-  it("states the four facts in the strip", () => {
+  it("states the four facts in the strip, naming the margin token once it is read", () => {
     motion(true);
     render(<HomePage />);
     const strip = screen.getByRole("list", { name: "At a glance" });
-    expect(
+    const facts = () =>
       within(strip)
         .getAllByRole("listitem")
-        .map((li) => li.textContent),
-    ).toEqual(["USDC margin", "2 preset tiers", "30-min time-averaged prices", "No admin keys"]);
+        .map((li) => li.textContent);
+    // Before the factory has been read, nothing names a token it may not use.
+    expect(facts()).toEqual([
+      "Stablecoin margin",
+      "2 preset tiers",
+      "30-min time-averaged prices",
+      "No admin keys",
+    ]);
+    act(() => void marginTokenRead("tUSDC"));
+    expect(facts()[0]).toBe("tUSDC margin");
+    expect(screen.getByText(/^Launch a market on a token’s/, { selector: "p" }).textContent).toBe(
+      "Launch a market on a token’s tUSDC pool, or trade one long or short with tUSDC margin.",
+    );
   });
 
   it("shows losses in the contracts' order", () => {

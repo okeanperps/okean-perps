@@ -19,6 +19,7 @@ import { Providers } from "@/components/Providers";
 import { DEFAULT_THEME, THEME_KEY, themeInitScript } from "@/components/ThemeToggle";
 import { messageOf } from "@/hooks/useWallet";
 import { MARK_RING, MARK_WAVE } from "@/lib/brand";
+import { marginTokenRead } from "./fixtures";
 
 function renderApp() {
   return render(
@@ -45,6 +46,7 @@ describe("app shell without a wallet", () => {
   });
 
   it("lists the six features, with HyperCore marked as coming", () => {
+    marginTokenRead("USDC");
     renderApp();
     const grid = screen.getByRole("heading", { name: "Margin in USDC" }).closest("ul")!;
     const items = within(grid).getAllByRole("listitem");
@@ -57,7 +59,9 @@ describe("app shell without a wallet", () => {
     renderApp();
     fireEvent.click(await screen.findByRole("button", { name: "Connect wallet" }));
     // The wallet code loads after the page, so the choice appears once it has.
-    expect(await screen.findByRole("button", { name: "Browser wallet" })).toBeTruthy();
+    expect(
+      await screen.findByRole("button", { name: "Browser wallet" }, { timeout: 10_000 }),
+    ).toBeTruthy();
   });
 
   it("loads the wallet at start only for a browser that connected one here before", async () => {

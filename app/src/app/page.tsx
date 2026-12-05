@@ -5,9 +5,18 @@ import { OceanHero } from "@/components/landing/OceanHero";
 import { PriceCapDiagram } from "@/components/landing/PriceCapDiagram";
 import { Reveal } from "@/components/landing/Reveal";
 import styles from "@/components/landing/landing.module.css";
-import { factoryAddress } from "@/lib/contracts";
+import { PerNetwork } from "@/components/perNetwork";
+import { Stable } from "@/components/Stable";
+import { factoryFor } from "@/lib/contracts";
 
-const FACTS = ["USDC margin", "2 preset tiers", "30-min time-averaged prices", "No admin keys"];
+const FACTS = [
+  <>
+    <Stable capital /> margin
+  </>,
+  "2 preset tiers",
+  "30-min time-averaged prices",
+  "No admin keys",
+];
 
 function SectionHead({
   id,
@@ -35,8 +44,8 @@ export default function HomePage() {
       <OceanHero />
 
       <ul className={`num ${styles.strip}`} aria-label="At a glance">
-        {FACTS.map((fact) => (
-          <li key={fact}>{fact}</li>
+        {FACTS.map((fact, i) => (
+          <li key={i}>{fact}</li>
         ))}
       </ul>
 
@@ -82,7 +91,7 @@ export default function HomePage() {
         </Reveal>
 
         <Reveal as="div" className={styles.markets}>
-          <HomeMarkets factory={factoryAddress} />
+          <PerNetwork render={(network) => <HomeMarkets factory={factoryFor(network.KEY)} />} />
         </Reveal>
 
         <Reveal labelledBy="faq-title">

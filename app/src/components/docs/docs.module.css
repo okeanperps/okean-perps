@@ -124,6 +124,70 @@
   overflow-wrap: anywhere;
 }
 
+/* Networks and contracts: one table per network. */
+.networks {
+  display: grid;
+  gap: 1.5rem;
+}
+
+.networkWrap {
+  min-width: 0;
+}
+
+.networkTable {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--bg-raised);
+}
+
+.networkTable caption {
+  padding: 0 0 0.5rem;
+  font-weight: 600;
+  text-align: left;
+}
+
+.networkTable th,
+.networkTable td {
+  padding: 0.7rem 1rem;
+  border-top: 1px solid var(--line);
+  text-align: left;
+  vertical-align: baseline;
+}
+
+.networkTable tr:first-child > * {
+  border-top: 0;
+}
+
+.networkTable th {
+  width: 11rem;
+  color: var(--ink-muted);
+  font-size: 0.88rem;
+  font-weight: 400;
+}
+
+.networkTable td {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 639px) {
+  .networkTable tbody,
+  .networkTable tr,
+  .networkTable th,
+  .networkTable td {
+    display: block;
+    width: auto;
+  }
+
+  .networkTable td {
+    padding-top: 0;
+    border-top: 0;
+  }
+}
+
 /* Contents: a folding list above the text on narrow screens. */
 .toc {
   display: grid;

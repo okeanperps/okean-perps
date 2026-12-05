@@ -9,7 +9,8 @@ import {
   testTokenLauncherAbi,
   testUsdcAbi,
 } from "@/generated/abis";
-import { elysium } from "./chain";
+import { currentMarginToken, MARGIN_DECIMALS, supportedMarginToken } from "./marginToken";
+import { selectedNetwork } from "./selectedNetwork";
 import { loadWallet } from "./walletLoader";
 
 /** Market functions, plus the USDC token's errors so a failed transfer inside them decodes. */
@@ -26,7 +27,23 @@ export const factoryAbi = [...marketFactoryAbi, ...usdcErrors] as const;
 /** Launcher functions, plus the USDC token's errors for the launch payment. */
 export const launcherAbi = [...testTokenLauncherAbi, ...usdcErrors] as const;
 
-const chainId = elysium.id;
+/**
+ * The chain a write goes to: the selected network's. Amounts are typed and shown with the
+ * decimals every market uses, so nothing is sent until the margin token read from the factory
+ * agrees.
+ */
+function writeChain(): number {
+  const token = currentMarginToken();
+  if (token === null) {
+    throw new Error("The margin token has not been read from the market factory yet. Try again.");
+  }
+  if (!supportedMarginToken(token)) {
+    throw new Error(
+      `${token.symbol} reports ${token.decimals} decimals, but markets use ${MARGIN_DECIMALS}, so this site sends nothing on this network.`,
+    );
+  }
+  return selectedNetwork().CHAIN_ID;
+}
 
 /** Most a close may fill worse than its simulated price, in basis points. */
 export const CLOSE_SLIPPAGE_BPS = 100n;
@@ -34,7 +51,7 @@ export const CLOSE_SLIPPAGE_BPS = 100n;
 export async function approveUsdc(usdc: Address, spender: Address, amount: bigint): Promise<Hash> {
   const { config, core } = await loadWallet();
   const { request } = await core.simulateContract(config, {
-    chainId,
+    chainId: writeChain(),
     address: usdc,
     abi: testUsdcAbi,
     functionName: "approve",
@@ -46,7 +63,7 @@ export async function approveUsdc(usdc: Address, spender: Address, amount: bigin
 export async function depositMargin(market: Address, amount: bigint): Promise<Hash> {
   const { config, core } = await loadWallet();
   const { request } = await core.simulateContract(config, {
-    chainId,
+    chainId: writeChain(),
     address: market,
     abi: marketAbi,
     functionName: "depositMargin",
@@ -58,7 +75,7 @@ export async function depositMargin(market: Address, amount: bigint): Promise<Ha
 export async function withdrawMargin(market: Address, amount: bigint): Promise<Hash> {
   const { config, core } = await loadWallet();
   const { request } = await core.simulateContract(config, {
-    chainId,
+    chainId: writeChain(),
     address: market,
     abi: marketAbi,
     functionName: "withdrawMargin",
@@ -70,7 +87,7 @@ export async function withdrawMargin(market: Address, amount: bigint): Promise<H
 export async function closePosition(market: Address, limitPrice: bigint): Promise<Hash> {
   const { config, core } = await loadWallet();
   const { request } = await core.simulateContract(config, {
-    chainId,
+    chainId: writeChain(),
     address: market,
     abi: marketAbi,
     functionName: "close",
@@ -117,7 +134,7 @@ export async function previewClose(
 export async function depositLiquidity(market: Address, amount: bigint): Promise<Hash> {
   const { config, core } = await loadWallet();
   const { request } = await core.simulateContract(config, {
-    chainId,
+    chainId: writeChain(),
     address: market,
     abi: marketAbi,
     functionName: "depositLiquidity",
@@ -130,7 +147,7 @@ export async function depositLiquidity(market: Address, amount: bigint): Promise
 export async function requestWithdrawal(market: Address, shares: bigint): Promise<Hash> {
   const { config, core } = await loadWallet();
   const { request } = await core.simulateContract(config, {
-    chainId,
+    chainId: writeChain(),
     address: market,
     abi: marketAbi,
     functionName: "requestWithdrawal",
@@ -142,7 +159,7 @@ export async function requestWithdrawal(market: Address, shares: bigint): Promis
 export async function withdrawLiquidity(market: Address): Promise<Hash> {
   const { config, core } = await loadWallet();
   const { request } = await core.simulateContract(config, {
-    chainId,
+    chainId: writeChain(),
     address: market,
     abi: marketAbi,
     functionName: "withdrawLiquidity",
@@ -154,7 +171,7 @@ export async function withdrawLiquidity(market: Address): Promise<Hash> {
 export async function startWindDown(market: Address): Promise<Hash> {
   const { config, core } = await loadWallet();
   const { request } = await core.simulateContract(config, {
-    chainId,
+    chainId: writeChain(),
     address: market,
     abi: marketAbi,
     functionName: "startWindDown",
@@ -166,7 +183,7 @@ export async function startWindDown(market: Address): Promise<Hash> {
 export async function closeExpired(market: Address, account: Address): Promise<Hash> {
   const { config, core } = await loadWallet();
   const { request } = await core.simulateContract(config, {
-    chainId,
+    chainId: writeChain(),
     address: market,
     abi: marketAbi,
     functionName: "closeExpired",
@@ -179,7 +196,7 @@ export async function closeExpired(market: Address, account: Address): Promise<H
 export async function openTrade(market: Address, sizeDelta: bigint, limit: bigint): Promise<Hash> {
   const { config, core } = await loadWallet();
   const { request } = await core.simulateContract(config, {
-    chainId,
+    chainId: writeChain(),
     address: market,
     abi: marketAbi,
     functionName: "trade",
@@ -231,7 +248,7 @@ export async function registerPool(
 ): Promise<Hash> {
   const { config, core } = await loadWallet();
   const { request } = await core.simulateContract(config, {
-    chainId,
+    chainId: writeChain(),
     address: factory,
     abi: factoryAbi,
     functionName: "registerPool",
@@ -249,7 +266,7 @@ export async function createMarket(
 ): Promise<Hash> {
   const { config, core } = await loadWallet();
   const { request } = await core.simulateContract(config, {
-    chainId,
+    chainId: writeChain(),
     address: factory,
     abi: factoryAbi,
     functionName: "createMarket",
@@ -262,7 +279,7 @@ export async function createMarket(
 export async function claimTestUsdc(usdc: Address): Promise<Hash> {
   const { config, core } = await loadWallet();
   const { request } = await core.simulateContract(config, {
-    chainId,
+    chainId: writeChain(),
     address: usdc,
     abi: testUsdcAbi,
     functionName: "claim",
@@ -274,7 +291,7 @@ export async function claimTestUsdc(usdc: Address): Promise<Hash> {
 export async function launchTestToken(launcher: Address): Promise<Hash> {
   const { config, core } = await loadWallet();
   const { request } = await core.simulateContract(config, {
-    chainId,
+    chainId: writeChain(),
     address: launcher,
     abi: launcherAbi,
     functionName: "launch",

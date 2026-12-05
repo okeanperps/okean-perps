@@ -2,7 +2,7 @@
 
 import dynamic from "next/dynamic";
 import type { Address } from "viem";
-import { CHAIN_LABEL } from "@/lib/network";
+import { ChainLabel } from "@/components/NetworkName";
 import { MarketsPreview } from "../MarketsPreview";
 import styles from "../MarketsSection.module.css";
 
@@ -14,7 +14,8 @@ const MarketsSection = dynamic(() => import("../MarketsSection").then((m) => m.M
         <h2 id="markets-title">Markets</h2>
       </div>
       <p className={styles.panel} role="status">
-        Reading markets from {CHAIN_LABEL}&hellip;
+        Reading markets from <ChainLabel />
+        &hellip;
       </p>
     </section>
   ),

@@ -8,7 +8,7 @@ import { VaultList } from "./VaultList";
 import { VaultsHead } from "./VaultsHead";
 import styles from "./VaultView.module.css";
 import ui from "./ui.module.css";
-import { DEPLOYMENT_LABEL } from "@/lib/network";
+import { DeploymentLabel } from "@/components/NetworkName";
 
 /**
  * Every vault, or one market's vault when the link names it with `?market=`. A preview build has
@@ -20,8 +20,8 @@ export function VaultsView({ factory }: { factory: Address | null }) {
       <div className={styles.page}>
         <VaultsHead />
         <PreviewEmpty>
-          Vaults open when {DEPLOYMENT_LABEL} goes live. Each market launched then has a vault here,
-          with its capital, insurance and share value, and deposits and withdrawals.
+          Vaults open when <DeploymentLabel /> goes live. Each market launched then has a vault
+          here, with its capital, insurance and share value, and deposits and withdrawals.
         </PreviewEmpty>
       </div>
     );

@@ -6,7 +6,7 @@ import { TradeView } from "@/components/TradeView";
 import type { AccountPosition } from "@/lib/account";
 import type { Candle } from "@/lib/indexer";
 import type { TradeMarket } from "@/lib/trade";
-import { marketRow, randomAddress, USDC, WAD } from "./fixtures";
+import { marketRow, randomAddress, USDC, WAD, marginTokenRead } from "./fixtures";
 
 const state: {
   query: string;
@@ -142,6 +142,8 @@ function show(market = tradeMarket()) {
 const me = randomAddress();
 
 beforeEach(() => {
+  // The margin token as the testnet factory names it, once the page has read it.
+  marginTokenRead("USDC");
   previewCalls.length = 0;
   state.connection = { status: "connected", address: me };
   state.account = { isPending: false, data: { position: null, backer: false } };

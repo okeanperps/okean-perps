@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { PortfolioView } from "@/components/PortfolioView";
 import type { AccountPosition, AccountState } from "@/lib/account";
 import type { MarketInfo } from "@/lib/markets";
-import { randomAddress, USDC, WAD } from "./fixtures";
+import { randomAddress, USDC, WAD, marginTokenRead } from "./fixtures";
 
 const push = vi.fn();
 const state: {
@@ -96,6 +96,8 @@ function show(account: Partial<AccountState> = {}) {
 const me = randomAddress();
 
 beforeEach(() => {
+  // The margin token as the testnet factory names it, once the page has read it.
+  marginTokenRead("USDC");
   push.mockReset();
   state.query = "";
   state.connection = { status: "connected", address: me };

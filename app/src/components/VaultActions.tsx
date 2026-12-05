@@ -18,6 +18,7 @@ import {
 import { requestText } from "./LiquidityList";
 import { TxStatus } from "./TxStatus";
 import ui from "./ui.module.css";
+import { useMarginSymbol } from "@/hooks/useMarginToken";
 
 interface Props {
   market: Address;
@@ -82,12 +83,13 @@ function AmountField({
 }
 
 function DepositForm({ market, account, usdc, figures }: Omit<Props, "mine" | "now">) {
+  const m = useMarginSymbol();
   const [text, setText] = useState("");
   const [touched, setTouched] = useState(false);
   const tx = useTransaction();
   const funds = useUsdcFunds(usdc, account, market);
 
-  const parsed = parseUsdcInput(text, funds.data?.balance);
+  const parsed = parseUsdcInput(text, funds.data?.balance, m);
   const shares = parsed.ok ? sharesForDeposit(parsed.value, figures) : null;
   const needsApproval =
     parsed.ok && funds.data !== undefined && funds.data.allowance < parsed.value;
@@ -98,7 +100,7 @@ function DepositForm({ market, account, usdc, figures }: Omit<Props, "mine" | "n
       send: () => depositLiquidity(market, amount),
     };
     return needsApproval && usdc
-      ? [{ label: "Allow USDC", send: () => approveUsdc(usdc, market, amount) }, deposit]
+      ? [{ label: `Allow ${m}`, send: () => approveUsdc(usdc, market, amount) }, deposit]
       : [deposit];
   }
 
@@ -115,7 +117,7 @@ function DepositForm({ market, account, usdc, figures }: Omit<Props, "mine" | "n
   return (
     <form className={ui.panel} onSubmit={submit} noValidate aria-label="Deposit liquidity">
       <AmountField
-        label="Deposit (USDC)"
+        label={`Deposit (${m})`}
         text={text}
         setText={setText}
         max={funds.data?.balance}
@@ -123,12 +125,12 @@ function DepositForm({ market, account, usdc, figures }: Omit<Props, "mine" | "n
         hint={
           <>
             {funds.data
-              ? `Wallet balance: ${formatUsdc(funds.data.balance)} USDC.`
-              : "Reading your USDC balance…"}
+              ? `Wallet balance: ${formatUsdc(funds.data.balance)} ${m}.`
+              : `Reading your ${m} balance…`}
             {shares !== null && ` You would get about ${formatShares(shares)} shares.`}
             {writeOffPending(figures) &&
-              ` This vault's liquidity has fallen to zero, so the ${formatShares(figures.totalShares)} shares issued are worth nothing. They are written off when this deposit goes in, and it gets one share per USDC.`}
-            {needsApproval && " You will first allow the market to take this amount of USDC."}
+              ` This vault's liquidity has fallen to zero, so the ${formatShares(figures.totalShares)} shares issued are worth nothing. They are written off when this deposit goes in, and it gets one share per ${m}.`}
+            {needsApproval && ` You will first allow the market to take this amount of ${m}.`}
           </>
         }
       />
@@ -200,18 +202,25 @@ function RequestForm({ market, mine }: Pick<Props, "market" | "mine">) {
 }
 
 function WithdrawNow({ market, figures, mine }: Pick<Props, "market" | "figures" | "mine">) {
+  const m = useMarginSymbol();
   const tx = useTransaction();
   const { value, payout, capped } = withdrawalPayout(mine.request!.shares, figures);
   return (
     <div className={ui.panel}>
       <p>
-        Withdrawing now pays about <span className="num">{formatUsdc(payout)} USDC</span>
+        Withdrawing now pays about{" "}
+        <span className="num">
+          {formatUsdc(payout)} {m}
+        </span>
         {capped && (
           <>
             {" "}
-            of the <span className="num">{formatUsdc(value)} USDC</span> these shares are worth. The
-            rest is backing open positions; its shares stay requested until the window closes, and
-            can be taken as positions close
+            of the{" "}
+            <span className="num">
+              {formatUsdc(value)} {m}
+            </span>{" "}
+            these shares are worth. The rest is backing open positions; its shares stay requested
+            until the window closes, and can be taken as positions close
           </>
         )}
         .
@@ -235,6 +244,7 @@ function WithdrawNow({ market, figures, mine }: Pick<Props, "market" | "figures"
 
 /** The connected account's shares in one vault, with deposit and the two-step withdrawal. */
 export function VaultActions(props: Props) {
+  const m = useMarginSymbol();
   const { mine, now, figures } = props;
   const trades = mine.margin !== 0n || mine.size !== 0n;
   const requestState = mine.request ? requestStatus(mine.request, now) : null;
@@ -248,7 +258,9 @@ export function VaultActions(props: Props) {
         </div>
         <div>
           <dt>Value at withdrawal price</dt>
-          <dd>{formatUsdc(mine.value)} USDC</dd>
+          <dd>
+            {formatUsdc(mine.value)} {m}
+          </dd>
         </div>
       </dl>
       {mine.request && <p className={ui.status}>{requestText(mine.request, now)}</p>}

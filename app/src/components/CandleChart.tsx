@@ -4,6 +4,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import type { Candle } from "@/lib/indexer";
 import { formatPrice, formatUsdc, formatUtc } from "@/lib/format";
 import styles from "./LineChart.module.css";
+import { useMarginSymbol } from "@/hooks/useMarginToken";
 
 const HEIGHT = 260;
 const PAD = { top: 14, right: 16, bottom: 28, left: 84 };
@@ -15,6 +16,7 @@ const WAD = 1e18;
  * and the same figures are in a table.
  */
 export function CandleChart({ title, candles }: { title: string; candles: readonly Candle[] }) {
+  const m = useMarginSymbol();
   const wrapRef = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(720);
   const [active, setActive] = useState<number | null>(null);
@@ -164,7 +166,9 @@ export function CandleChart({ title, candles }: { title: string; candles: readon
             <span className="num">
               L {formatPrice(BigInt(shown.candle.low))} C {formatPrice(BigInt(shown.candle.close))}
             </span>
-            <span className="num">Volume {formatUsdc(BigInt(shown.candle.volume))} USDC</span>
+            <span className="num">
+              Volume {formatUsdc(BigInt(shown.candle.volume))} {m}
+            </span>
           </p>
         )}
       </div>
@@ -183,7 +187,7 @@ export function CandleChart({ title, candles }: { title: string; candles: readon
               <th scope="col">High</th>
               <th scope="col">Low</th>
               <th scope="col">Close</th>
-              <th scope="col">Volume (USDC)</th>
+              <th scope="col">Volume ({m})</th>
             </tr>
           </thead>
           <tbody>

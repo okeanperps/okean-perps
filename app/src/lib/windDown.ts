@@ -7,6 +7,7 @@
 import type { Address, PublicClient } from "viem";
 import { perpMarketAbi } from "@/generated/abis";
 import { getMarketTradesPage, type Trade } from "./indexer";
+import { DEFAULT_NETWORK, type NetworkKey } from "./network";
 
 /**
  * When anyone may start closing the positions left (UTC seconds), or null while the market is
@@ -71,13 +72,14 @@ export async function findOpenAccounts(
   client: PublicClient,
   market: Address,
   signal?: AbortSignal,
+  network: NetworkKey = DEFAULT_NETWORK,
 ): Promise<OpenAccounts> {
   const seen = new Set<string>();
   const candidates: Address[] = [];
   let cursor: string | null = null;
   let pages = 0;
   do {
-    const page = await getMarketTradesPage(market, cursor, signal);
+    const page = await getMarketTradesPage(market, cursor, signal, network);
     candidates.push(...openAccountsFromTrades(page.trades, seen));
     cursor = page.nextCursor;
     pages += 1;

@@ -3,7 +3,8 @@
 import { AppLink as Link } from "@/components/AppLink";
 import dynamic from "next/dynamic";
 import { useCallback, useEffect, useState } from "react";
-import { IS_TESTNET } from "@/lib/network";
+import { CHAINS_LABEL, IS_TESTNET } from "@/lib/network";
+import { Stable } from "../Stable";
 import { Pill } from "../Pill";
 import { OceanStatic } from "./OceanStatic";
 import { useReducedMotion } from "./useReducedMotion";
@@ -62,19 +63,20 @@ export function OceanHero() {
       <div className={styles.heroText}>
         <div className={styles.pills}>
           {IS_TESTNET && <Pill tone="accent">Testnet</Pill>}
-          <Pill>Built on Elysium</Pill>
+          <Pill>Built on {CHAINS_LABEL}</Pill>
         </div>
         <h1 id="hero-title" className={styles.headline}>
           <span className={styles.visuallyHidden}>
-            Perpetuals for every {HERO_WORDS.slice(0, -1).join(", ")} and {HERO_WORDS.at(-1)} on
-            Elysium
+            Perpetuals for every {HERO_WORDS.slice(0, -1).join(", ")} and {HERO_WORDS.at(-1)} on{" "}
+            {CHAINS_LABEL}
           </span>
           <span aria-hidden="true">
-            Perpetuals for every <WordCycle /> on Elysium
+            Perpetuals for every <WordCycle /> on {CHAINS_LABEL}
           </span>
         </h1>
         <p className={styles.subhead}>
-          Launch a market on a token&rsquo;s USDC pool, or trade one long or short with USDC margin.
+          Launch a market on a token&rsquo;s <Stable /> pool, or trade one long or short with{" "}
+          <Stable /> margin.
         </p>
         <div className={styles.ctas}>
           <Link href="/trade/" className={styles.ctaPrimary}>

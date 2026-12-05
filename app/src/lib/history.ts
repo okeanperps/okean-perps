@@ -4,6 +4,7 @@
  */
 import { formatPrice, formatSignedUsdc, formatSize, formatUsdc, formatUtc } from "./format";
 import type { AccountEvent, AccountEventType } from "./indexer";
+import { currentMarginSymbol } from "./marginToken";
 
 export const EVENT_LABEL: Record<AccountEventType, string> = {
   trade: "Trade",
@@ -29,7 +30,8 @@ function abs(value: bigint) {
   return value < 0n ? -value : value;
 }
 
-export function describeEvent(event: AccountEvent): string {
+/** One history event in words, with amounts named by `symbol` (the selected network's margin token unless given). */
+export function describeEvent(event: AccountEvent, symbol: string = currentMarginSymbol()): string {
   const d = event.data;
   const parts: string[] = [];
   switch (event.type) {
@@ -39,7 +41,7 @@ export function describeEvent(event: AccountEvent): string {
       const pnl = int(d, "realizedPnl");
       if (size !== null) parts.push(`${size > 0n ? "Bought" : "Sold"} ${formatSize(abs(size))}`);
       if (fill !== null) parts.push(`at ${formatPrice(fill)}`);
-      if (pnl !== null && pnl !== 0n) parts.push(`PnL ${formatSignedUsdc(pnl)} USDC`);
+      if (pnl !== null && pnl !== 0n) parts.push(`PnL ${formatSignedUsdc(pnl)} ${symbol}`);
       break;
     }
     case "liquidation": {
@@ -55,7 +57,9 @@ export function describeEvent(event: AccountEvent): string {
       const owed = int(d, "owed");
       if (owed !== null) {
         parts.push(
-          owed > 0n ? `Paid ${formatUsdc(owed)} USDC` : `Received ${formatUsdc(-owed)} USDC`,
+          owed > 0n
+            ? `Paid ${formatUsdc(owed)} ${symbol}`
+            : `Received ${formatUsdc(-owed)} ${symbol}`,
         );
       }
       break;
@@ -69,13 +73,13 @@ export function describeEvent(event: AccountEvent): string {
       const owed = int(d, "owed");
       const paid = int(d, "paid");
       if (owed !== null && paid !== null) {
-        parts.push(`${formatUsdc(paid)} of ${formatUsdc(owed)} USDC paid`);
+        parts.push(`${formatUsdc(paid)} of ${formatUsdc(owed)} ${symbol} paid`);
       }
       break;
     }
     default: {
       const amount = int(d, "amount");
-      if (amount !== null) parts.push(`${formatUsdc(amount)} USDC`);
+      if (amount !== null) parts.push(`${formatUsdc(amount)} ${symbol}`);
     }
   }
   return parts.join(" ");

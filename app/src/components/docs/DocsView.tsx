@@ -1,17 +1,11 @@
 import type { ReactNode } from "react";
 import type { Address } from "viem";
 import { AppLink as Link } from "@/components/AppLink";
-import type { Deployments } from "@/lib/deployments";
-import { DOCS_TERMS as T, percent, span, usdc } from "@/lib/docsTerms";
-import {
-  CHAIN_ID,
-  CHAIN_LABEL,
-  CHAIN_NAME,
-  DEFAULT_RPC_URL,
-  EXPLORER_URL,
-  HAS_TEST_TOOLS,
-} from "@/lib/network";
-import { DocsAddresses } from "./DocsAddresses";
+import type { DeploymentsByNetwork } from "@/lib/deployments";
+import { DOCS_TERMS as T, percent, span, wholeAmount } from "@/lib/docsTerms";
+import { HAS_TEST_TOOLS, NETWORK_KEYS, type NetworkSettings } from "@/lib/network";
+import { Stable } from "../Stable";
+import { DocsNetworks } from "./DocsAddresses";
 import { DocsTierTable } from "./DocsTierTable";
 import { DocsToc } from "./DocsToc";
 import styles from "./docs.module.css";
@@ -28,11 +22,25 @@ const tiers = (
   </a>
 );
 
-/** Every section of the docs, in order. The contents list is built from the same array. */
+/** A whole margin-token amount, named by the token's own symbol. */
+function amount(units: bigint) {
+  return (
+    <>
+      {wholeAmount(units)} <Stable />
+    </>
+  );
+}
+
+/**
+ * Every section of the docs for `network`, in order. The contents list is built from the same
+ * array.
+ */
 export function docsSections(
+  network: NetworkSettings,
   factory: Address | null,
-  deployments: Deployments | null,
+  deployments: DeploymentsByNetwork,
 ): DocsSection[] {
+  const { CHAIN_LABEL, CHAIN_NAME } = network;
   return [
     {
       id: "what",
@@ -40,13 +48,15 @@ export function docsSections(
       body: (
         <>
           <p>
-            Okean Perps lets anyone trade perpetual futures on tokens that have a USDC pool on{" "}
-            {CHAIN_LABEL}. You go long or short with USDC as margin. You never post the token you
-            trade.
+            Okean Perps lets anyone trade perpetual futures on tokens that have a <Stable /> pool on{" "}
+            {CHAIN_LABEL}. You go long or short with <Stable /> as margin. You never post the token
+            you trade.
           </p>
           <p>
-            Each market stands alone. It holds its own USDC, with its own vault and its own
+            Each market stands alone. It holds its own <Stable />, with its own vault and its own
             insurance. Nothing that happens in one market can touch another.
+            {NETWORK_KEYS.length > 1 &&
+              " Each network runs its own markets, and nothing moves between networks."}
           </p>
           <p>
             Anyone can launch a market, but only on one of two preset tiers. Nobody chooses their
@@ -73,54 +83,34 @@ export function docsSections(
             </li>
             <li>
               <strong>The network.</strong> Connect, and the app offers to switch your wallet to{" "}
-              {CHAIN_NAME}, adding it if your wallet does not know it yet. Its details are below.
+              {CHAIN_NAME}, adding it if your wallet does not know it yet. Its details are under{" "}
+              <a href="#contracts">Networks and contracts</a>.
             </li>
             <li>
-              <strong>Gas.</strong> Keep a little HYPE on {CHAIN_LABEL}: it pays for every
-              transaction.
+              <strong>Gas.</strong> Keep a little {network.GAS_TOKEN.symbol} on {CHAIN_LABEL}: it
+              pays for every transaction.
             </li>
             <li>
-              <strong>USDC.</strong>{" "}
+              <strong>
+                <Stable capital />.
+              </strong>{" "}
               {HAS_TEST_TOOLS ? (
                 <>
                   Claim test USDC on the <Link href="/test-tokens/">Test tokens</Link> page. It has
                   no value.
                 </>
               ) : (
-                <>Hold USDC on Elysium. It is the margin of every market.</>
+                <>
+                  Hold <Stable /> on {CHAIN_LABEL}. It is the margin of every market there, as the
+                  market factory names it.
+                </>
               )}
             </li>
             <li>
-              <strong>Margin.</strong> Deposit USDC into a market, then trade. Your wallet first
-              asks you to let that market take the amount. Margin sits in that market only.
+              <strong>Margin.</strong> Deposit <Stable /> into a market, then trade. Your wallet
+              first asks you to let that market take the amount. Margin sits in that market only.
             </li>
           </ol>
-          <dl className={styles.facts}>
-            <div>
-              <dt>Network</dt>
-              <dd>{CHAIN_NAME}</dd>
-            </div>
-            <div>
-              <dt>Chain ID</dt>
-              <dd className="num">{CHAIN_ID}</dd>
-            </div>
-            <div>
-              <dt>RPC</dt>
-              <dd className={`num ${styles.wrap}`}>{DEFAULT_RPC_URL}</dd>
-            </div>
-            <div>
-              <dt>Gas token</dt>
-              <dd>HYPE</dd>
-            </div>
-            <div>
-              <dt>Explorer</dt>
-              <dd className={styles.wrap}>
-                <a href={EXPLORER_URL} target="_blank" rel="noreferrer">
-                  {EXPLORER_URL.replace(/^https:\/\//, "")}
-                </a>
-              </dd>
-            </div>
-          </dl>
         </>
       ),
     },
@@ -130,8 +120,9 @@ export function docsSections(
       body: (
         <>
           <p>
-            <strong>A pinned pool.</strong> Each market is tied to one USDC pool when it launches.
-            The market reads only that pool, and every read checks that it is the same one.
+            <strong>A pinned pool.</strong> Each market is tied to one <Stable /> pool when it
+            launches. The market reads only that pool, and every read checks that it is the same
+            one.
           </p>
           <p>
             <strong>A {span(T.markWindow)} average.</strong> The mark price is the pool&rsquo;s{" "}
@@ -172,7 +163,7 @@ export function docsSections(
             <strong>Fills.</strong> Every fill is at the worse of two prices for you: the mark and
             the {span(T.entryWindow)} average. A buy fills at the higher one and a sell at the
             lower. You set a limit, and a fill worse than it fails with nothing changed. The
-            smallest position is {usdc(T.minPositionNotional)}.
+            smallest position is {amount(T.minPositionNotional)}.
           </p>
           <p>
             <strong>Fees.</strong> Every open and close pays a trading fee of{" "}
@@ -207,8 +198,8 @@ export function docsSections(
           <p>
             <strong>Who can trade.</strong> A market&rsquo;s creator and its liquidity providers can
             never trade in it. Closing and reducing stay open at all times, even outside the entry
-            band and during a wind-down. A reduce must leave at least {usdc(T.minPositionNotional)};
-            below that, close in full.
+            band and during a wind-down. A reduce must leave at least{" "}
+            {amount(T.minPositionNotional)}; below that, close in full.
           </p>
         </>
       ),
@@ -226,18 +217,18 @@ export function docsSections(
           <p>
             <strong>Partial first.</strong> A liquidation cuts the position back until what is left
             holds the liquidation target, {tiers}. It closes in full only when a cut cannot get
-            there, or would leave less than {usdc(T.minPositionNotional)}. The cut fills at your own
-            close price.
+            there, or would leave less than {amount(T.minPositionNotional)}. The cut fills at your
+            own close price.
           </p>
           <p>
             <strong>The fee.</strong> It costs {percent(T.liquidation.feeBps)} of the closed size at
             the mark, from your margin. Half goes to whoever liquidates, up to{" "}
-            {usdc(T.liquidation.bountyCap)}, and the rest to insurance.
+            {amount(T.liquidation.bountyCap)}, and the rest to insurance.
           </p>
           <p>
             <strong>Underwater accounts.</strong> If no margin is left to pay the fee, insurance
             pays the liquidator instead: the fee that was due, at most{" "}
-            {usdc(T.liquidation.underwaterBounty)}, when insurance holds that much.
+            {amount(T.liquidation.underwaterBounty)}, when insurance holds that much.
           </p>
           <p>
             Liquidations use the mark, never a single fill, and they pause when the price is{" "}
@@ -293,11 +284,11 @@ export function docsSections(
             stake first.
           </p>
           <p>
-            <strong>Shares.</strong> Adding USDC gives you shares, which cannot be transferred. The
-            first deposit gets one share per USDC; later ones get shares at the vault&rsquo;s value.
-            A deposit counts traders&rsquo; open profits and losses, and a withdrawal counts only
-            their profits. Deposits need a live price. A trader with margin or a position in a
-            market cannot add liquidity to it.
+            <strong>Shares.</strong> Adding <Stable /> gives you shares, which cannot be
+            transferred. The first deposit gets one share per <Stable />; later ones get shares at
+            the vault&rsquo;s value. A deposit counts traders&rsquo; open profits and losses, and a
+            withdrawal counts only their profits. Deposits need a live price. A trader with margin
+            or a position in a market cannot add liquidity to it.
           </p>
           <p>
             <strong>Cooldown and window.</strong> To withdraw, request it first. After{" "}
@@ -312,7 +303,7 @@ export function docsSections(
           <p>
             <strong>Write-off.</strong> If liquidity falls to zero while shares remain, those shares
             are worth nothing. The next deposit writes them off: they then read as zero, any request
-            for them is dropped, and that deposit gets one share per USDC.
+            for them is dropped, and that deposit gets one share per <Stable />.
           </p>
           <p>
             The creator&rsquo;s stake is withdrawn the same way, with a request, the cooldown and
@@ -328,10 +319,10 @@ export function docsSections(
         <>
           <ol className={styles.steps}>
             <li>
-              <strong>Register the pool.</strong> Anyone can, once per pool. It must be a pool from
-              the Elysium Uniswap v3 factory, with USDC on one side, a token of at most 18 decimals
-              on the other, and a tick spacing of at least {T.minTickSpacing}. You can also pay for
-              the pool to keep more price history.
+              <strong>Register the pool.</strong> Anyone can, once per pool. It must be a pool from{" "}
+              {network.DEX_LABEL}, with <Stable /> on one side, a token of at most 18 decimals on
+              the other, and a tick spacing of at least {T.minTickSpacing}. You can also pay for the
+              pool to keep more price history.
             </li>
             <li>
               <strong>The watch period.</strong> The factory watches the pool from registration for
@@ -347,8 +338,8 @@ export function docsSections(
             </li>
             <li>
               <strong>The stake.</strong> In the same transaction you stake at least the
-              tier&rsquo;s minimum in USDC and become the creator. The market starts with its pool
-              pinned and an open-interest cap set from the pool&rsquo;s depth.
+              tier&rsquo;s minimum in <Stable /> and become the creator. The market starts with its
+              pool pinned and an open-interest cap set from the pool&rsquo;s depth.
             </li>
           </ol>
           <p>
@@ -400,8 +391,8 @@ export function docsSections(
     },
     {
       id: "contracts",
-      title: "Contract addresses",
-      body: <DocsAddresses deployments={deployments} />,
+      title: "Networks and contracts",
+      body: <DocsNetworks deployments={deployments} />,
     },
     {
       id: "risks",
@@ -410,7 +401,7 @@ export function docsSections(
         <>
           <p>
             <strong>Smart contract bugs.</strong> The contracts may contain bugs. A bug could lose
-            some or all of the USDC held in a market.
+            some or all of the <Stable /> held in a market.
           </p>
           <p>
             <strong>Losing all your margin.</strong> Leveraged trading can lose all the margin you
@@ -439,14 +430,20 @@ export function docsSections(
   ];
 }
 
+/**
+ * The docs for `network`: its chain, its stablecoin and its factory's tiers. The networks section
+ * lists every network the site serves, from `deployments`.
+ */
 export function DocsView({
+  network,
   factory,
   deployments,
 }: {
+  network: NetworkSettings;
   factory: Address | null;
-  deployments: Deployments | null;
+  deployments: DeploymentsByNetwork;
 }) {
-  const sections = docsSections(factory, deployments);
+  const sections = docsSections(network, factory, deployments);
   return (
     <div className={styles.layout}>
       <DocsToc sections={sections.map(({ id, title }) => ({ id, title }))} />

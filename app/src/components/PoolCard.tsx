@@ -15,6 +15,7 @@ import { approveUsdc, createMarket, registerPool } from "@/lib/tx";
 import { Pill } from "./Pill";
 import { TxStatus } from "./TxStatus";
 import ui from "./ui.module.css";
+import { useMarginSymbol } from "@/hooks/useMarginToken";
 
 const TIER_NAME: Record<Tier, string> = { guarded: "Guarded", standard: "Standard" };
 
@@ -102,6 +103,7 @@ function CreateForm({
   usdc,
   ready,
 }: Props & { params: Record<Tier, TierParams>; ready: Tier[] }) {
+  const m = useMarginSymbol();
   const stakeId = useId();
   const [tier, setTier] = useState<Tier>(ready[0]!);
   const [text, setText] = useState<string | null>(null);
@@ -110,7 +112,7 @@ function CreateForm({
   const funds = useUsdcFunds(usdc, account, factory);
   const minimum = params[tier].minCreatorStake;
   const stakeText = text ?? usdcToInput(minimum);
-  const parsed = parseUsdcInput(stakeText, funds.data?.balance);
+  const parsed = parseUsdcInput(stakeText, funds.data?.balance, m);
   const belowMinimum = parsed.ok && parsed.value < minimum;
   const needsApproval =
     parsed.ok && funds.data !== undefined && funds.data.allowance < parsed.value;
@@ -121,7 +123,7 @@ function CreateForm({
       send: () => createMarket(factory, pool.address, TIER_INDEX[tier], stake),
     };
     return needsApproval && usdc
-      ? [{ label: "Allow USDC", send: () => approveUsdc(usdc, factory, stake) }, create]
+      ? [{ label: `Allow ${m}`, send: () => approveUsdc(usdc, factory, stake) }, create]
       : [create];
   }
 
@@ -154,7 +156,7 @@ function CreateForm({
         ))}
       </fieldset>
       <div className={ui.field}>
-        <label htmlFor={stakeId}>Creator stake (USDC)</label>
+        <label htmlFor={stakeId}>Creator stake ({m})</label>
         <input
           id={stakeId}
           className={ui.input}
@@ -165,15 +167,14 @@ function CreateForm({
           aria-invalid={touched && (!parsed.ok || belowMinimum)}
         />
         <p className={ui.hint}>
-          At least {formatUsdc(minimum)} USDC on {TIER_NAME[tier]}. The stake takes losses before
-          any liquidity provider, and the market closes to new positions if it falls under the
-          minimum.
-          {funds.data && ` Wallet balance: ${formatUsdc(funds.data.balance)} USDC.`}
-          {needsApproval && " You will first allow the factory to take this amount of USDC."}
+          At least {formatUsdc(minimum)} {m} on {TIER_NAME[tier]}. The stake takes losses before any
+          liquidity provider, and the market closes to new positions if it falls under the minimum.
+          {funds.data && ` Wallet balance: ${formatUsdc(funds.data.balance)} ${m}.`}
+          {needsApproval && ` You will first allow the factory to take this amount of ${m}.`}
         </p>
         {touched && (!parsed.ok || belowMinimum) && (
           <p role="alert" className={ui.error}>
-            {parsed.ok ? `The stake must be at least ${formatUsdc(minimum)} USDC.` : parsed.message}
+            {parsed.ok ? `The stake must be at least ${formatUsdc(minimum)} ${m}.` : parsed.message}
           </p>
         )}
       </div>
@@ -193,6 +194,7 @@ function CreateForm({
 }
 
 function Readiness(props: Props & { registeredAt: bigint }) {
+  const m = useMarginSymbol();
   const { factory, pool, params, now, registeredAt } = props;
   const readiness = useTierReadiness(factory, pool.address, registeredAt, params);
   if (!params || readiness.isPending) {
@@ -226,9 +228,9 @@ function Readiness(props: Props & { registeredAt: bigint }) {
             )}
             {r.moveCost !== null && (
               <p className={ui.hint}>
-                Moving the price 2% costs {formatUsdc(r.moveCost)} USDC (at least{" "}
+                Moving the price 2% costs {formatUsdc(r.moveCost)} {m} (at least{" "}
                 {formatUsdc(params[r.tier].minMoveCost)} needed); the cap per side would be{" "}
-                {formatUsdc(r.maxOpenInterest ?? 0n)} USDC.
+                {formatUsdc(r.maxOpenInterest ?? 0n)} {m}.
               </p>
             )}
             {r.reason && <p className={ui.hint}>{r.reason}</p>}
@@ -242,6 +244,7 @@ function Readiness(props: Props & { registeredAt: bigint }) {
 
 /** One of the token's USDC pools, with the step it is at: register, wait, or launch. */
 export function PoolCard(props: Props) {
+  const m = useMarginSymbol();
   const { pool } = props;
   return (
     <li className={ui.card}>
@@ -254,7 +257,9 @@ export function PoolCard(props: Props) {
           <Pill>Registered</Pill>
         ) : null}
       </div>
-      <p className={ui.hint}>Holds {formatUsdc(pool.usdcBalance)} USDC.</p>
+      <p className={ui.hint}>
+        Holds {formatUsdc(pool.usdcBalance)} {m}.
+      </p>
       {pool.tooFine ? (
         <p className={ui.hint}>
           This fee level&rsquo;s price steps are too fine for a market. Use a pool with a fee of

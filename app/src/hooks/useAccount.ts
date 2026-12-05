@@ -4,13 +4,16 @@ import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import type { Address } from "viem";
 import { marketFactoryAbi, testUsdcAbi } from "@/generated/abis";
 import { readAccount } from "@/lib/account";
-import { publicClient } from "@/lib/client";
+import { clientFor } from "@/lib/client";
+import { useNetwork } from "./useNetwork";
 import { getAccountHistory, indexerConfigured } from "@/lib/indexer";
 
 /** Positions, margin and vault shares of `account` in every market, from the chain. */
 export function useAccountState(factory: Address, account: Address | undefined) {
+  const network = useNetwork().KEY;
+  const publicClient = clientFor(network);
   return useQuery({
-    queryKey: ["chain", "account", factory, account],
+    queryKey: ["chain", network, "account", factory, account],
     queryFn: () => readAccount(publicClient, factory, account!),
     enabled: account !== undefined,
     refetchInterval: 5_000,
@@ -20,8 +23,10 @@ export function useAccountState(factory: Address, account: Address | undefined) 
 
 /** The USDC token the factory's markets use: the factory reports it, so it is never typed in. */
 export function useUsdcAddress(factory: Address) {
+  const network = useNetwork().KEY;
+  const publicClient = clientFor(network);
   return useQuery({
-    queryKey: ["chain", "usdc", factory],
+    queryKey: ["chain", network, "usdc", factory],
     queryFn: () =>
       publicClient.readContract({ address: factory, abi: marketFactoryAbi, functionName: "usdc" }),
     staleTime: Infinity,
@@ -34,8 +39,10 @@ export function useUsdcFunds(
   owner: Address | undefined,
   spender: Address,
 ) {
+  const network = useNetwork().KEY;
+  const publicClient = clientFor(network);
   return useQuery({
-    queryKey: ["chain", "usdcFunds", usdc, owner, spender],
+    queryKey: ["chain", network, "usdcFunds", usdc, owner, spender],
     queryFn: async () => {
       const [balance, allowance] = await Promise.all([
         publicClient.readContract({
@@ -60,10 +67,11 @@ export function useUsdcFunds(
 
 /** `account`'s history from the indexer, newest first, one page at a time. */
 export function useAccountHistory(account: Address | undefined) {
-  const configured = indexerConfigured();
+  const network = useNetwork().KEY;
+  const configured = indexerConfigured(network);
   const query = useInfiniteQuery({
-    queryKey: ["indexer", "history", account],
-    queryFn: ({ pageParam, signal }) => getAccountHistory(account!, pageParam, signal),
+    queryKey: ["indexer", network, "history", account],
+    queryFn: ({ pageParam, signal }) => getAccountHistory(account!, pageParam, signal, network),
     initialPageParam: null as string | null,
     getNextPageParam: (last) => last.nextCursor,
     enabled: configured && account !== undefined,

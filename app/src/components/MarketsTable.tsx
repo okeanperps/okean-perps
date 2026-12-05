@@ -11,7 +11,8 @@ import { Pill } from "./Pill";
 import { PriceStatusPill, TierPill } from "./MarketPills";
 import { WindDownPill } from "./WindDown";
 import styles from "./MarketsTable.module.css";
-import { CHAIN_LABEL } from "@/lib/network";
+import { ChainLabel } from "@/components/NetworkName";
+import { useMarginSymbol } from "@/hooks/useMarginToken";
 
 const NOT_INDEXED = "n/a";
 
@@ -53,10 +54,11 @@ export function MarketsTable({
   views: readonly MarketView[];
   indexerUnavailable: boolean;
 }) {
+  const m = useMarginSymbol();
   return (
     <table className={styles.table}>
       <caption className={styles.visuallyHidden}>
-        Markets on {CHAIN_LABEL}, with prices and amounts in USDC
+        Markets on <ChainLabel />, with prices and amounts in {m}
       </caption>
       <thead>
         <tr>

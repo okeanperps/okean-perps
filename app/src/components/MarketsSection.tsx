@@ -7,7 +7,7 @@ import { arrangeMarkets, joinIndexed, replacedCount, type MarketSort } from "@/l
 import { MarketsPreview } from "./MarketsPreview";
 import { MarketsTable } from "./MarketsTable";
 import styles from "./MarketsSection.module.css";
-import { CHAIN_LABEL } from "@/lib/network";
+import { ChainLabel } from "@/components/NetworkName";
 
 export function MarketsSection({ factory }: { factory: Address | null }) {
   if (factory === null) return <MarketsPreview />;
@@ -68,11 +68,14 @@ function LiveMarkets({ factory }: { factory: Address }) {
 
       {chain.isPending ? (
         <p className={styles.panel} role="status">
-          Reading markets from {CHAIN_LABEL}&hellip;
+          Reading markets from <ChainLabel />
+          &hellip;
         </p>
       ) : chain.isError && !chain.data ? (
         <div className={styles.panel} role="alert">
-          <p>{CHAIN_LABEL} did not answer. The list loads as soon as it does.</p>
+          <p>
+            <ChainLabel /> did not answer. The list loads as soon as it does.
+          </p>
           <button type="button" className={styles.retry} onClick={() => void chain.refetch()}>
             Try again
           </button>
@@ -86,15 +89,19 @@ function LiveMarkets({ factory }: { factory: Address }) {
           <MarketsTable views={arranged} indexerUnavailable={indexer.unavailable} />
           <div className={styles.notes} aria-live="polite">
             {chain.isError && (
-              <p>Showing the last update: {CHAIN_LABEL} did not answer the latest refresh.</p>
+              <p>
+                Showing the last update: <ChainLabel /> did not answer the latest refresh.
+              </p>
             )}
             {indexer.unavailable ? (
               <p>
                 24 h change and volume come from the indexer, which is unavailable right now.
-                Everything else is read live from {CHAIN_LABEL}.
+                Everything else is read live from <ChainLabel />.
               </p>
             ) : (
-              <p>Prices, open interest and capital are read live from {CHAIN_LABEL}.</p>
+              <p>
+                Prices, open interest and capital are read live from <ChainLabel />.
+              </p>
             )}
           </div>
         </>

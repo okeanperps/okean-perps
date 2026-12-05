@@ -2,7 +2,7 @@
 
 import type { Connector, GetConnectionReturnType } from "@wagmi/core";
 import { useCallback, useState, useSyncExternalStore } from "react";
-import { elysium } from "@/lib/chain";
+import { selectedNetwork } from "@/lib/selectedNetwork";
 import { loadWallet, type Wallet } from "@/lib/walletLoader";
 
 // Until the wallet code has loaded, and while rendering on the server, there is no wallet.
@@ -118,7 +118,7 @@ export function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : "The wallet did not respond.";
 }
 
-/** Connect, disconnect and switch to Elysium testnet, with pending and error state. */
+/** Connect, disconnect and switch the wallet to the selected network, with pending and error state. */
 export function useWalletActions() {
   const [state, setState] = useState<ActionState>({ pending: false, error: null });
 
@@ -137,17 +137,17 @@ export function useWalletActions() {
     connect: (connector: Connector) =>
       run(async () => {
         const { config, core } = await ensureWallet();
-        return core.connect(config, { connector, chainId: elysium.id });
+        return core.connect(config, { connector, chainId: selectedNetwork().CHAIN_ID });
       }),
     disconnect: () =>
       run(async () => {
         const { config, core } = await ensureWallet();
         return core.disconnect(config);
       }),
-    switchToElysium: () =>
+    switchToSelected: () =>
       run(async () => {
         const { config, core } = await ensureWallet();
-        return core.switchChain(config, { chainId: elysium.id });
+        return core.switchChain(config, { chainId: selectedNetwork().CHAIN_ID });
       }),
   };
 }

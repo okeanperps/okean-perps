@@ -4,9 +4,11 @@ import { ConnectButton } from "./ConnectButton";
 import { BrandLockup } from "./Logo";
 import { NavLinks } from "./NavLinks";
 import { NetworkBanner } from "./NetworkBanner";
-import { IS_TESTNET, RISK_NOTICE } from "@/lib/network";
+import { NetworkSwitch } from "./NetworkSwitch";
+import { CHAINS_LABEL, IS_TESTNET } from "@/lib/network";
 import { Pill } from "./Pill";
 import { PointerEffects } from "./PointerEffects";
+import { RiskText } from "./RiskNotice";
 import { ThemeToggle } from "./ThemeToggle";
 import styles from "./AppShell.module.css";
 
@@ -34,6 +36,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         <div className={styles.actions}>
           {IS_TESTNET && <Pill tone="accent">Testnet</Pill>}
           <Suspense>
+            <NetworkSwitch />
             <ThemeToggle />
             <ConnectButton />
           </Suspense>
@@ -50,7 +53,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           <Link href="/" className={styles.brand}>
             <BrandLockup size={24} />
           </Link>
-          <span>Built on Elysium</span>
+          <span>Built on {CHAINS_LABEL}</span>
         </div>
         <nav aria-label="Footer" className={styles.footerNav}>
           {FOOTER_LINKS.map((link) => (
@@ -62,7 +65,9 @@ export function AppShell({ children }: { children: ReactNode }) {
         {IS_TESTNET ? (
           <span>Elysium testnet only. Test USDC has no value.</span>
         ) : (
-          <span className={styles.risk}>{RISK_NOTICE}</span>
+          <span className={styles.risk}>
+            <RiskText />
+          </span>
         )}
       </footer>
       <Suspense>

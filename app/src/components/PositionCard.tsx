@@ -17,6 +17,7 @@ import { ClosePanel } from "./ClosePanel";
 import { MarginForm } from "./MarginForm";
 import { PriceStatusPill, TierPill } from "./MarketPills";
 import styles from "./ui.module.css";
+import { useMarginSymbol } from "@/hooks/useMarginToken";
 
 type Panel = "close" | "add" | "withdraw" | null;
 
@@ -34,6 +35,7 @@ export function PositionCard({
   /** False on the market's own trade page. */
   linkToTrade?: boolean;
 }) {
+  const m = useMarginSymbol();
   const [open, setOpen] = useState<Panel>(null);
   const { market, size } = position;
   const name = market.symbol ?? shortAddress(market.token);
@@ -60,9 +62,9 @@ export function PositionCard({
         <p className={styles.hint}>
           A liquidation charges a fee of {Number(LIQUIDATION_TERMS.feeBps) / 100}% of the size it
           closes, at the mark, from your margin: half goes to whoever liquidates, up to{" "}
-          {formatUsdc(LIQUIDATION_TERMS.bountyCap)} USDC, and the rest to insurance. If your margin
+          {formatUsdc(LIQUIDATION_TERMS.bountyCap)} {m}, and the rest to insurance. If your margin
           cannot pay the fee, insurance pays the liquidator instead: the fee that was due, at most{" "}
-          {formatUsdc(LIQUIDATION_TERMS.underwaterBounty)} USDC.
+          {formatUsdc(LIQUIDATION_TERMS.underwaterBounty)} {m}.
         </p>
       )}
       {side && position.windDownOpensAt !== null && (
@@ -100,7 +102,9 @@ export function PositionCard({
             </div>
             <div>
               <dt>PnL after funding</dt>
-              <dd>{formatSignedUsdc(position.equity - position.margin)} USDC</dd>
+              <dd>
+                {formatSignedUsdc(position.equity - position.margin)} {m}
+              </dd>
             </div>
             <div>
               <dt>Funding due</dt>
@@ -108,27 +112,35 @@ export function PositionCard({
                 {position.pendingFunding === 0n
                   ? "None"
                   : position.pendingFunding > 0n
-                    ? `You pay ${formatUsdc(position.pendingFunding)} USDC`
-                    : `You receive ${formatUsdc(-position.pendingFunding)} USDC`}
+                    ? `You pay ${formatUsdc(position.pendingFunding)} ${m}`
+                    : `You receive ${formatUsdc(-position.pendingFunding)} ${m}`}
               </dd>
             </div>
             <div>
               <dt>Equity</dt>
-              <dd>{formatSignedUsdc(position.equity)} USDC</dd>
+              <dd>
+                {formatSignedUsdc(position.equity)} {m}
+              </dd>
             </div>
             <div>
               <dt>Maintenance</dt>
-              <dd>{formatUsdc(position.maintenance)} USDC</dd>
+              <dd>
+                {formatUsdc(position.maintenance)} {m}
+              </dd>
             </div>
           </>
         )}
         <div>
           <dt>Margin</dt>
-          <dd>{formatUsdc(position.margin)} USDC</dd>
+          <dd>
+            {formatUsdc(position.margin)} {m}
+          </dd>
         </div>
         <div>
           <dt>Free to withdraw</dt>
-          <dd>{formatUsdc(position.withdrawable)} USDC</dd>
+          <dd>
+            {formatUsdc(position.withdrawable)} {m}
+          </dd>
         </div>
       </dl>
 

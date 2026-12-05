@@ -2,7 +2,7 @@ import { render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from "vitest";
 
 // A build made before the testnet deployment: no deployments file, so no addresses.
-vi.mock("@/lib/contracts", () => ({ deployments: null, factoryAddress: null }));
+vi.mock("@/lib/contracts", async () => (await import("./fixtures")).noContractsModule());
 vi.mock("next/navigation", () => ({
   useSearchParams: () => new URLSearchParams(""),
   usePathname: () => "/",

@@ -1,5 +1,6 @@
 import { AppLink as Link } from "@/components/AppLink";
-import { DEPLOYMENT_LABEL, HAS_TEST_TOOLS } from "@/lib/network";
+import { HAS_TEST_TOOLS } from "@/lib/network";
+import { DeploymentLabel } from "@/components/NetworkName";
 import styles from "./MarketsSection.module.css";
 
 /** The markets list in a build made before the deployment: what will show, and no chain code. */
@@ -10,7 +11,9 @@ export function MarketsPreview() {
         <h2 id="markets-title">Markets</h2>
       </div>
       <div className={styles.preview}>
-        <p className={styles.previewTitle}>Markets open when {DEPLOYMENT_LABEL} goes live.</p>
+        <p className={styles.previewTitle}>
+          Markets open when <DeploymentLabel /> goes live.
+        </p>
         <p>
           Each market launched then shows here with its live price, open interest, skew, vault and
           insurance.

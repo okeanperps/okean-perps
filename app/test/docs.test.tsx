@@ -3,13 +3,15 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 // Every chain read goes through this mock: it answers tierParams only, and fails on anything else.
 const { readContract } = vi.hoisted(() => ({ readContract: vi.fn() }));
-vi.mock("@/lib/client", () => ({ publicClient: { readContract } }));
+vi.mock("@/lib/client", () => ({ clientFor: () => ({ readContract }) }));
 
 import { DocsView } from "@/components/docs/DocsView";
 import { Providers } from "@/components/Providers";
-import { EXPLORER_ADDRESS_PREFIX } from "@/lib/network";
+import { NETWORKS } from "@/lib/network";
 import type { TierParams } from "@/lib/trade";
-import { contractsModule } from "./fixtures";
+import { contractsModule, marginTokenRead } from "./fixtures";
+
+const TESTNET = NETWORKS["elysium-testnet"];
 
 /** Tier numbers no tier really has, so any that show must have come from this read. */
 const CHAIN_TIERS: TierParams[] = [
@@ -52,11 +54,12 @@ const SECTION_TITLES = [
   "Launching a market",
   "The two tiers",
   "Wind-down",
-  "Contract addresses",
+  "Networks and contracts",
   "Risks",
 ];
 
 beforeEach(() => {
+  marginTokenRead("USDC");
   readContract.mockReset();
   readContract.mockImplementation(
     async ({ functionName, args }: { functionName: string; args: [number] }) => {
@@ -71,8 +74,9 @@ function showDocs(live = true) {
   render(
     <Providers>
       <DocsView
+        network={TESTNET}
         factory={live ? factoryAddress : null}
-        deployments={live ? (deployments as never) : null}
+        deployments={live ? { "elysium-testnet": deployments as never } : {}}
       />
     </Providers>,
   );
@@ -151,25 +155,49 @@ describe("docs page", () => {
 
   it("lists every address in the deployments file, each linked to the explorer", () => {
     const { deployments } = showDocs();
-    const section = document.getElementById("contracts")!;
-    const links = within(section).getAllByRole("link");
+    const table = within(document.getElementById("contracts")!).getByRole("table", {
+      name: "Elysium Testnet",
+    });
     const expected = [
       ...Object.values(deployments.contracts),
       ...Object.values(deployments.external),
     ];
-    expect(links).toHaveLength(expected.length);
+    const links = within(table)
+      .getAllByRole("link")
+      .filter((l) => /^0x/.test(l.textContent!));
+    // Every contract, and the margin token the factory names.
+    expect(links).toHaveLength(expected.length + 1);
     for (const address of expected) {
       const link = links.find((l) => l.textContent!.startsWith(address))!;
-      expect(link.getAttribute("href")).toBe(`${EXPLORER_ADDRESS_PREFIX}${address}`);
+      expect(link.getAttribute("href")).toBe(`${TESTNET.EXPLORER_ADDRESS_PREFIX}${address}`);
       expect(link.getAttribute("rel")).toContain("noreferrer");
     }
-    expect(EXPLORER_ADDRESS_PREFIX).toBe("https://elysium.kinetiq.xyz/testnet-explorer/address/");
+    expect(TESTNET.EXPLORER_ADDRESS_PREFIX).toBe(
+      "https://elysium.kinetiq.xyz/testnet-explorer/address/",
+    );
+  });
+
+  it("gives the network's details and its margin token, as the factory names it", () => {
+    showDocs();
+    const table = within(document.getElementById("contracts")!).getByRole("table", {
+      name: "Elysium Testnet",
+    });
+    const row = (label: string) =>
+      within(table).getByRole("rowheader", { name: label }).closest("tr")!.textContent;
+    expect(row("Chain ID")).toContain("99801");
+    expect(row("RPC")).toContain("https://testnet-rpc.elysium.kinetiq.xyz");
+    expect(row("Gas token")).toContain("HYPE");
+    expect(row("Margin token")).toMatch(/USDC, 6 decimals: 0x[0-9a-fA-F]{40}/);
+    expect(row("Explorer")).toContain("elysium.kinetiq.xyz/testnet-explorer");
   });
 
   it("lists no addresses before the deployment", () => {
     showDocs(false);
     const section = document.getElementById("contracts")!;
-    expect(within(section).queryAllByRole("link")).toHaveLength(0);
+    const addressLinks = within(section)
+      .queryAllByRole("link")
+      .filter((l) => /^0x/.test(l.textContent!));
+    expect(addressLinks).toHaveLength(0);
     expect(section.textContent).toMatch(/once the testnet deployment goes live/);
   });
 

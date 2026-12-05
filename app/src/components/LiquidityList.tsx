@@ -4,6 +4,7 @@ import { formatDuration, formatShares, formatUsdc, formatUtc, shortAddress } fro
 import { requestStatus, type WithdrawalRequest } from "@/lib/vault";
 import { TierPill } from "./MarketPills";
 import styles from "./ui.module.css";
+import { useMarginSymbol } from "@/hooks/useMarginToken";
 
 export function requestText(request: WithdrawalRequest, now: bigint): string {
   const shares = `${formatShares(request.shares)} shares`;
@@ -25,6 +26,7 @@ export function LiquidityList({
   /** Unix seconds, UTC. */
   now: bigint;
 }) {
+  const m = useMarginSymbol();
   return (
     <ul className={styles.list}>
       {liquidity.map((lp) => {
@@ -42,7 +44,9 @@ export function LiquidityList({
               </div>
               <div>
                 <dt>Value at withdrawal price</dt>
-                <dd>{formatUsdc(lp.value)} USDC</dd>
+                <dd>
+                  {formatUsdc(lp.value)} {m}
+                </dd>
               </div>
             </dl>
             {lp.request && <p className={styles.hint}>{requestText(lp.request, now)}</p>}

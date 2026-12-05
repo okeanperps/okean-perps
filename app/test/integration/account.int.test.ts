@@ -1,8 +1,11 @@
-import { maxUint256 } from "viem";
+import { getAddress, maxUint256 } from "viem";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { testUsdcAbi } from "@/generated/abis";
 import { readAccount } from "@/lib/account";
 import { describeError } from "@/lib/errors";
+import { setMarginToken } from "@/lib/marginToken";
+import { readMarginToken } from "@/lib/marginTokenRead";
+import { DEFAULT_NETWORK } from "@/lib/network";
 import { marketAbi, previewClose } from "@/lib/tx";
 import { USDC, WAD } from "../fixtures";
 import { startChain, type LocalChain, type Signer } from "./anvil";
@@ -19,9 +22,21 @@ beforeAll(async () => {
   trader = await chain.newSigner();
   await trader.write(launched.usdc, testUsdcAbi, "claim");
   await trader.write(launched.usdc, testUsdcAbi, "approve", [launched.guardedMarket, maxUint256]);
+  // As the page does: messages name the margin token the factory reports.
+  setMarginToken(DEFAULT_NETWORK, await readMarginToken(chain.publicClient, launched.factory));
 }, 120_000);
 
 afterAll(() => chain?.stop());
+
+describe("the margin token", () => {
+  it("is read from the factory, with the symbol and decimals the token reports", async () => {
+    expect(await readMarginToken(chain.publicClient, launched.factory)).toEqual({
+      address: getAddress(launched.usdc),
+      symbol: "tUSDC",
+      decimals: 6,
+    });
+  });
+});
 
 describe("an account's way in and out, read as the portfolio reads it", () => {
   it("shows margin, then a position, then closes and withdraws everything", async () => {
@@ -74,7 +89,7 @@ describe("an account's way in and out, read as the portfolio reads it", () => {
       .write(launched.guardedMarket, marketAbi, "withdrawMargin", [11n * USDC])
       .catch((e: unknown) => e);
     expect(describeError(error)).toBe(
-      "You can withdraw at most 10.00 USDC from this market right now.",
+      "You can withdraw at most 10.00 tUSDC from this market right now.",
     );
   });
 });

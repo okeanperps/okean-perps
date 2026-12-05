@@ -9,6 +9,7 @@ import { formatUsdc } from "@/lib/format";
 import { approveUsdc, depositMargin, withdrawMargin } from "@/lib/tx";
 import { TxStatus } from "./TxStatus";
 import styles from "./ui.module.css";
+import { useMarginSymbol } from "@/hooks/useMarginToken";
 
 /** Add margin from the wallet, or withdraw free margin back to it. */
 export function MarginForm({
@@ -24,6 +25,7 @@ export function MarginForm({
   usdc: Address | undefined;
   withdrawable: bigint;
 }) {
+  const m = useMarginSymbol();
   const inputId = useId();
   const hintId = useId();
   const [text, setText] = useState("");
@@ -32,7 +34,7 @@ export function MarginForm({
   const funds = useUsdcFunds(mode === "add" ? usdc : undefined, account, market);
 
   const max = mode === "add" ? funds.data?.balance : withdrawable;
-  const parsed = parseUsdcInput(text, max);
+  const parsed = parseUsdcInput(text, max, m);
   const needsApproval =
     mode === "add" && parsed.ok && funds.data !== undefined && funds.data.allowance < parsed.value;
 
@@ -42,7 +44,7 @@ export function MarginForm({
     }
     const deposit: TxStep = { label: "Add margin", send: () => depositMargin(market, amount) };
     return needsApproval && usdc
-      ? [{ label: "Allow USDC", send: () => approveUsdc(usdc, market, amount) }, deposit]
+      ? [{ label: `Allow ${m}`, send: () => approveUsdc(usdc, market, amount) }, deposit]
       : [deposit];
   }
 
@@ -62,7 +64,7 @@ export function MarginForm({
   return (
     <form className={styles.panel} onSubmit={submit} noValidate>
       <div className={styles.field}>
-        <label htmlFor={inputId}>Amount (USDC)</label>
+        <label htmlFor={inputId}>Amount ({m})</label>
         <div className={styles.inputRow}>
           <input
             id={inputId}
@@ -86,10 +88,10 @@ export function MarginForm({
         <p id={hintId} className={styles.hint}>
           {mode === "add"
             ? funds.data
-              ? `Wallet balance: ${formatUsdc(funds.data.balance)} USDC.`
-              : "Reading your USDC balance…"
-            : `Free to withdraw: ${formatUsdc(withdrawable)} USDC.`}
-          {needsApproval && " You will first allow the market to take this amount of USDC."}
+              ? `Wallet balance: ${formatUsdc(funds.data.balance)} ${m}.`
+              : `Reading your ${m} balance…`
+            : `Free to withdraw: ${formatUsdc(withdrawable)} ${m}.`}
+          {needsApproval && ` You will first allow the market to take this amount of ${m}.`}
         </p>
         {touched && !parsed.ok && (
           <p role="alert" className={styles.error}>

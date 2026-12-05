@@ -1,4 +1,5 @@
 import { USDC_DECIMALS } from "./format";
+import { currentMarginSymbol } from "./marginToken";
 
 export type ParsedAmount = { ok: true; value: bigint } | { ok: false; message: string };
 
@@ -20,7 +21,8 @@ export function parseAmountInput(
   }
   const fraction = match[2] ?? "";
   if (fraction.length > decimals) {
-    const has = unit === "USDC" ? "USDC has" : `${unit} have`;
+    // A token symbol takes "has"; a plural such as "Shares" or "Sizes" takes "have".
+    const has = /s$/.test(unit) ? `${unit} have` : `${unit} has`;
     return { ok: false, message: `${has} at most ${decimals} decimal places.` };
   }
   const value =
@@ -33,10 +35,14 @@ export function parseAmountInput(
 }
 
 /**
- * A typed USDC amount to units. Vault shares share USDC's decimals, so they parse here too,
- * named by `unit`.
+ * A typed margin-token amount to units, named in messages by `unit` (the token's symbol, as read from the chain). Vault
+ * shares share the margin token's decimals, so they parse here too.
  */
-export function parseUsdcInput(text: string, max?: bigint, unit = "USDC"): ParsedAmount {
+export function parseUsdcInput(
+  text: string,
+  max?: bigint,
+  unit: string = currentMarginSymbol(),
+): ParsedAmount {
   return parseAmountInput(text, USDC_DECIMALS, unit, max);
 }
 

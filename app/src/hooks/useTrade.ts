@@ -3,14 +3,17 @@
 import { useQuery } from "@tanstack/react-query";
 import type { Address } from "viem";
 import { readAccountIn } from "@/lib/account";
-import { publicClient } from "@/lib/client";
+import { clientFor } from "@/lib/client";
+import { useNetwork } from "./useNetwork";
 import { readIsBacker, readTierParams, readTradeMarket, type TradeMarket } from "@/lib/trade";
 import { liquidationPriceFor, previewTrade } from "@/lib/tx";
 
 /** One market's price, caps, funding and leverage, from the chain. */
 export function useTradeMarket(factory: Address, market: Address | undefined) {
+  const network = useNetwork().KEY;
+  const publicClient = clientFor(network);
   return useQuery({
-    queryKey: ["chain", "tradeMarket", factory, market],
+    queryKey: ["chain", network, "tradeMarket", factory, market],
     queryFn: () => readTradeMarket(publicClient, factory, market!),
     enabled: market !== undefined,
     refetchInterval: 4_000,
@@ -20,8 +23,10 @@ export function useTradeMarket(factory: Address, market: Address | undefined) {
 
 /** Both tiers' preset numbers from the factory; they never change. */
 export function useTierParams(factory: Address) {
+  const network = useNetwork().KEY;
+  const publicClient = clientFor(network);
   return useQuery({
-    queryKey: ["chain", "tierParams", factory],
+    queryKey: ["chain", network, "tierParams", factory],
     queryFn: () => readTierParams(publicClient, factory),
     staleTime: Infinity,
   });
@@ -32,8 +37,10 @@ export function useTradeAccount(
   market: TradeMarket | null | undefined,
   account: Address | undefined,
 ) {
+  const network = useNetwork().KEY;
+  const publicClient = clientFor(network);
   return useQuery({
-    queryKey: ["chain", "tradeAccount", market?.info.address, account],
+    queryKey: ["chain", network, "tradeAccount", market?.info.address, account],
     queryFn: async () => {
       const [held, backer] = await Promise.all([
         readAccountIn(publicClient, account!, market!.info),
@@ -55,8 +62,18 @@ export function useTradePreview(
   limit: bigint,
   enabled: boolean,
 ) {
+  const network = useNetwork().KEY;
+  const publicClient = clientFor(network);
   return useQuery({
-    queryKey: ["chain", "tradePreview", market, account, sizeDelta.toString(), limit.toString()],
+    queryKey: [
+      "chain",
+      network,
+      "tradePreview",
+      market,
+      account,
+      sizeDelta.toString(),
+      limit.toString(),
+    ],
     queryFn: () => previewTrade(publicClient, market, account!, sizeDelta, limit),
     enabled: enabled && account !== undefined,
     retry: false,
@@ -69,9 +86,12 @@ export function useLiquidationAfter(
   market: Address,
   after: { size: bigint; entryPrice: bigint; margin: bigint } | null,
 ) {
+  const network = useNetwork().KEY;
+  const publicClient = clientFor(network);
   return useQuery({
     queryKey: [
       "chain",
+      network,
       "liquidationAfter",
       market,
       after?.size.toString(),

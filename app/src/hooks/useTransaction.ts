@@ -4,11 +4,11 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useState } from "react";
 import type { Hash } from "viem";
 import { describeError } from "@/lib/errors";
-import { CHAIN_LABEL } from "@/lib/network";
+import { selectedNetwork } from "@/lib/selectedNetwork";
 import { loadWallet } from "@/lib/walletLoader";
 
 export interface TxStep {
-  /** What the step does, e.g. "Allow USDC". */
+  /** What the step does, e.g. "Allow USDG". */
   label: string;
   /** Simulates and sends the transaction, returning its hash. */
   send: () => Promise<Hash>;
@@ -66,7 +66,7 @@ export function describeTx(state: TxState, total: number, doneText: string): str
     case "wallet":
       return `${total > 1 ? `Step ${state.step + 1} of ${total}: ` : ""}confirm "${state.label}" in your wallet.`;
     case "pending":
-      return `${total > 1 ? `Step ${state.step + 1} of ${total}: ` : ""}waiting for ${CHAIN_LABEL} to include "${state.label}".`;
+      return `${total > 1 ? `Step ${state.step + 1} of ${total}: ` : ""}waiting for ${selectedNetwork().CHAIN_LABEL} to include "${state.label}".`;
     case "done":
       return doneText;
     case "error":

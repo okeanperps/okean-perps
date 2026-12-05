@@ -1,7 +1,8 @@
 # Okean Perps web app
 
-The web app for Okean Perps on Elysium testnet: a static Next.js site that reads the chain directly
-and talks to browser wallets. It has no server and holds no keys or funds, so any static host can
+The web app for Okean Perps: a static Next.js site that reads the chain directly and talks to
+browser wallets. A testnet build serves Elysium testnet; a mainnet build serves Robinhood Chain
+and Elysium. It has no server and holds no keys or funds, so any static host can
 serve a copy of `out/`.
 
 ## Requirements
@@ -23,31 +24,43 @@ cp .env.example .env.local
 
 ## Configuration
 
-| Variable                              | Purpose                                                        |
-| ------------------------------------- | -------------------------------------------------------------- |
-| `NEXT_PUBLIC_NETWORK`                 | `testnet` (default) or `mainnet`.                              |
-| `NEXT_PUBLIC_ELYSIUM_TESTNET_RPC_URL` | RPC for Elysium testnet (99801). Defaults to the public RPC.   |
-| `NEXT_PUBLIC_ELYSIUM_RPC_URL`         | RPC for Elysium mainnet (99901). Defaults to the public RPC.   |
-| `NEXT_PUBLIC_INDEXER_URL`             | Indexer base URL, without `/v1`. Optional.                     |
-| `DEPLOYMENTS_FILE`                    | Build only: another deployments file, such as a local chain's. |
+| Variable                              | Purpose                                                                           |
+| ------------------------------------- | --------------------------------------------------------------------------------- |
+| `NEXT_PUBLIC_NETWORK`                 | `testnet` (default) or `mainnet`.                                                 |
+| `NEXT_PUBLIC_ELYSIUM_TESTNET_RPC_URL` | RPC for Elysium testnet (99801). Defaults to the public RPC.                      |
+| `NEXT_PUBLIC_ELYSIUM_RPC_URL`         | RPC for Elysium mainnet (99901). Defaults to the public RPC.                      |
+| `NEXT_PUBLIC_ROBINHOOD_RPC_URL`       | RPC for Robinhood Chain mainnet (4663). Defaults to the public RPC.               |
+| `NEXT_PUBLIC_INDEXER_URL`             | Elysium indexer base URL (testnet or mainnet, as built), without `/v1`. Optional. |
+| `NEXT_PUBLIC_ROBINHOOD_INDEXER_URL`   | Robinhood Chain indexer base URL, without `/v1`. Optional.                        |
+| `DEPLOYMENTS_FILE`                    | Testnet builds only: another deployments file, such as a local chain's.           |
 
-Values are baked into the static build. The chain is defined in `src/lib/chain.ts`. Library chain
-lists carry a different chain under the Elysium name, so lint blocks importing them.
+Values are baked into the static build. The chains are defined in `src/lib/chain.ts` from the
+settings in `src/lib/network.ts`. Library chain lists carry a different chain under the Elysium
+name, so lint blocks importing them.
 
-Each build is for one network, set by `NEXT_PUBLIC_NETWORK`. A mainnet build uses chain 99901,
+`NEXT_PUBLIC_NETWORK` sets the build. A testnet build serves Elysium testnet (99801) only, as
+before. A mainnet build serves Robinhood Chain (4663, ETH for gas) and Elysium (99901, HYPE for
+gas), each a separate deployment with its own contracts and accounts; nothing moves between them.
+A switch in the header picks the network every page shows, remembered in the browser, and asks a
+connected wallet to move to that chain. A first visit starts on Robinhood Chain. A mainnet build
 has no Testnet labels or testnet copy, no test tokens page or test-token launcher, and shows a
 risk notice in the footer and on the trade and vault pages.
 
-Contract addresses come from `deployments/99801.json` (testnet) or `deployments/99901.json`
-(mainnet), written by the deploy script. The build
-reads it and the app checks it against the schema in `src/lib/deployments.ts`; a malformed file
-fails the build. `TestUSDC`, `TestTokenLauncher`, `UniswapV3SwapRouter` and `WrappedHYPE` are
-required on testnet only: the mainnet file lists just `MarketFactory`, `MarketDeployer` and
-`UniswapV3Factory`.
+Each network's margin token is the one its market factory names (`MarketFactory.usdc`); the app
+reads its symbol and decimals from the token and uses that symbol in all copy, forms and the risk
+notice. Until it is read, copy says "stablecoin". Markets use 6-decimal margin, so the app sends
+nothing on a network whose token reports other decimals.
 
-Without the file the app builds as a preview: every page shows its full layout with empty states
-saying what will appear once the deployment is live, reads nothing from our contracts,
-and shows no figures. Wallet connection and navigation still work.
+Contract addresses come from `deployments/99801.json` (testnet), and from
+`deployments/4663.json` and `deployments/99901.json` (mainnet), written by the deploy scripts.
+The build reads each and the app checks it against the schema in `src/lib/deployments.ts`,
+including its chain ID; a malformed file fails the build. `TestUSDC`, `TestTokenLauncher`,
+`UniswapV3SwapRouter` and `WrappedHYPE` are required on testnet only: the mainnet files list just
+`MarketFactory`, `MarketDeployer` and `UniswapV3Factory`.
+
+Without a network's file the app builds that network as a preview: every page shows its full
+layout with empty states saying what will appear once the deployment is live, reads nothing from
+our contracts, and shows no figures. Wallet connection and navigation still work.
 
 Live figures (prices, open interest, capital, funding, leverage, liquidation prices) are read
 from the chain. The indexer adds 24 h change and volume, candles, trade lists, account history
@@ -73,11 +86,12 @@ checks the built site with Lighthouse for performance and accessibility scores o
 | Page           | What it does                                                                                                   |
 | -------------- | -------------------------------------------------------------------------------------------------------------- |
 | `/`            | Every market with its live price, open interest, skew, vault and insurance                                     |
+| `/docs`        | How it works, the two tiers read from the factory, and each network's details and contract addresses           |
 | `/trade`       | `?market=0x…`: price chart, the market's live views, an order panel and the account's position                 |
 | `/vault`       | Every market's vault; `?market=0x…` shows one with its capital, insurance, share value, deposit and withdrawal |
 | `/portfolio`   | An account's positions, margin and vault shares in every market; `?account=0x…` views any address read only    |
-| `/launch`      | Find a token's USDC pool (`?token=` or `?pool=`), register it, wait for a tier to qualify and launch a market  |
-| `/test-tokens` | The test USDC faucet and the one-click test token launcher                                                     |
+| `/launch`      | Find a token's margin-token pool (`?token=` or `?pool=`), register it, wait for a tier and launch a market     |
+| `/test-tokens` | Testnet only: the test USDC faucet and the one-click test token launcher                                       |
 
 Orders show the fill price, fees and the liquidation price after the trade before signing:
 from the market's own simulation when the account's margin is already in, otherwise estimated at

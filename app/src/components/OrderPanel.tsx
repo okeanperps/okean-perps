@@ -23,6 +23,7 @@ import { approveUsdc, depositMargin, openTrade } from "@/lib/tx";
 import { TxStatus } from "./TxStatus";
 import styles from "./TradeView.module.css";
 import ui from "./ui.module.css";
+import { useMarginSymbol } from "@/hooks/useMarginToken";
 
 type Side = "long" | "short";
 const SLIPPAGES = [50n, 100n, 200n] as const;
@@ -50,6 +51,7 @@ export function OrderPanel({
   backer: boolean;
   usdc: Address | undefined;
 }) {
+  const m = useMarginSymbol();
   const ids = { size: useId(), leverage: useId(), margin: useId(), hint: useId() };
   const [side, setSide] = useState<Side>("long");
   const [sizeText, setSizeText] = useState("");
@@ -92,7 +94,7 @@ export function OrderPanel({
   const margin =
     marginInput.trim() === ""
       ? ({ ok: true, value: 0n } as const)
-      : parseUsdcInput(marginInput, funds.data?.balance);
+      : parseUsdcInput(marginInput, funds.data?.balance, m);
   const addMargin = margin.ok ? margin.value : 0n;
   const needsApproval =
     addMargin > 0n && funds.data !== undefined && funds.data.allowance < addMargin;
@@ -146,7 +148,7 @@ export function OrderPanel({
     const list: TxStep[] = [];
     if (needsApproval && usdc) {
       list.push({
-        label: "Allow USDC",
+        label: `Allow ${m}`,
         send: () => approveUsdc(usdc, market.info.address, addMargin),
       });
     }
@@ -206,8 +208,8 @@ export function OrderPanel({
         />
         <p className={ui.hint}>
           {size.ok
-            ? `About ${formatUsdc(notionalUsdc(size.value, fill))} USDC at ${formatPrice(fill)}.`
-            : `Smallest position: ${formatUsdc(market.minPositionNotional)} USDC.`}
+            ? `About ${formatUsdc(notionalUsdc(size.value, fill))} ${m} at ${formatPrice(fill)}.`
+            : `Smallest position: ${formatUsdc(market.minPositionNotional)} ${m}.`}
         </p>
         {sizeError && (
           <p role="alert" className={ui.error}>
@@ -238,7 +240,7 @@ export function OrderPanel({
       </div>
 
       <div className={ui.field}>
-        <label htmlFor={ids.margin}>Margin to add (USDC)</label>
+        <label htmlFor={ids.margin}>Margin to add ({m})</label>
         <input
           id={ids.margin}
           className={ui.input}
@@ -250,9 +252,9 @@ export function OrderPanel({
           aria-invalid={marginError !== null}
         />
         <p id={ids.hint} className={ui.hint}>
-          {position ? `In this market now: ${formatUsdc(position.margin)} USDC. ` : ""}
-          {funds.data ? `Wallet balance: ${formatUsdc(funds.data.balance)} USDC.` : ""}
-          {needsApproval && " You will first allow the market to take this amount of USDC."}
+          {position ? `In this market now: ${formatUsdc(position.margin)} ${m}. ` : ""}
+          {funds.data ? `Wallet balance: ${formatUsdc(funds.data.balance)} ${m}.` : ""}
+          {needsApproval && ` You will first allow the market to take this amount of ${m}.`}
         </p>
         {marginError && (
           <p role="alert" className={ui.error}>
@@ -291,11 +293,13 @@ export function OrderPanel({
           </div>
           <div>
             <dt>Trading fee</dt>
-            <dd>{formatUsdc(simulated?.tradingFee ?? fee)} USDC</dd>
+            <dd>
+              {formatUsdc(simulated?.tradingFee ?? fee)} {m}
+            </dd>
           </div>
           <div>
             <dt>Skew fee</dt>
-            <dd>{simulated ? `${formatUsdc(simulated.skewFee)} USDC` : "Set when simulated"}</dd>
+            <dd>{simulated ? `${formatUsdc(simulated.skewFee)} ${m}` : "Set when simulated"}</dd>
           </div>
           <div>
             <dt>Leverage after</dt>

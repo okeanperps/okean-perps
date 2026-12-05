@@ -15,7 +15,7 @@ import { PreviewEmpty } from "./PreviewEmpty";
 import { PositionCard } from "./PositionCard";
 import styles from "./PortfolioView.module.css";
 import ui from "./ui.module.css";
-import { CHAIN_LABEL, DEPLOYMENT_LABEL } from "@/lib/network";
+import { ChainLabel, DeploymentLabel } from "@/components/NetworkName";
 
 export function PortfolioView({ factory }: { factory: Address | null }) {
   if (factory === null) {
@@ -27,7 +27,7 @@ export function PortfolioView({ factory }: { factory: Address | null }) {
         <section aria-labelledby="positions-title" className={styles.section}>
           <h2 id="positions-title">Positions and margin</h2>
           <PreviewEmpty>
-            Positions and margin show here once {DEPLOYMENT_LABEL} goes live. Each one will have
+            Positions and margin show here once <DeploymentLabel /> goes live. Each one will have
             close, add margin and withdraw margin, read straight from the chain.
           </PreviewEmpty>
         </section>
@@ -109,11 +109,14 @@ function LivePortfolio({ factory }: { factory: Address }) {
             <h2 id="positions-title">Positions and margin</h2>
             {account.isPending ? (
               <p className={ui.empty} role="status">
-                Reading this account from {CHAIN_LABEL}&hellip;
+                Reading this account from <ChainLabel />
+                &hellip;
               </p>
             ) : account.isError && !account.data ? (
               <div className={ui.empty} role="alert">
-                <p>{CHAIN_LABEL} did not answer. This list loads as soon as it does.</p>
+                <p>
+                  <ChainLabel /> did not answer. This list loads as soon as it does.
+                </p>
                 <button
                   type="button"
                   className={ui.buttonQuiet}

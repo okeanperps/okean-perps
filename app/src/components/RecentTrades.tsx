@@ -5,9 +5,11 @@ import { useMarketTrades } from "@/hooks/useIndexer";
 import { formatPrice, formatSize, formatUsdc, formatUtc, shortAddress } from "@/lib/format";
 import styles from "./TradeView.module.css";
 import ui from "./ui.module.css";
+import { useMarginSymbol } from "@/hooks/useMarginToken";
 
 /** The market's latest fills from the indexer; a notice instead while it is down. */
 export function RecentTrades({ market }: { market: Address }) {
+  const m = useMarginSymbol();
   const trades = useMarketTrades(market);
   return (
     <section aria-labelledby="trades-title" className={styles.panel}>
@@ -33,7 +35,7 @@ export function RecentTrades({ market }: { market: Address }) {
                 <th scope="col">Side</th>
                 <th scope="col">Size</th>
                 <th scope="col">Price</th>
-                <th scope="col">Notional (USDC)</th>
+                <th scope="col">Notional ({m})</th>
                 <th scope="col">Account</th>
               </tr>
             </thead>

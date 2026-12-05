@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { MarketsSection } from "@/components/MarketsSection";
 import type { IndexedMarket } from "@/lib/indexer";
 import type { MarketRow } from "@/lib/markets";
-import { indexedMarket, marketRow, randomAddress, USDC } from "./fixtures";
+import { indexedMarket, marketRow, randomAddress, USDC, marginTokenRead } from "./fixtures";
 
 type Chain = {
   isPending: boolean;
@@ -30,6 +30,8 @@ function show(chain: Partial<Chain>, indexer: Partial<Indexer> = {}) {
 }
 
 beforeEach(() => {
+  // The margin token as the testnet factory names it, once the page has read it.
+  marginTokenRead("USDC");
   state.chain = {
     isPending: true,
     isError: false,

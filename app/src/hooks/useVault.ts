@@ -2,14 +2,17 @@
 
 import { useQuery } from "@tanstack/react-query";
 import type { Address } from "viem";
-import { publicClient } from "@/lib/client";
+import { clientFor } from "@/lib/client";
+import { useNetwork } from "./useNetwork";
 import { getVaultHistory, indexerConfigured, type VaultInterval } from "@/lib/indexer";
 import { readVault, readVaults } from "@/lib/vault";
 
 /** Every market's vault, from the chain. */
 export function useVaults(factory: Address) {
+  const network = useNetwork().KEY;
+  const publicClient = clientFor(network);
   return useQuery({
-    queryKey: ["chain", "vaults", factory],
+    queryKey: ["chain", network, "vaults", factory],
     queryFn: () => readVaults(publicClient, factory),
     refetchInterval: 10_000,
     refetchIntervalInBackground: false,
@@ -18,8 +21,10 @@ export function useVaults(factory: Address) {
 
 /** One market's vault, with `account`'s shares and request when given, from the chain. */
 export function useVault(factory: Address, market: Address | undefined, account?: Address) {
+  const network = useNetwork().KEY;
+  const publicClient = clientFor(network);
   return useQuery({
-    queryKey: ["chain", "vault", factory, market, account],
+    queryKey: ["chain", network, "vault", factory, market, account],
     queryFn: () => readVault(publicClient, factory, market!, account),
     enabled: market !== undefined,
     refetchInterval: 5_000,
@@ -35,15 +40,17 @@ export const VAULT_RANGES: Record<VaultInterval, { label: string; seconds: numbe
 
 /** A vault's share value and insurance over time, from the indexer. */
 export function useVaultHistory(market: Address | undefined, interval: VaultInterval) {
-  const configured = indexerConfigured();
+  const network = useNetwork().KEY;
+  const configured = indexerConfigured(network);
   const query = useQuery({
-    queryKey: ["indexer", "vaultHistory", market, interval],
+    queryKey: ["indexer", network, "vaultHistory", market, interval],
     queryFn: ({ signal }) =>
       getVaultHistory(
         market!,
         interval,
         Math.floor(Date.now() / 1000) - VAULT_RANGES[interval].seconds,
         signal,
+        network,
       ),
     enabled: configured && market !== undefined,
     retry: 1,

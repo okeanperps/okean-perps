@@ -9,6 +9,7 @@ import {
 import { notionalUsdc } from "@/lib/markets";
 import type { TradeMarket } from "@/lib/trade";
 import ui from "./ui.module.css";
+import { useMarginSymbol } from "@/hooks/useMarginToken";
 
 const WAD = 10n ** 18n;
 
@@ -25,6 +26,7 @@ function leverage(bps: bigint) {
 
 /** The market's live figures, all read from the chain. */
 export function MarketStats({ market, now }: { market: TradeMarket; now: bigint }) {
+  const m = useMarginSymbol();
   const age = now > market.priceTime ? now - market.priceTime : 0n;
   return (
     <dl className={ui.stats}>
@@ -58,23 +60,29 @@ export function MarketStats({ market, now }: { market: TradeMarket; now: bigint 
       </div>
       <div>
         <dt>Open interest, long</dt>
-        <dd>{formatUsdc(notionalUsdc(market.longSize, market.price))} USDC</dd>
+        <dd>
+          {formatUsdc(notionalUsdc(market.longSize, market.price))} {m}
+        </dd>
       </div>
       <div>
         <dt>Open interest, short</dt>
-        <dd>{formatUsdc(notionalUsdc(market.shortSize, market.price))} USDC</dd>
+        <dd>
+          {formatUsdc(notionalUsdc(market.shortSize, market.price))} {m}
+        </dd>
       </div>
       <div>
         <dt>Cap per side</dt>
         <dd>
           {market.openInterestCap === 0n
             ? "Not readable now"
-            : `${formatUsdc(market.openInterestCap)} USDC`}
+            : `${formatUsdc(market.openInterestCap)} ${m}`}
         </dd>
       </div>
       <div>
         <dt>Skew cap</dt>
-        <dd>{formatUsdc(market.skewCap)} USDC</dd>
+        <dd>
+          {formatUsdc(market.skewCap)} {m}
+        </dd>
       </div>
       <div>
         <dt>Maintenance margin</dt>

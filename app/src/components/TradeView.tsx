@@ -20,7 +20,8 @@ import { RecentTrades } from "./RecentTrades";
 import styles from "./TradeView.module.css";
 import ui from "./ui.module.css";
 import { WindDownPanel, WindDownPill } from "./WindDown";
-import { CHAIN_LABEL, DEPLOYMENT_LABEL } from "@/lib/network";
+import { ChainLabel, DeploymentLabel } from "@/components/NetworkName";
+import { useMarginSymbol } from "@/hooks/useMarginToken";
 
 /**
  * One market's trade page with `?market=`, or a list to pick from without it. A preview build has
@@ -72,7 +73,7 @@ function TradePreview() {
           <section aria-labelledby="chart-title" className={styles.panel}>
             <h2 id="chart-title">Price</h2>
             <PreviewEmpty>
-              Prices appear here when markets open on {DEPLOYMENT_LABEL}. Each one is time-averaged
+              Prices appear here when markets open on <DeploymentLabel />. Each one is time-averaged
               from the market&rsquo;s own pool and capped per update.
             </PreviewEmpty>
           </section>
@@ -85,7 +86,7 @@ function TradePreview() {
           <section aria-labelledby="order-title" className={styles.panel}>
             <h2 id="order-title">Order</h2>
             <PreviewEmpty>
-              Orders open when {DEPLOYMENT_LABEL} goes live. You choose long or short, a size and
+              Orders open when <DeploymentLabel /> goes live. You choose long or short, a size and
               leverage up to the market&rsquo;s live limit, and see the fill, fees and liquidation
               price before you sign.
             </PreviewEmpty>
@@ -101,6 +102,7 @@ function TradePreview() {
 }
 
 function MarketPicker({ factory }: { factory: Address }) {
+  const stable = useMarginSymbol();
   const markets = useChainMarkets(factory);
   const live = (markets.data ?? []).filter((m) => m.ok && m.active);
   return (
@@ -111,11 +113,14 @@ function MarketPicker({ factory }: { factory: Address }) {
       </header>
       {markets.isPending ? (
         <p className={ui.empty} role="status">
-          Reading markets from {CHAIN_LABEL}&hellip;
+          Reading markets from <ChainLabel />
+          &hellip;
         </p>
       ) : markets.isError ? (
         <div className={ui.empty} role="alert">
-          <p>{CHAIN_LABEL} did not answer. The list loads as soon as it does.</p>
+          <p>
+            <ChainLabel /> did not answer. The list loads as soon as it does.
+          </p>
           <button type="button" className={ui.buttonQuiet} onClick={() => void markets.refetch()}>
             Try again
           </button>
@@ -123,7 +128,7 @@ function MarketPicker({ factory }: { factory: Address }) {
       ) : live.length === 0 ? (
         <div className={ui.empty}>
           <p>
-            No markets yet. <Link href="/launch/">Launch one</Link> on a token with a USDC pool.
+            No markets yet. <Link href="/launch/">Launch one</Link> on a token with a {stable} pool.
           </p>
         </div>
       ) : (
@@ -166,7 +171,8 @@ function TradeMarketView({ factory, market }: { factory: Address; market: Addres
       <div className={styles.page}>
         {back}
         <p className={ui.empty} role="status">
-          Reading this market from {CHAIN_LABEL}&hellip;
+          Reading this market from <ChainLabel />
+          &hellip;
         </p>
       </div>
     );
@@ -176,7 +182,9 @@ function TradeMarketView({ factory, market }: { factory: Address; market: Addres
       <div className={styles.page}>
         {back}
         <div className={ui.empty} role="alert">
-          <p>{CHAIN_LABEL} did not answer. This market loads as soon as it does.</p>
+          <p>
+            <ChainLabel /> did not answer. This market loads as soon as it does.
+          </p>
           <button type="button" className={ui.buttonQuiet} onClick={() => void state.refetch()}>
             Try again
           </button>

@@ -2,7 +2,8 @@ import type { Metadata } from "next";
 import { Suspense } from "react";
 import { RiskNotice } from "@/components/RiskNotice";
 import { VaultsLoading, VaultsView } from "@/components/VaultsView";
-import { factoryAddress } from "@/lib/contracts";
+import { PerNetwork } from "@/components/perNetwork";
+import { factoryFor } from "@/lib/contracts";
 
 export const metadata: Metadata = {
   title: "Vaults",
@@ -16,7 +17,7 @@ export default function VaultPage() {
       <RiskNotice />
       {/* The market to show comes from the link, which a static page reads in the browser. */}
       <Suspense fallback={<VaultsLoading />}>
-        <VaultsView factory={factoryAddress} />
+        <PerNetwork render={(network) => <VaultsView factory={factoryFor(network.KEY)} />} />
       </Suspense>
     </>
   );

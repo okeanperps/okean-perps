@@ -49,9 +49,14 @@ export function percent(bps: bigint): string {
     .replace(/\.%$/, "%");
 }
 
-/** A whole USDC amount in words, e.g. 10_000_000n -> "10 USDC". */
-export function usdc(units: bigint): string {
-  return `${formatUsdc(units).replace(/\.00$/, "")} USDC`;
+/** A margin-token amount without trailing zero cents, e.g. 10_000_000n -> "10". */
+export function wholeAmount(units: bigint): string {
+  return formatUsdc(units).replace(/\.00$/, "");
+}
+
+/** A whole margin-token amount in words, named by `symbol`, e.g. 10_000_000n -> "10 USDG". */
+export function usdc(units: bigint, symbol: string): string {
+  return `${wholeAmount(units)} ${symbol}`;
 }
 
 /** A span of time in words: days from three days up, hours from two hours, else minutes. */

@@ -7,7 +7,7 @@ import { TestTokensView } from "@/components/TestTokensView";
 import type { Tier } from "@/lib/indexer";
 import type { FoundPool, TierReadiness } from "@/lib/launch";
 import type { TierParams } from "@/lib/trade";
-import { randomAddress, USDC, WAD } from "./fixtures";
+import { randomAddress, USDC, WAD, marginTokenRead } from "./fixtures";
 
 const NOW = BigInt(Math.floor(Date.now() / 1000));
 const push = vi.fn();
@@ -110,6 +110,8 @@ function wrap(node: React.ReactNode) {
 }
 
 beforeEach(() => {
+  // The margin token as the testnet factory names it, once the page has read it.
+  marginTokenRead("USDC");
   push.mockReset();
   state.query = `token=${randomAddress()}`;
   state.connection = { status: "connected", address: randomAddress() };

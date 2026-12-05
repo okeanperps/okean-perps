@@ -1,6 +1,8 @@
 import type { ReactNode } from "react";
-import { HAS_TEST_TOOLS } from "@/lib/network";
+import { CHAINS_LABEL, HAS_TEST_TOOLS } from "@/lib/network";
+import { ChainFamily, GasToken } from "../NetworkName";
 import { Pill } from "../Pill";
+import { Stable } from "../Stable";
 import {
   BackIcon,
   CoreIcon,
@@ -14,20 +16,35 @@ import {
 } from "./icons";
 import styles from "./landing.module.css";
 
-const STEPS: ReadonlyArray<{ title: string; body: string; icon: ReactNode }> = [
+const STEPS: ReadonlyArray<{ title: string; body: ReactNode; icon: ReactNode }> = [
   {
     title: "Launch",
-    body: "Pick a token with a USDC pool on Elysium, register the pool, and launch a market on a preset tier with a creator stake.",
+    body: (
+      <>
+        Pick a token with a <Stable /> pool on <ChainFamily />, register the pool, and launch a
+        market on a preset tier with a creator stake.
+      </>
+    ),
     icon: <LaunchIcon />,
   },
   {
     title: "Trade",
-    body: "Go long or short with USDC margin. See the fill, fees and liquidation price before you sign, and close any time.",
+    body: (
+      <>
+        Go long or short with <Stable /> margin. See the fill, fees and liquidation price before you
+        sign, and close any time.
+      </>
+    ),
     icon: <TradeIcon />,
   },
   {
     title: "Back",
-    body: "Deposit USDC into a market’s vault to take the other side of its traders and earn part of its fees and funding.",
+    body: (
+      <>
+        Deposit <Stable /> into a market’s vault to take the other side of its traders and earn part
+        of its fees and funding.
+      </>
+    ),
     icon: <BackIcon />,
   },
 ];
@@ -92,46 +109,66 @@ export function TierCards() {
   );
 }
 
-const FEATURES: ReadonlyArray<{ title: string; body: string; icon: ReactNode; coming?: boolean }> =
-  [
-    {
-      title: "Margin in USDC",
-      body: "You post USDC on Elysium, never the token you trade, so your collateral holds its value when the token moves.",
-      icon: <MarginIcon />,
-    },
-    {
-      title: "Prices you can’t push",
-      body: "Every price is time-averaged from the market’s pinned pool, capped per update, and paired with a size limit tied to what it costs to move the pool.",
-      icon: <SteadyPriceIcon />,
-    },
-    {
-      title: "Exit any time",
-      body: "Closing a position and withdrawing free margin need no bot, no admin and no whitelist.",
-      icon: <ExitIcon />,
-    },
-    {
-      title: "Every market sealed",
-      body: "Each market has its own vault and insurance fund. Nothing in one market can touch another.",
-      icon: <SealedIcon />,
-    },
-    {
-      title: "Fixed risk tiers",
-      body: "Markets launch on preset tiers only, so nobody can launch one with unsafe settings.",
-      icon: <TiersIcon />,
-    },
-    {
-      title: "HyperCore pricing",
-      body: "Markets for HyperCore assets, priced from HyperCore through Elysium, once that price feed is live.",
-      icon: <CoreIcon />,
-      coming: true,
-    },
-  ];
+const FEATURES: ReadonlyArray<{
+  key: string;
+  title: ReactNode;
+  body: ReactNode;
+  icon: ReactNode;
+  coming?: boolean;
+}> = [
+  {
+    key: "margin",
+    title: (
+      <>
+        Margin in <Stable />
+      </>
+    ),
+    body: (
+      <>
+        You post <Stable /> on <ChainFamily />, never the token you trade, so your collateral holds
+        its value when the token moves.
+      </>
+    ),
+    icon: <MarginIcon />,
+  },
+  {
+    key: "prices",
+    title: "Prices you can’t push",
+    body: "Every price is time-averaged from the market’s pinned pool, capped per update, and paired with a size limit tied to what it costs to move the pool.",
+    icon: <SteadyPriceIcon />,
+  },
+  {
+    key: "exit",
+    title: "Exit any time",
+    body: "Closing a position and withdrawing free margin need no bot, no admin and no whitelist.",
+    icon: <ExitIcon />,
+  },
+  {
+    key: "sealed",
+    title: "Every market sealed",
+    body: "Each market has its own vault and insurance fund. Nothing in one market can touch another.",
+    icon: <SealedIcon />,
+  },
+  {
+    key: "tiers",
+    title: "Fixed risk tiers",
+    body: "Markets launch on preset tiers only, so nobody can launch one with unsafe settings.",
+    icon: <TiersIcon />,
+  },
+  {
+    key: "hypercore",
+    title: "HyperCore pricing",
+    body: "Markets for HyperCore assets, priced from HyperCore through Elysium, once that price feed is live.",
+    icon: <CoreIcon />,
+    coming: true,
+  },
+];
 
 export function FeatureGrid() {
   return (
     <ul className={styles.features}>
       {FEATURES.map((feature) => (
-        <li key={feature.title} className={styles.feature}>
+        <li key={feature.key} className={styles.feature}>
           {feature.icon}
           <h3>
             {feature.title}
@@ -144,16 +181,27 @@ export function FeatureGrid() {
   );
 }
 
-const QUESTIONS: ReadonlyArray<{ q: string; a: string }> = [
+const QUESTIONS: ReadonlyArray<{ q: string; a: ReactNode }> = [
   {
     q: "What is Okean Perps?",
-    a: "Perpetual markets for tokens on Elysium. Anyone can launch a market on a token’s USDC pool, on one of two preset tiers. Traders go long or short with USDC margin, and each market has its own vault that takes the other side.",
+    a: (
+      <>
+        Perpetual markets for tokens on {CHAINS_LABEL}. Anyone can launch a market on a token’s{" "}
+        <Stable /> pool, on one of two preset tiers. Traders go long or short with <Stable />{" "}
+        margin, and each market has its own vault that takes the other side.
+      </>
+    ),
   },
   {
     q: "What do I need to start?",
-    a: HAS_TEST_TOOLS
-      ? "A browser wallet on Elysium testnet, HYPE for gas from the Elysium testnet faucet, and test USDC from the test tokens page. Test USDC has no value."
-      : "A browser wallet on Elysium, HYPE for gas, and USDC on Elysium for margin.",
+    a: HAS_TEST_TOOLS ? (
+      "A browser wallet on Elysium testnet, HYPE for gas from the Elysium testnet faucet, and test USDC from the test tokens page. Test USDC has no value."
+    ) : (
+      <>
+        A browser wallet on <ChainFamily />, <GasToken /> for gas, and <Stable /> on <ChainFamily />{" "}
+        for margin.
+      </>
+    ),
   },
   {
     q: "Where does a market’s price come from?",
@@ -165,7 +213,13 @@ const QUESTIONS: ReadonlyArray<{ q: string; a: string }> = [
   },
   {
     q: "What happens when I back a vault?",
-    a: "Your USDC takes the other side of the market’s traders, after its insurance and the creator’s stake, and earns part of every trading fee. Withdrawals are requested first and open after a 24-hour cooldown, for 48 hours, up to the capital not backing open positions.",
+    a: (
+      <>
+        Your <Stable /> takes the other side of the market’s traders, after its insurance and the
+        creator’s stake, and earns part of every trading fee. Withdrawals are requested first and
+        open after a 24-hour cooldown, for 48 hours, up to the capital not backing open positions.
+      </>
+    ),
   },
 ];
 

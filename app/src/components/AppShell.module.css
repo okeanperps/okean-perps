@@ -293,3 +293,35 @@
   max-width: 44rem;
   color: var(--ink);
 }
+
+/* The network switch: a native select, drawn as a header pill. */
+.networkSwitch {
+  position: relative;
+  color: var(--ink);
+}
+
+.networkSwitch::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  right: 0.95rem;
+  width: 0.4rem;
+  height: 0.4rem;
+  border-right: 1.5px solid currentColor;
+  border-bottom: 1.5px solid currentColor;
+  transform: translateY(-70%) rotate(45deg);
+  pointer-events: none;
+}
+
+.networkSelect {
+  min-height: 2.5rem;
+  max-width: 11rem;
+  padding: 0.45rem 2.1rem 0.45rem 0.95rem;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--bg-raised);
+  color: inherit;
+  font: inherit;
+  appearance: none;
+  cursor: pointer;
+}

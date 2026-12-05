@@ -1,21 +1,32 @@
-import { defineChain } from "viem";
-import { env } from "./env";
-import { CHAIN_ID, CHAIN_NAME, EXPLORER_URL, IS_TESTNET } from "./network";
+import { defineChain, type Chain } from "viem";
+import { envFor } from "./env";
+import { NETWORKS, NETWORK_KEYS, type NetworkKey } from "./network";
 
 /**
- * The Elysium chain this build is for: testnet (99801) or mainnet (99901), set by
- * NEXT_PUBLIC_NETWORK. Defined here on purpose: library chain lists carry a different chain under
- * the Elysium name.
+ * The chains this build serves: Elysium testnet (99801) in a testnet build; Robinhood Chain (4663)
+ * and Elysium (99901) in a mainnet build. Defined here on purpose: library chain lists carry a
+ * different chain under the Elysium name.
  */
-export const elysium = defineChain({
-  id: CHAIN_ID,
-  name: CHAIN_NAME,
-  nativeCurrency: { name: "HYPE", symbol: "HYPE", decimals: 18 },
-  rpcUrls: {
-    default: { http: [env.rpcUrl] },
-  },
-  blockExplorers: {
-    default: { name: "Elysium explorer", url: EXPLORER_URL },
-  },
-  testnet: IS_TESTNET,
-});
+function define(key: NetworkKey): Chain {
+  const n = NETWORKS[key];
+  return defineChain({
+    id: n.CHAIN_ID,
+    name: n.CHAIN_NAME,
+    nativeCurrency: n.GAS_TOKEN,
+    rpcUrls: { default: { http: [envFor(key).rpcUrl] } },
+    blockExplorers: { default: { name: n.EXPLORER_NAME, url: n.EXPLORER_URL } },
+    testnet: n.IS_TESTNET,
+  });
+}
+
+const chains = new Map<NetworkKey, Chain>(NETWORK_KEYS.map((key) => [key, define(key)]));
+
+/** The chain for `key`. Throws for a network this build does not serve. */
+export function chainFor(key: NetworkKey): Chain {
+  const chain = chains.get(key);
+  if (!chain) throw new Error(`This build does not serve ${NETWORKS[key].CHAIN_NAME}.`);
+  return chain;
+}
+
+/** Every chain this build serves, the default first. */
+export const buildChains = NETWORK_KEYS.map(chainFor) as [Chain, ...Chain[]];

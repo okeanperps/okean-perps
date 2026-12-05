@@ -6,7 +6,7 @@ import { VaultsView } from "@/components/VaultsView";
 import type { VaultPoint } from "@/lib/indexer";
 import type { MarketInfo } from "@/lib/markets";
 import type { VaultAccount, VaultFigures, VaultRow, VaultState } from "@/lib/vault";
-import { randomAddress, USDC, WAD } from "./fixtures";
+import { randomAddress, USDC, WAD, marginTokenRead } from "./fixtures";
 
 const NOW = BigInt(Math.floor(Date.now() / 1000));
 
@@ -125,6 +125,8 @@ function showVault(vault: Partial<VaultState> = {}) {
 const me = randomAddress();
 
 beforeEach(() => {
+  // The margin token as the testnet factory names it, once the page has read it.
+  marginTokenRead("USDC");
   state.query = "";
   state.connection = { status: "connected", address: me };
   state.history = { unavailable: true, isPending: false };

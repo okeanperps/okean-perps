@@ -1,6 +1,8 @@
 import type { Address } from "viem";
 import { generatePrivateKey, privateKeyToAddress } from "viem/accounts";
 import type { IndexedMarket, MarketStats } from "@/lib/indexer";
+import { setMarginToken } from "@/lib/marginToken";
+import type { NetworkKey } from "@/lib/network";
 import type { MarketInfo, MarketLive, MarketRow } from "@/lib/markets";
 
 export function randomAddress(): Address {
@@ -9,6 +11,16 @@ export function randomAddress(): Address {
 
 export const WAD = 10n ** 18n;
 export const USDC = 10n ** 6n;
+
+/**
+ * Stands in for the margin-token read from the market factory: `network`'s token is then known
+ * to every part of the page by `symbol`, with the 6 decimals markets use.
+ */
+export function marginTokenRead(symbol = "USDC", network: NetworkKey = "elysium-testnet") {
+  const token = { address: randomAddress(), symbol, decimals: 6 };
+  setMarginToken(network, token);
+  return token;
+}
 
 /** Stand-in for src/lib/contracts.ts, with random addresses made at runtime. */
 export function contractsModule() {
@@ -27,7 +39,23 @@ export function contractsModule() {
       WrappedHYPE: randomAddress(),
     },
   };
-  return { deployments, factoryAddress: deployments.contracts.MarketFactory };
+  const factoryAddress = deployments.contracts.MarketFactory;
+  return {
+    deploymentsByNetwork: { "elysium-testnet": deployments },
+    factoriesByNetwork: { "elysium-testnet": factoryAddress },
+    factoryFor: (key: NetworkKey) => (key === "elysium-testnet" ? factoryAddress : null),
+    deployments,
+    factoryAddress,
+  };
+}
+
+/** Stand-in for src/lib/contracts.ts in a build made before any deployment. */
+export function noContractsModule() {
+  return {
+    deploymentsByNetwork: {},
+    factoriesByNetwork: {},
+    factoryFor: () => null,
+  };
 }
 
 /** A readable market row: 1 USDC price, 1,000 long and 400 short tokens, 2,000 USDC vault. */

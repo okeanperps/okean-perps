@@ -3,21 +3,23 @@
  * ABIs, so a revert is explained by what the contract itself said.
  */
 import { BaseError, ContractFunctionRevertedError, UserRejectedRequestError } from "viem";
-import { elysium } from "./chain";
 import { formatShares, formatUsdc, formatUtc } from "./format";
+import { currentMarginSymbol } from "./marginToken";
+import { selectedNetwork } from "./selectedNetwork";
 
 type Args = readonly unknown[] | undefined;
 
 const big = (args: Args, i: number) => (typeof args?.[i] === "bigint" ? (args[i] as bigint) : 0n);
 
-const CONTRACT_MESSAGES: Record<string, (args: Args) => string> = {
+/** Each contract error's message, given its arguments and the margin token's symbol `m`. */
+const CONTRACT_MESSAGES: Record<string, (args: Args, m: string) => string> = {
   NoPosition: () => "There is no open position to close.",
   ZeroAmount: () => "Enter an amount above zero.",
   ZeroSize: () => "Enter a size above zero.",
-  WithdrawTooLarge: (a) =>
-    `You can withdraw at most ${formatUsdc(big(a, 1))} USDC from this market right now.`,
-  InsufficientMargin: (a) =>
-    `This needs ${formatUsdc(big(a, 0))} USDC of margin and the account has ${formatUsdc(big(a, 1))} USDC.`,
+  WithdrawTooLarge: (a, m) =>
+    `You can withdraw at most ${formatUsdc(big(a, 1))} ${m} from this market right now.`,
+  InsufficientMargin: (a, m) =>
+    `This needs ${formatUsdc(big(a, 0))} ${m} of margin and the account has ${formatUsdc(big(a, 1))} ${m}.`,
   SlippageExceeded: () =>
     "The price moved past your limit before the transaction ran. Check the new price and try again.",
   PriceNotLive: () =>
@@ -45,10 +47,10 @@ const CONTRACT_MESSAGES: Record<string, (args: Args) => string> = {
     "All of this vault's capital is backing open positions right now. Try again later.",
   PriceOutOfRange: () => "The market's price is outside the range it can trade at.",
   SideSizeExceeded: () => "This side of the market is at the largest size it can hold.",
-  CreatorStakeBelowMinimum: (a) =>
-    `New positions are closed: the creator's stake is ${formatUsdc(big(a, 0))} USDC, under the tier's ${formatUsdc(big(a, 1))} USDC minimum. Closing stays open.`,
+  CreatorStakeBelowMinimum: (a, m) =>
+    `New positions are closed: the creator's stake is ${formatUsdc(big(a, 0))} ${m}, under the tier's ${formatUsdc(big(a, 1))} ${m} minimum. Closing stays open.`,
   NotGenuinePool: () => "This is not a pool of the Uniswap v3 factory the market factory accepts.",
-  NotUsdcPool: () => "This pool does not pair its token with the factory's USDC.",
+  NotUsdcPool: (_a, m) => `This pool does not pair its token with the factory's ${m}.`,
   UnsupportedDecimals: (a) => `Tokens with ${big(a, 0)} decimals are not supported; at most 18.`,
   TickSpacingTooNarrow: () =>
     "This pool's fee level is too fine for a market. Use a pool with a fee of 0.05% or more.",
@@ -57,11 +59,11 @@ const CONTRACT_MESSAGES: Record<string, (args: Args) => string> = {
   PoolTooYoung: (a) => `This tier opens for this pool at ${formatUtc(big(a, 0))}.`,
   InsufficientHistory: () =>
     "The pool does not have 30 minutes of price history yet. It builds as the pool trades.",
-  InsufficientDepth: (a) =>
-    `Moving this pool's price 2% costs ${formatUsdc(big(a, 0))} USDC; this tier needs ${formatUsdc(big(a, 1))} USDC.`,
+  InsufficientDepth: (a, m) =>
+    `Moving this pool's price 2% costs ${formatUsdc(big(a, 0))} ${m}; this tier needs ${formatUsdc(big(a, 1))} ${m}.`,
   MarketExists: () =>
     "This pool already has a market. It can be replaced only once that market is inactive.",
-  StakeBelowMinimum: (a) => `This tier needs a stake of at least ${formatUsdc(big(a, 1))} USDC.`,
+  StakeBelowMinimum: (a, m) => `This tier needs a stake of at least ${formatUsdc(big(a, 1))} ${m}.`,
   FaucetCooldown: (a) => `You can claim again at ${formatUtc(big(a, 0))}.`,
   UsdcAboveLimit: () => "The launch would take more test USDC than its set limit.",
   LaunchInProgress: () => "Another launch is in progress. Try again.",
@@ -75,8 +77,8 @@ const CONTRACT_MESSAGES: Record<string, (args: Args) => string> = {
       : `Positions left in this market can be closed by anyone from ${formatUtc(big(a, 0))}.`,
   LiquidationsPaused: () => "Liquidations are paused while the price is paused.",
   AccountHealthy: () => "This account is above maintenance and cannot be liquidated.",
-  ERC20InsufficientBalance: () => "Your USDC balance is too low for this.",
-  ERC20InsufficientAllowance: () => "Allow the market to use your USDC first.",
+  ERC20InsufficientBalance: (_a, m) => `Your ${m} balance is too low for this.`,
+  ERC20InsufficientAllowance: (_a, m) => `Allow the market to use your ${m} first.`,
 };
 
 function errorName(error: unknown): { name: string; args: Args } | null {
@@ -88,18 +90,22 @@ function errorName(error: unknown): { name: string; args: Args } | null {
   return null;
 }
 
-export function describeError(error: unknown): string {
+/**
+ * `error` in plain words. Amounts are named by `symbol`, the selected network's margin token
+ * unless given.
+ */
+export function describeError(error: unknown, symbol: string = currentMarginSymbol()): string {
   const decoded = errorName(error);
   if (decoded) {
     const message = CONTRACT_MESSAGES[decoded.name];
-    return message ? message(decoded.args) : `The contract refused this (${decoded.name}).`;
+    return message ? message(decoded.args, symbol) : `The contract refused this (${decoded.name}).`;
   }
   if (error instanceof BaseError && error.walk((e) => e instanceof UserRejectedRequestError)) {
     return "You cancelled the request in your wallet.";
   }
   const name = error instanceof Error ? error.name : "";
   if (name === "ConnectorChainMismatchError" || name === "ChainMismatchError") {
-    return `Switch your wallet to ${elysium.name} first.`;
+    return `Switch your wallet to ${selectedNetwork().CHAIN_NAME} first.`;
   }
   if (name === "ConnectorNotConnectedError") return "Connect a wallet first.";
   if (error instanceof BaseError) return error.shortMessage;

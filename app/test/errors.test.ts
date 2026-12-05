@@ -5,9 +5,10 @@ import {
   encodeErrorResult,
   UserRejectedRequestError,
 } from "viem";
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 import { describeError } from "@/lib/errors";
 import { marketAbi } from "@/lib/tx";
+import { marginTokenRead } from "./fixtures";
 
 function reverted(errorName: string, args: readonly unknown[]) {
   const data = encodeErrorResult({ abi: marketAbi, errorName, args } as never);
@@ -22,6 +23,11 @@ function reverted(errorName: string, args: readonly unknown[]) {
     functionName: "withdrawMargin",
   });
 }
+
+// The margin token as the factory names it on testnet, as the page reads it.
+beforeEach(() => {
+  marginTokenRead("USDC");
+});
 
 describe("describeError", () => {
   it("explains market errors with their amounts", () => {

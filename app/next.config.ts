@@ -2,27 +2,38 @@ import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import type { NextConfig } from "next";
 
-// The network this build is for (NEXT_PUBLIC_NETWORK, testnet by default) picks its chain's
-// deployments file; DEPLOYMENTS_FILE points elsewhere, such as a local chain. The file is baked
-// into the build and checked against the app's schema when pages load. Without it the app builds
-// as a preview with empty states.
-const CHAIN_IDS = { testnet: 99801, mainnet: 99901 } as const;
-const network = process.env.NEXT_PUBLIC_NETWORK || "testnet";
-if (network !== "testnet" && network !== "mainnet") {
-  throw new Error(`NEXT_PUBLIC_NETWORK must be testnet or mainnet, not "${network}".`);
+// The build (NEXT_PUBLIC_NETWORK, testnet by default) picks its chains' deployments files: Elysium
+// testnet's for a testnet build; Robinhood Chain's and Elysium's for a mainnet build.
+// DEPLOYMENTS_FILE points a testnet build elsewhere, such as a local chain. The files are baked into
+// the build and checked against the app's schema when pages are built. A chain without its file
+// builds as a preview with empty states.
+const BUILD_CHAIN_IDS = { testnet: [99801], mainnet: [4663, 99901] } as const;
+const build = process.env.NEXT_PUBLIC_NETWORK || "testnet";
+if (build !== "testnet" && build !== "mainnet") {
+  throw new Error(`NEXT_PUBLIC_NETWORK must be testnet or mainnet, not "${build}".`);
 }
-const deploymentsPath = resolve(
-  process.env.DEPLOYMENTS_FILE ??
-    resolve(import.meta.dirname, `../deployments/${CHAIN_IDS[network]}.json`),
-);
+if (build === "mainnet" && process.env.DEPLOYMENTS_FILE) {
+  throw new Error("DEPLOYMENTS_FILE is for testnet builds only.");
+}
+const chainIds: readonly number[] = BUILD_CHAIN_IDS[build];
 
 function readDeployments(): string {
-  if (!existsSync(deploymentsPath)) return "";
-  try {
-    return JSON.stringify(JSON.parse(readFileSync(deploymentsPath, "utf8")));
-  } catch (error) {
-    throw new Error("The deployments file is not valid JSON.", { cause: error });
+  const files: Record<number, unknown> = {};
+  for (const chainId of chainIds) {
+    const path = resolve(
+      (build === "testnet" && process.env.DEPLOYMENTS_FILE) ||
+        resolve(import.meta.dirname, `../deployments/${chainId}.json`),
+    );
+    if (!existsSync(path)) continue;
+    try {
+      files[chainId] = JSON.parse(readFileSync(path, "utf8"));
+    } catch (error) {
+      throw new Error(`The deployments file for chain ${chainId} is not valid JSON.`, {
+        cause: error,
+      });
+    }
   }
+  return Object.keys(files).length > 0 ? JSON.stringify(files) : "";
 }
 
 // A static site: no server and no API routes, so any static host can serve a copy.
