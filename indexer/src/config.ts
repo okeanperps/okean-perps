@@ -2,14 +2,17 @@ import { readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { getAddress, isAddress, type Address } from "viem";
 import { z } from "zod";
-import { ELYSIUM_CHAIN_IDS, ELYSIUM_TESTNET_ID, isElysiumChainId, type ElysiumChainId } from "./chain.js";
+import { CHAIN_IDS, ELYSIUM_TESTNET_ID, isChainId, type ChainId } from "./chain.js";
 
 const address = z
   .string()
   .refine((value) => isAddress(value, { strict: false }), "not an address")
   .transform((value) => getAddress(value));
 
-/** Contracts that exist only on testnet: required there, absent elsewhere. The indexer reads neither. */
+/**
+ * Contracts that exist only on Elysium testnet: required there, optional on every mainnet
+ * (Elysium and Robinhood Chain). The indexer reads neither.
+ */
 const TESTNET_ONLY = ["TestUSDC", "TestTokenLauncher"] as const;
 
 /** deployments/<chainId>.json, as written by the contracts deploy scripts. */
@@ -41,8 +44,8 @@ const envSchema = z.object({
     .number()
     .int()
     .default(ELYSIUM_TESTNET_ID)
-    .refine(isElysiumChainId, `must be one of ${ELYSIUM_CHAIN_IDS.join(", ")}`),
-  ELYSIUM_RPC_URL: z.url(),
+    .refine(isChainId, `must be one of ${CHAIN_IDS.join(", ")}`),
+  RPC_URL: z.url(),
   DEPLOYMENTS_DIR: z.string().min(1).default("../deployments"),
   DATABASE_PATH: z.string().min(1).optional(),
   HOST: z.string().min(1).default("127.0.0.1"),
@@ -64,7 +67,7 @@ export interface Config {
   reorgDepth: number;
   snapshotIntervalS: number;
   logLevel: "trace" | "debug" | "info" | "warn" | "error";
-  chainId: ElysiumChainId;
+  chainId: ChainId;
   deployBlock: bigint;
   factory: Address;
 }
@@ -82,19 +85,19 @@ export function parseDeployments(raw: unknown): Deployments {
 }
 
 /** deployments/<chainId>.json under `dir`: the only deployments file a chain id can use. */
-export function deploymentsPath(dir: string, chainId: ElysiumChainId): string {
+export function deploymentsPath(dir: string, chainId: ChainId): string {
   return join(dir, `${chainId}.json`);
 }
 
 /**
- * Reads the environment and the chain's deployments file. CHAIN_ID picks the chain (testnet by
- * default); the deployments file must be for that same chain.
+ * Reads the environment and the chain's deployments file. CHAIN_ID picks the chain (Elysium
+ * testnet by default); the deployments file must be for that same chain.
  */
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   const parsed = envSchema.safeParse(env);
   if (!parsed.success) throw new ConfigError(`environment is invalid: ${issues(parsed.error)}`);
   const e = parsed.data;
-  const chainId = e.CHAIN_ID as ElysiumChainId;
+  const chainId = e.CHAIN_ID as ChainId;
 
   let raw: unknown;
   const path = deploymentsPath(e.DEPLOYMENTS_DIR, chainId);
@@ -109,7 +112,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   }
 
   return {
-    rpcUrl: e.ELYSIUM_RPC_URL,
+    rpcUrl: e.RPC_URL,
     databasePath: e.DATABASE_PATH ?? `./data/${chainId}.sqlite`,
     host: e.HOST,
     port: e.PORT,

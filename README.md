@@ -162,7 +162,7 @@ forge test --fork-url $ROBINHOOD_MAINNET_RPC_URL --match-path test/script/Deploy
 
 ## Indexer
 
-Indexes every market event on Elysium testnet or mainnet and serves it over a read-only HTTP API: see [indexer/README.md](indexer/README.md).
+Indexes every market event on Elysium or Robinhood Chain and serves it over a read-only HTTP API: see [indexer/README.md](indexer/README.md).
 
 ## Web app
 

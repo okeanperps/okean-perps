@@ -130,7 +130,7 @@ describe("indexer against a local chain", () => {
   });
 
   it("reads its settings from the deployments file", () => {
-    const config = loadConfig({ ELYSIUM_RPC_URL: chain.url, DEPLOYMENTS_DIR: sys.dir });
+    const config = loadConfig({ RPC_URL: chain.url, DEPLOYMENTS_DIR: sys.dir });
     expect(config.factory.toLowerCase()).toBe(sys.factory.toLowerCase());
     expect(config.deployBlock).toBe(sys.deployBlock);
   });

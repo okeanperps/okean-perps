@@ -1,10 +1,11 @@
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { getAddress } from "viem";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { ApiError, decodeCursor, encodeCursor } from "../src/api/format.js";
 import { candles, getMarket, liquidations, lpPositions, vaultFlows } from "../src/api/queries.js";
-import { createClient, elysiumChain } from "../src/chain.js";
+import { chainById, createClient } from "../src/chain.js";
 import { ConfigError, deploymentsPath, loadConfig, parseDeployments } from "../src/config.js";
 import { DatabaseMismatchError, openDatabase, rollbackTo, getCursor, setCursor } from "../src/db/db.js";
 import { buildBatch, serializeArgs, type DecodedLog } from "../src/sync/decode.js";
@@ -115,6 +116,22 @@ describe("config", () => {
     });
   });
 
+  it("takes a Robinhood Chain file without the test contracts, as on Elysium mainnet", () => {
+    const robinhood = {
+      chainId: 4663,
+      deployBlock: 1_234,
+      contracts: { MarketFactory: FACTORY, MarketDeployer: MARKET },
+      external: { UniswapV3Factory: ADAPTER },
+    };
+    const d = parseDeployments(robinhood);
+    expect(d).toMatchObject({ chainId: 4663, deployBlock: 1_234 });
+    expect(d.contracts.TestUSDC).toBeUndefined();
+    expect(d.contracts.TestTokenLauncher).toBeUndefined();
+    expect(parseDeployments({ ...robinhood, contracts: deployments.contracts }).contracts.TestUSDC?.toLowerCase()).toBe(
+      ADAPTER,
+    );
+  });
+
   it("refuses a testnet file missing a test contract", () => {
     const without = (name: "TestUSDC" | "TestTokenLauncher") =>
       Object.fromEntries(Object.entries(deployments.contracts).filter(([key]) => key !== name));
@@ -131,58 +148,85 @@ describe("chain selection", () => {
   const RPC = "http://127.0.0.1:1";
   let dir: string;
 
-  /** A deployments directory with a testnet file and a mainnet file (no launcher on mainnet). */
+  /** One deployments directory with a file per chain; the Robinhood Chain one has no test contracts. */
   beforeEach(() => {
     dir = mkdtempSync(join(tmpdir(), "indexer-unit-"));
     writeFileSync(join(dir, "99801.json"), JSON.stringify(deployments));
     writeFileSync(join(dir, "99901.json"), JSON.stringify({ ...deployments, chainId: 99901, deployBlock: 20 }));
+    writeFileSync(
+      join(dir, "4663.json"),
+      JSON.stringify({
+        chainId: 4663,
+        deployBlock: 30,
+        contracts: { MarketFactory: FACTORY, MarketDeployer: MARKET },
+        external: { UniswapV3Factory: ADAPTER },
+      }),
+    );
   });
   afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
-  it("takes the chain id from CHAIN_ID, testnet by default, and only an Elysium id", () => {
-    expect(loadConfig({ ELYSIUM_RPC_URL: RPC, DEPLOYMENTS_DIR: dir })).toMatchObject({ chainId: 99801, deployBlock: 10n });
-    expect(loadConfig({ CHAIN_ID: "99801", ELYSIUM_RPC_URL: RPC, DEPLOYMENTS_DIR: dir }).chainId).toBe(99801);
-    expect(loadConfig({ CHAIN_ID: "99901", ELYSIUM_RPC_URL: RPC, DEPLOYMENTS_DIR: dir })).toMatchObject({
+  it("takes the chain id from CHAIN_ID, Elysium testnet by default, and only a supported id", () => {
+    expect(loadConfig({ RPC_URL: RPC, DEPLOYMENTS_DIR: dir })).toMatchObject({ chainId: 99801, deployBlock: 10n });
+    expect(loadConfig({ CHAIN_ID: "99801", RPC_URL: RPC, DEPLOYMENTS_DIR: dir }).chainId).toBe(99801);
+    expect(loadConfig({ CHAIN_ID: "99901", RPC_URL: RPC, DEPLOYMENTS_DIR: dir })).toMatchObject({
       chainId: 99901,
       deployBlock: 20n,
     });
-    for (const id of ["1", "998", "abc", "99801.5"]) {
-      expect(() => loadConfig({ CHAIN_ID: id, ELYSIUM_RPC_URL: RPC, DEPLOYMENTS_DIR: dir })).toThrow(/CHAIN_ID/);
+    expect(loadConfig({ CHAIN_ID: "4663", RPC_URL: RPC, DEPLOYMENTS_DIR: dir })).toMatchObject({
+      chainId: 4663,
+      deployBlock: 30n,
+    });
+    for (const id of ["1", "998", "46630", "abc", "99801.5"]) {
+      expect(() => loadConfig({ CHAIN_ID: id, RPC_URL: RPC, DEPLOYMENTS_DIR: dir })).toThrow(/CHAIN_ID/);
     }
   });
 
-  it("takes the RPC from ELYSIUM_RPC_URL, which is required", () => {
-    expect(() => loadConfig({ DEPLOYMENTS_DIR: dir })).toThrow(/ELYSIUM_RPC_URL/);
-    expect(() => loadConfig({ ELYSIUM_RPC_URL: "not a url", DEPLOYMENTS_DIR: dir })).toThrow(/ELYSIUM_RPC_URL/);
+  it("takes the RPC from RPC_URL, which is required", () => {
+    expect(() => loadConfig({ DEPLOYMENTS_DIR: dir })).toThrow(/RPC_URL/);
+    expect(() => loadConfig({ RPC_URL: "not a url", DEPLOYMENTS_DIR: dir })).toThrow(/RPC_URL/);
     const url = "https://rpc.example.org/key-free";
-    expect(loadConfig({ CHAIN_ID: "99901", ELYSIUM_RPC_URL: url, DEPLOYMENTS_DIR: dir }).rpcUrl).toBe(url);
+    expect(loadConfig({ CHAIN_ID: "99901", RPC_URL: url, DEPLOYMENTS_DIR: dir }).rpcUrl).toBe(url);
   });
 
   it("reads deployments/<chainId>.json, which must be for that chain", () => {
     expect(deploymentsPath("deployments", 99901)).toBe(join("deployments", "99901.json"));
-    const config = loadConfig({ ELYSIUM_RPC_URL: RPC, DEPLOYMENTS_DIR: dir, PORT: "9000" });
+    const config = loadConfig({ RPC_URL: RPC, DEPLOYMENTS_DIR: dir, PORT: "9000" });
     expect(config).toMatchObject({ port: 9000, reorgDepth: 128, databasePath: "./data/99801.sqlite" });
-    expect(loadConfig({ CHAIN_ID: "99901", ELYSIUM_RPC_URL: RPC, DEPLOYMENTS_DIR: dir }).databasePath).toBe(
+    expect(loadConfig({ CHAIN_ID: "99901", RPC_URL: RPC, DEPLOYMENTS_DIR: dir }).databasePath).toBe(
       "./data/99901.sqlite",
     );
 
+    expect(deploymentsPath("deployments", 4663)).toBe(join("deployments", "4663.json"));
+    const robinhood = loadConfig({ CHAIN_ID: "4663", RPC_URL: RPC, DEPLOYMENTS_DIR: dir });
+    expect(robinhood).toMatchObject({ databasePath: "./data/4663.sqlite", factory: getAddress(FACTORY) });
+
     rmSync(join(dir, "99901.json"));
-    expect(() => loadConfig({ CHAIN_ID: "99901", ELYSIUM_RPC_URL: RPC, DEPLOYMENTS_DIR: dir })).toThrow(/99901\.json/);
+    expect(() => loadConfig({ CHAIN_ID: "99901", RPC_URL: RPC, DEPLOYMENTS_DIR: dir })).toThrow(/99901\.json/);
     writeFileSync(join(dir, "99901.json"), JSON.stringify(deployments));
-    expect(() => loadConfig({ CHAIN_ID: "99901", ELYSIUM_RPC_URL: RPC, DEPLOYMENTS_DIR: dir })).toThrow(
+    expect(() => loadConfig({ CHAIN_ID: "99901", RPC_URL: RPC, DEPLOYMENTS_DIR: dir })).toThrow(
       /is for chain 99801, expected 99901/,
+    );
+    writeFileSync(join(dir, "4663.json"), JSON.stringify({ ...deployments, chainId: 99901 }));
+    expect(() => loadConfig({ CHAIN_ID: "4663", RPC_URL: RPC, DEPLOYMENTS_DIR: dir })).toThrow(
+      /4663\.json is for chain 99901, expected 4663/,
     );
   });
 
   it("defines the chain for whichever id is set", () => {
-    const testnet = elysiumChain(99801);
+    const testnet = chainById(99801);
     expect(testnet).toMatchObject({ id: 99801, name: "Elysium Testnet", testnet: true });
     expect(testnet.rpcUrls.default.http).toEqual(["https://testnet-rpc.elysium.kinetiq.xyz"]);
-    const mainnet = elysiumChain(99901);
+    const mainnet = chainById(99901);
     expect(mainnet).toMatchObject({ id: 99901, name: "Elysium Mainnet", testnet: false });
     expect(mainnet.rpcUrls.default.http).toEqual(["https://rpc.elysium.kinetiq.xyz"]);
     expect(mainnet.nativeCurrency.symbol).toBe("HYPE");
     expect(createClient(mainnet, "http://127.0.0.1:1").chain?.id).toBe(99901);
+
+    const robinhood = chainById(4663);
+    expect(robinhood).toMatchObject({ id: 4663, name: "Robinhood Chain", testnet: false });
+    expect(robinhood.nativeCurrency).toEqual({ name: "Ether", symbol: "ETH", decimals: 18 });
+    expect(robinhood.rpcUrls.default.http).toEqual(["https://rpc.mainnet.chain.robinhood.com"]);
+    expect(createClient(robinhood, "http://127.0.0.1:1").chain?.id).toBe(4663);
   });
 });
 

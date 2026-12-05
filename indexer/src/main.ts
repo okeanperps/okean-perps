@@ -1,6 +1,6 @@
 import { serve } from "@hono/node-server";
 import { createApi } from "./api/server.js";
-import { createClient, elysiumChain } from "./chain.js";
+import { createClient, chainById } from "./chain.js";
 import { ConfigError, loadConfig } from "./config.js";
 import { DatabaseMismatchError, openDatabase } from "./db/db.js";
 import { createLogger } from "./log.js";
@@ -10,7 +10,7 @@ async function main(): Promise<void> {
   const config = loadConfig();
   const log = createLogger(config.logLevel);
 
-  const chain = elysiumChain(config.chainId);
+  const chain = chainById(config.chainId);
   const client = createClient(chain, config.rpcUrl);
   const rpcChainId = await client.getChainId();
   if (rpcChainId !== config.chainId) {

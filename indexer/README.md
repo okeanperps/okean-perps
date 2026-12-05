@@ -1,8 +1,9 @@
 # Indexer
 
-Reads every event the Okean Perps contracts emit on Elysium (testnet 99801 or mainnet 99901), from the block
-they were deployed at, and serves it over a read-only HTTP API: markets and their stats, trades,
-price candles, liquidations, funding, positions, account history and the vaults. The routes and
+Reads every event the Okean Perps contracts emit on one chain (Elysium testnet 99801, Elysium
+mainnet 99901 or Robinhood Chain mainnet 4663), from the block they were deployed at, and serves
+it over a read-only HTTP API: markets and their stats, trades, price candles, liquidations,
+funding, positions, account history and the vaults. The routes and
 types are in [API.md](API.md).
 
 It holds no keys and no funds and never sends a transaction. Anyone can run their own copy.
@@ -21,17 +22,17 @@ npm run build
 npm start
 ```
 
-`CHAIN_ID` picks the chain: `99801` for Elysium testnet (the default) or `99901` for Elysium
-mainnet. Set `ELYSIUM_RPC_URL` in `.env` to an RPC for that chain that serves `eth_getLogs` and
-`eth_call`. Contract addresses and the deploy block come from `deployments/<CHAIN_ID>.json`, written
-by the contracts deploy script; the ABIs come from the Foundry build output in `contracts/out`, so
+`CHAIN_ID` picks the chain: `99801` for Elysium testnet (the default), `99901` for Elysium
+mainnet or `4663` for Robinhood Chain mainnet. Set `RPC_URL` in `.env` to an RPC for that chain
+that serves `eth_getLogs` and `eth_call`. Contract addresses and the deploy block come from
+`deployments/<CHAIN_ID>.json`, written by the contracts deploy script; the ABIs come from the Foundry build output in `contracts/out`, so
 nothing is copied by hand. The indexer checks that the RPC and the deployments file are both for
 `CHAIN_ID` before it starts. Each chain keeps its own database file.
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
-| `CHAIN_ID` | `99801` | `99801` (Elysium testnet) or `99901` (Elysium mainnet). |
-| `ELYSIUM_RPC_URL` | none | RPC for that chain. |
+| `CHAIN_ID` | `99801` | `99801` (Elysium testnet), `99901` (Elysium mainnet) or `4663` (Robinhood Chain mainnet). |
+| `RPC_URL` | none | RPC for that chain. |
 | `DEPLOYMENTS_DIR` | `../deployments` | Folder holding `<CHAIN_ID>.json`: deployed addresses and deploy block. |
 | `DATABASE_PATH` | `./data/<CHAIN_ID>.sqlite` | SQLite file holding the index. |
 | `HOST`, `PORT` | `127.0.0.1`, `8787` | Where the API listens. |

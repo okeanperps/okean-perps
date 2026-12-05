@@ -17,10 +17,10 @@ import {
   type PublicClient,
 } from "viem";
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
-import { ELYSIUM_TESTNET_ID, elysiumChain } from "../src/chain.js";
+import { chainById, ELYSIUM_TESTNET_ID } from "../src/chain.js";
 
 /** The chain the tests run as: Elysium testnet's id on a local node. */
-export const testnet = elysiumChain(ELYSIUM_TESTNET_ID);
+export const testnet = chainById(ELYSIUM_TESTNET_ID);
 
 const OUT = resolve(import.meta.dirname, "..", "..", "contracts", "out");
 

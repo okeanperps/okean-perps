@@ -1,7 +1,8 @@
 # Indexer API
 
-Read-only HTTP API over everything the Okean Perps contracts emit on one Elysium chain, testnet
-(99801) or mainnet (99901), as `chainId` in `GET /v1/health` reports:
+Read-only HTTP API over everything the Okean Perps contracts emit on one chain, Elysium testnet
+(99801), Elysium mainnet (99901) or Robinhood Chain mainnet (4663), as `chainId` in
+`GET /v1/health` reports:
 markets, pools, trades, liquidations, funding, margin, the vaults and prices. It is history and
 overview only. Anything that decides money (equity, withdrawable margin, liquidation price, fees
 before signing) is read from the chain, so closing and withdrawing never depend on this API.
