@@ -1,4 +1,4 @@
-import { MarketsSection } from "@/components/MarketsSection";
+import { HomeMarkets } from "@/components/landing/HomeMarkets";
 import { HowItWorks, FeatureGrid, Faq, TierCards } from "@/components/landing/LandingParts";
 import { LossWaterfall } from "@/components/landing/LossWaterfall";
 import { OceanHero } from "@/components/landing/OceanHero";
@@ -82,7 +82,7 @@ export default function HomePage() {
         </Reveal>
 
         <Reveal as="div" className={styles.markets}>
-          <MarketsSection factory={factoryAddress} />
+          <HomeMarkets factory={factoryAddress} />
         </Reveal>
 
         <Reveal labelledBy="faq-title">

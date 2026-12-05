@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { useReducedMotion } from "./OceanCanvas";
+import { useReducedMotion } from "./useReducedMotion";
 import styles from "./landing.module.css";
 
 export const HERO_WORDS = ["token", "pool", "meme", "launch"] as const;

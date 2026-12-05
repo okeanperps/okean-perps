@@ -1,28 +1,58 @@
 "use client";
 
 import { AppLink as Link } from "@/components/AppLink";
-import { useCallback, useState } from "react";
+import dynamic from "next/dynamic";
+import { useCallback, useEffect, useState } from "react";
 import { IS_TESTNET } from "@/lib/network";
 import { Pill } from "../Pill";
-import { OceanCanvas, useReducedMotion } from "./OceanCanvas";
 import { OceanStatic } from "./OceanStatic";
+import { useReducedMotion } from "./useReducedMotion";
 import { HERO_WORDS, WordCycle } from "./WordCycle";
 import styles from "./landing.module.css";
 
+// The canvas and its wave maths are not part of the page's start-up: they load when it wakes.
+const OceanCanvas = dynamic(() => import("./OceanCanvas").then((m) => m.OceanCanvas), {
+  ssr: false,
+});
+
+/** Calls `wake` once the page has loaded and the browser is idle. */
+function afterLoadAndIdle(wake: () => void): () => void {
+  let idle = 0;
+  let timer = 0;
+  const whenIdle = () => {
+    if (window.requestIdleCallback) idle = window.requestIdleCallback(wake, { timeout: 2000 });
+    else timer = window.setTimeout(wake, 300);
+  };
+  if (document.readyState === "complete") whenIdle();
+  else window.addEventListener("load", whenIdle, { once: true });
+  return () => {
+    window.removeEventListener("load", whenIdle);
+    if (idle && window.cancelIdleCallback) window.cancelIdleCallback(idle);
+    window.clearTimeout(timer);
+  };
+}
+
 /**
- * The first screen: the rolling ocean behind the headline. The static drawing shows until the
- * canvas has painted its first frame, and stays for readers who ask for reduced motion.
+ * The first screen: the rolling ocean behind the headline. The static drawing is the first paint;
+ * the canvas replaces it after its first frame, once the page has loaded and gone idle. Readers
+ * who ask for reduced motion keep the static drawing and never load the canvas.
  */
 export function OceanHero() {
   const reduced = useReducedMotion();
+  const [awake, setAwake] = useState(false);
   const [live, setLive] = useState(false);
   const ready = useCallback(() => setLive(true), []);
+
+  useEffect(() => {
+    if (reduced !== false) return;
+    return afterLoadAndIdle(() => setAwake(true));
+  }, [reduced]);
 
   return (
     <section className={styles.hero} aria-labelledby="hero-title">
       <div className={styles.sea} aria-hidden="true">
         <OceanStatic className={`${styles.seaLayer} ${live ? styles.hidden : ""}`} />
-        {reduced === false && (
+        {reduced === false && awake && (
           <OceanCanvas
             className={`${styles.seaLayer} ${live ? "" : styles.hidden}`}
             onReady={ready}

@@ -1,10 +1,12 @@
-import { act, render, screen, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@/lib/contracts", () => ({ deployments: null, factoryAddress: null }));
 
 import HomePage from "@/app/page";
 import { LOSS_STEPS } from "@/components/landing/LossWaterfall";
+import { OceanHero } from "@/components/landing/OceanHero";
+import { OceanStatic } from "@/components/landing/OceanStatic";
 import { WordCycle } from "@/components/landing/WordCycle";
 import { crestLine, depthAlpha, dotSize, gridFor, oceanPoints, waveHeight } from "@/lib/ocean";
 
@@ -83,6 +85,54 @@ describe("the headline word", () => {
     render(<WordCycle />);
     act(() => vi.advanceTimersByTime(2600 * 3));
     expect(shown()).toBe("token");
+  });
+});
+
+describe("the still drawing", () => {
+  it("places every dot of the frozen ocean, each one where the wave puts it", () => {
+    const { container } = render(<OceanStatic />);
+    const placed: string[] = [];
+    for (const path of [...container.querySelectorAll("path")].slice(0, -2)) {
+      let x = 0;
+      let y = 0;
+      for (const [, cmd, dx, dy] of path.getAttribute("d")!.matchAll(/([Mm])(-?\d+) (-?\d+)h0/g)) {
+        x = cmd === "M" ? Number(dx) : x + Number(dx);
+        y = cmd === "M" ? Number(dy) : y + Number(dy);
+        placed.push(`${x},${y}`);
+      }
+    }
+    const view = { width: 1200, height: 720 };
+    const expected = oceanPoints(view, 0, gridFor(view, 0.62))
+      .flat()
+      .map((p) => `${Math.round(p.sx)},${Math.round(p.sy)}`);
+    expect(placed.sort()).toEqual(expected.sort());
+  });
+});
+
+describe("the hero's canvas", () => {
+  // jsdom draws nothing; the canvas only has to be there or not.
+  const noDrawing = () => vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
+
+  it("waits for the page to load and go idle, with the still drawing as the first paint", async () => {
+    const getContext = noDrawing();
+    motion(false);
+    render(<OceanHero />);
+    expect(document.querySelector("canvas")).toBeNull();
+    expect(document.querySelector("svg")).toBeTruthy();
+    await waitFor(() => expect(document.querySelector("canvas")).not.toBeNull(), {
+      timeout: 5_000,
+    });
+    getContext.mockRestore();
+  });
+
+  it("never loads for reduced motion", async () => {
+    const getContext = noDrawing();
+    motion(true);
+    render(<OceanHero />);
+    await new Promise((done) => setTimeout(done, 800));
+    expect(document.querySelector("canvas")).toBeNull();
+    expect(getContext).not.toHaveBeenCalled();
+    getContext.mockRestore();
   });
 });
 

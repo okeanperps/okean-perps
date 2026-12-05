@@ -1,7 +1,7 @@
 "use client";
 
-import { useEffect, useRef, useSyncExternalStore } from "react";
-import { hasFinePointer, prefersReducedMotion, REDUCED_MOTION } from "@/lib/motion";
+import { useEffect, useRef } from "react";
+import { hasFinePointer } from "@/lib/motion";
 import {
   crestLine,
   cursorEffect,
@@ -20,8 +20,9 @@ function readColour(name: string, fallback: string): string {
 }
 
 /**
- * The rolling ocean on a 2D canvas. Starts once the page is idle, draws at most 60 frames a
- * second, and stops while it is off screen or the tab is hidden. Not mounted for reduced motion.
+ * The rolling ocean on a 2D canvas. Its code loads, and it starts, only once the page has loaded
+ * and gone idle (see OceanHero); it draws at most 60 frames a second, and stops while it is off
+ * screen or the tab is hidden. Not mounted for reduced motion.
  */
 export function OceanCanvas({ className, onReady }: { className?: string; onReady: () => void }) {
   const ref = useRef<HTMLCanvasElement>(null);
@@ -170,14 +171,10 @@ export function OceanCanvas({ className, onReady }: { className?: string; onRead
       }
     };
 
-    // Start after the page has painted and gone quiet, so the hero text loads first.
-    const idle = window.requestIdleCallback
-      ? window.requestIdleCallback(start, { timeout: 1500 })
-      : window.setTimeout(start, 300);
+    // Mounted only once the page has loaded and gone idle, so it starts straight away.
+    start();
 
     return () => {
-      if (window.cancelIdleCallback) window.cancelIdleCallback(idle);
-      else window.clearTimeout(idle);
       cancelAnimationFrame(frame);
       observer.disconnect();
       sizer.disconnect();
@@ -189,16 +186,4 @@ export function OceanCanvas({ className, onReady }: { className?: string; onRead
   }, [onReady]);
 
   return <canvas ref={ref} className={className} aria-hidden="true" />;
-}
-
-function subscribeMotion(onChange: () => void) {
-  if (typeof window.matchMedia !== "function") return () => undefined;
-  const query = window.matchMedia(REDUCED_MOTION);
-  query.addEventListener("change", onChange);
-  return () => query.removeEventListener("change", onChange);
-}
-
-/** True when the reader asks for reduced motion; null while rendering on the server. */
-export function useReducedMotion(): boolean | null {
-  return useSyncExternalStore(subscribeMotion, prefersReducedMotion, () => null);
 }

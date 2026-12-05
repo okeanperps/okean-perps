@@ -9,13 +9,25 @@ const BANDS = 6;
  */
 export function OceanStatic({ className }: { className?: string }) {
   const rows = oceanPoints(VIEW, 0, gridFor(VIEW, 0.62));
-  const bands = Array.from({ length: BANDS }, () => ({ d: [] as string[], near: 0, n: 0 }));
+  // Each dot is a zero-length stroke, placed relative to the band's previous dot: the same
+  // drawing in far fewer bytes of page.
+  const bands = Array.from({ length: BANDS }, () => ({
+    d: [] as string[],
+    near: 0,
+    n: 0,
+    x: 0,
+    y: 0,
+  }));
   for (const row of rows) {
     for (const p of row) {
-      const band = Math.min(BANDS - 1, Math.floor(Math.max(0, p.near) * BANDS));
-      bands[band]!.d.push(`M${Math.round(p.sx)} ${Math.round(p.sy)}h0`);
-      bands[band]!.near += p.near;
-      bands[band]!.n += 1;
+      const band = bands[Math.min(BANDS - 1, Math.floor(Math.max(0, p.near) * BANDS))]!;
+      const x = Math.round(p.sx);
+      const y = Math.round(p.sy);
+      band.d.push(band.n === 0 ? `M${x} ${y}h0` : `m${x - band.x} ${y - band.y}h0`);
+      band.x = x;
+      band.y = y;
+      band.near += p.near;
+      band.n += 1;
     }
   }
   const crest = crestLine(VIEW, 0, 48)
