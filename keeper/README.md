@@ -1,7 +1,8 @@
 # Keeper
 
-A bot anyone can run for Okean Perps on Elysium testnet (chain 99801) or mainnet (chain
-99901). On every pass it goes through each market the factory has launched and:
+A bot anyone can run for Okean Perps on Elysium testnet (chain 99801), Elysium mainnet (chain
+99901) or Robinhood Chain mainnet (chain 4663). Each chain is a separate deployment, and one
+keeper runs on one chain. On every pass it goes through each market the factory has launched and:
 
 - **pushes the price** when it is due, so markets stay live;
 - **liquidates** every account the market reports below maintenance;
@@ -57,7 +58,8 @@ among many. Closing a position and withdrawing never depend on it.
 - **Dry run.** `--dry-run` needs no key, simulates everything, logs `would_send`, and sends
   nothing.
 
-Run it from a dedicated account that holds only HYPE for gas, never a personal wallet.
+Run it from a dedicated account that holds only the chain's gas token (HYPE on Elysium, ETH on
+Robinhood Chain), never a personal wallet.
 
 ## Run it
 
@@ -73,12 +75,13 @@ cp .env.example .env
 ```
 
 Fill in `.env`:
-- `CHAIN_ID`: 99801 for testnet, 99901 for mainnet
-- `ELYSIUM_RPC_URL`: `https://testnet-rpc.elysium.kinetiq.xyz` on testnet,
-  `https://rpc.elysium.kinetiq.xyz` on mainnet
+- `CHAIN_ID`: 99801 for Elysium testnet, 99901 for Elysium mainnet, 4663 for Robinhood Chain
+  mainnet
+- `RPC_URL`: an RPC for that chain; on Elysium, `https://testnet-rpc.elysium.kinetiq.xyz` for
+  testnet and `https://rpc.elysium.kinetiq.xyz` for mainnet
 - `MAX_FEE_GWEI`
-- `KEEPER_PRIVATE_KEY`: a new account funded with HYPE for gas (from the Elysium testnet faucet
-  on testnet)
+- `KEEPER_PRIVATE_KEY`: a new account funded with the chain's gas token (from the Elysium
+  testnet faucet on testnet)
 
 Then start it:
 
@@ -92,11 +95,11 @@ pass first.
 
 | Setting | Default | Meaning |
 | --- | --- | --- |
-| `ELYSIUM_RPC_URL` | required | RPC URL; the keeper checks it serves `CHAIN_ID` |
+| `RPC_URL` | required | RPC URL; the keeper checks it serves `CHAIN_ID` |
 | `MAX_FEE_GWEI` | required | Highest fee per gas paid, in gwei |
 | `KEEPER_PRIVATE_KEY` | required unless `--dry-run` | The keeper account's key |
 | `KEEPER_ADDRESS` | random | Address simulations use in a dry run |
-| `CHAIN_ID` | 99801 | Elysium chain to run on: 99801 (testnet) or 99901 (mainnet); any other is refused |
+| `CHAIN_ID` | 99801 | Chain to run on: 99801 (Elysium testnet), 99901 (Elysium mainnet) or 4663 (Robinhood Chain mainnet); any other is refused |
 | `DEPLOYMENTS_FILE` | `deployments/<CHAIN_ID>.json` | Deployed addresses and deploy block |
 | `POLL_INTERVAL_MS` | 5000 | Pause between passes |
 | `PRICE_ACTIVE_AGE` | 60 | Seconds after which a market with open interest gets a price push |
@@ -120,8 +123,10 @@ Gas used per action, measured on the contracts in this repository in the keeper'
 | Funding settle | 174,000 to 277,000 |
 | Expired close (`closeExpired`) | 202,000 to 238,000 |
 
-The cost in HYPE is gas times the fee per gas paid, which is at most `MAX_FEE_GWEI`. At 1 gwei, a
-price push costs about 0.000066 HYPE.
+The cost is gas times the fee per gas paid, which is at most `MAX_FEE_GWEI`, in the chain's gas
+token: HYPE on Elysium, ETH on Robinhood Chain. The figures below are in HYPE at 1 gwei; on
+Robinhood Chain read them as ETH at that chain's fee. At 1 gwei, a price push costs about
+0.000066 HYPE.
 
 Price pushes are the steady cost, per market per day at the defaults:
 - a market with open interest gets one push a minute, 1,440 a day: about 95 million gas, or

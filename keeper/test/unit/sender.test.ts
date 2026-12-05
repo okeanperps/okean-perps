@@ -2,9 +2,10 @@ import {type Address, ContractFunctionRevertedError, parseGwei} from "viem";
 import {describe, expect, it} from "vitest";
 import {createLogger} from "../../src/log.js";
 import {type KeeperWallet, Sender} from "../../src/tx.js";
+import {randomAddress} from "../random.js";
 
-const target: Address = "0x00000000000000000000000000000000000000b1";
-const keeper: Address = "0x00000000000000000000000000000000000000b2";
+const target: Address = randomAddress();
+const keeper: Address = randomAddress();
 
 interface FakeOptions {
   baseFee?: bigint;

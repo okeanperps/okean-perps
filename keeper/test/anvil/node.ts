@@ -21,7 +21,7 @@ export interface LocalNode {
   stop(): Promise<void>;
 }
 
-/** The local node runs under the testnet ID, because the keeper runs on Elysium chains only. */
+/** The local node runs under the Elysium testnet ID, because the keeper refuses any chain it does not run on. */
 export const LOCAL_CHAIN_ID = ELYSIUM_TESTNET_ID;
 
 function freePort(): Promise<number> {

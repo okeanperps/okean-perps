@@ -6,9 +6,10 @@ import {describe, expect, it} from "vitest";
 import {keeperChain} from "../../src/chain.js";
 import {loadConfig} from "../../src/config.js";
 import {readDeployments} from "../../src/deployments.js";
+import {randomAddress} from "../random.js";
 
 const base = {
-  ELYSIUM_RPC_URL: "https://rpc.example.com",
+  RPC_URL: "https://rpc.example.com",
   MAX_FEE_GWEI: "2.5",
 };
 
@@ -35,7 +36,7 @@ describe("loadConfig", () => {
   });
 
   it("requires a fee cap", () => {
-    expect(() => loadConfig({ELYSIUM_RPC_URL: base.ELYSIUM_RPC_URL}, ["--dry-run"])).toThrow(
+    expect(() => loadConfig({RPC_URL: base.RPC_URL}, ["--dry-run"])).toThrow(
       /MAX_FEE_GWEI/,
     );
     expect(() => loadConfig({...base, MAX_FEE_GWEI: "0"}, ["--dry-run"])).toThrow(/MAX_FEE_GWEI/);
@@ -60,14 +61,22 @@ describe("loadConfig", () => {
 
   it("takes the chain ID and RPC from the environment, with the matching deployments file", () => {
     const mainnetRpc = "https://rpc.mainnet.example.com";
-    const {config} = loadConfig({...base, ELYSIUM_RPC_URL: mainnetRpc, CHAIN_ID: "99901"}, ["--dry-run"]);
+    const {config} = loadConfig({...base, RPC_URL: mainnetRpc, CHAIN_ID: "99901"}, ["--dry-run"]);
     expect(config.chainId).toBe(99901);
     expect(config.rpcUrl).toBe(mainnetRpc);
     expect(config.deploymentsFile.endsWith(join("deployments", "99901.json"))).toBe(true);
   });
 
-  it("runs on Elysium chains only", () => {
-    expect(() => loadConfig({...base, CHAIN_ID: "1"}, ["--dry-run"])).toThrow(/CHAIN_ID must be one of 99801, 99901/);
+  it("reads Robinhood Chain mainnet's deployments file for its chain ID", () => {
+    const {config} = loadConfig({...base, CHAIN_ID: "4663"}, ["--dry-run"]);
+    expect(config.chainId).toBe(4663);
+    expect(config.deploymentsFile.endsWith(join("deployments", "4663.json"))).toBe(true);
+  });
+
+  it("runs only on the chains it supports", () => {
+    expect(() => loadConfig({...base, CHAIN_ID: "1"}, ["--dry-run"])).toThrow(
+      /CHAIN_ID must be one of 99801, 99901, 4663/,
+    );
     expect(() => loadConfig({...base, CHAIN_ID: "31337"}, ["--dry-run"])).toThrow(/CHAIN_ID/);
   });
 
@@ -80,25 +89,34 @@ describe("loadConfig", () => {
 
 describe("keeperChain", () => {
   it("defines Elysium testnet itself", () => {
-    const chain = keeperChain(99801, base.ELYSIUM_RPC_URL);
+    const chain = keeperChain(99801, base.RPC_URL);
     expect(chain.id).toBe(99801);
     expect(chain.name).toBe("Elysium Testnet");
     expect(chain.testnet).toBe(true);
     expect(chain.nativeCurrency.symbol).toBe("HYPE");
-    expect(chain.rpcUrls.default.http).toEqual([base.ELYSIUM_RPC_URL]);
+    expect(chain.rpcUrls.default.http).toEqual([base.RPC_URL]);
   });
 
   it("defines Elysium mainnet itself", () => {
-    const chain = keeperChain(99901, base.ELYSIUM_RPC_URL);
+    const chain = keeperChain(99901, base.RPC_URL);
     expect(chain.id).toBe(99901);
     expect(chain.name).toBe("Elysium");
     expect(chain.testnet).toBe(false);
     expect(chain.nativeCurrency.symbol).toBe("HYPE");
-    expect(chain.rpcUrls.default.http).toEqual([base.ELYSIUM_RPC_URL]);
+    expect(chain.rpcUrls.default.http).toEqual([base.RPC_URL]);
+  });
+
+  it("defines Robinhood Chain mainnet itself, with ETH for gas", () => {
+    const chain = keeperChain(4663, base.RPC_URL);
+    expect(chain.id).toBe(4663);
+    expect(chain.name).toBe("Robinhood Chain");
+    expect(chain.testnet).toBe(false);
+    expect(chain.nativeCurrency).toEqual({name: "Ether", symbol: "ETH", decimals: 18});
+    expect(chain.rpcUrls.default.http).toEqual([base.RPC_URL]);
   });
 
   it("refuses any other chain", () => {
-    expect(() => keeperChain(1, base.ELYSIUM_RPC_URL)).toThrow(/not an Elysium chain/);
+    expect(() => keeperChain(1, base.RPC_URL)).toThrow(/Chain 1 is not supported/);
   });
 });
 
@@ -108,12 +126,12 @@ describe("readDeployments", () => {
     chainId: 99801,
     deployBlock: 1234,
     contracts: {
-      MarketFactory: "0x00000000000000000000000000000000000000a1",
-      MarketDeployer: "0x00000000000000000000000000000000000000a2",
-      TestUSDC: "0x00000000000000000000000000000000000000a3",
-      TestTokenLauncher: "0x00000000000000000000000000000000000000a4",
+      MarketFactory: randomAddress(),
+      MarketDeployer: randomAddress(),
+      TestUSDC: randomAddress(),
+      TestTokenLauncher: randomAddress(),
     },
-    external: {UniswapV3Factory: "0x00000000000000000000000000000000000000a5"},
+    external: {UniswapV3Factory: randomAddress()},
   };
   const write = (name: string, body: unknown) => {
     const file = join(dir, name);
@@ -123,11 +141,12 @@ describe("readDeployments", () => {
 
   it("reads the factory and deploy block", () => {
     const d = readDeployments(write("ok.json", valid), 99801);
-    expect(d.factory.toLowerCase()).toBe(valid.contracts.MarketFactory);
+    expect(d.factory.toLowerCase()).toBe(valid.contracts.MarketFactory.toLowerCase());
     expect(d.deployBlock).toBe(1234n);
   });
 
   it("reads the mainnet layout from deployments/README.md, which has no test contracts", () => {
+    const [factory, deployer, uniswap] = [randomAddress(), randomAddress(), randomAddress()];
     const file = join(dir, "99901.json");
     writeFileSync(
       file,
@@ -135,17 +154,57 @@ describe("readDeployments", () => {
   "chainId": 99901,
   "deployBlock": 0,
   "contracts": {
-    "MarketFactory": "0x04a28AAeE4929C3f1278b8eBEaCfC5607aB95495",
-    "MarketDeployer": "0x99bf7b961923667D6197242c5872326be66c380c"
+    "MarketFactory": "${factory}",
+    "MarketDeployer": "${deployer}"
   },
   "external": {
-    "UniswapV3Factory": "0x957E9c01dC4d9De0AA019C22FD4A261381d6002B"
+    "UniswapV3Factory": "${uniswap}"
   }
 }
 `,
     );
     const d = readDeployments(file, 99901);
-    expect(d).toEqual({factory: "0x04a28AAeE4929C3f1278b8eBEaCfC5607aB95495", deployBlock: 0n});
+    expect(d).toEqual({factory, deployBlock: 0n});
+  });
+
+  it("reads Robinhood Chain mainnet's file, which has no test contracts", () => {
+    const [factory, deployer, uniswap] = [randomAddress(), randomAddress(), randomAddress()];
+    const file = join(dir, "4663.json");
+    writeFileSync(
+      file,
+      `{
+  "chainId": 4663,
+  "deployBlock": 0,
+  "contracts": {
+    "MarketFactory": "${factory}",
+    "MarketDeployer": "${deployer}"
+  },
+  "external": {
+    "UniswapV3Factory": "${uniswap}"
+  }
+}
+`,
+    );
+    const d = readDeployments(file, 4663);
+    expect(d).toEqual({factory, deployBlock: 0n});
+    expect(() => readDeployments(file, 99901)).toThrow(/chain 4663, not 99901/);
+  });
+
+  it("accepts the test contracts on Robinhood Chain mainnet without needing them", () => {
+    const withTestContracts = {
+      chainId: 4663,
+      deployBlock: 77,
+      contracts: {
+        MarketFactory: randomAddress(),
+        MarketDeployer: randomAddress(),
+        TestUSDC: randomAddress(),
+        TestTokenLauncher: randomAddress(),
+      },
+      external: {UniswapV3Factory: randomAddress()},
+    };
+    expect(readDeployments(write("4663-with-tests.json", withTestContracts), 4663).deployBlock).toBe(77n);
+    const onlyUsdc = {...withTestContracts, contracts: {...withTestContracts.contracts, TestTokenLauncher: undefined}};
+    expect(readDeployments(write("4663-usdc-only.json", onlyUsdc), 4663).deployBlock).toBe(77n);
   });
 
   it("requires TestUSDC on testnet", () => {

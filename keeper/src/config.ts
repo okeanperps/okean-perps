@@ -2,7 +2,7 @@ import {dirname, join, resolve} from "node:path";
 import {fileURLToPath} from "node:url";
 import {type Address, type Hex, isAddress, parseGwei} from "viem";
 import {z} from "zod";
-import {ELYSIUM_CHAIN_IDS, ELYSIUM_TESTNET_ID} from "./chain.js";
+import {ELYSIUM_TESTNET_ID, KEEPER_CHAIN_IDS} from "./chain.js";
 
 /** Everything the keeper runs with, safe to log: the key is never part of it. */
 export interface Config {
@@ -41,10 +41,10 @@ const whole = (fallback: number, min = 0) =>
   z.coerce.number().int().min(min).default(fallback);
 
 const envSchema = z.object({
-  ELYSIUM_RPC_URL: z.url({protocol: /^https?$/}),
+  RPC_URL: z.url({protocol: /^https?$/}),
   CHAIN_ID: whole(ELYSIUM_TESTNET_ID).refine(
-    (id) => (ELYSIUM_CHAIN_IDS as readonly number[]).includes(id),
-    `CHAIN_ID must be one of ${ELYSIUM_CHAIN_IDS.join(", ")}`,
+    (id) => (KEEPER_CHAIN_IDS as readonly number[]).includes(id),
+    `CHAIN_ID must be one of ${KEEPER_CHAIN_IDS.join(", ")}`,
   ),
   DEPLOYMENTS_FILE: z.string().min(1).optional(),
   MAX_FEE_GWEI: z
@@ -105,7 +105,7 @@ export function loadConfig(
 
   return {
     config: {
-      rpcUrl: e.ELYSIUM_RPC_URL,
+      rpcUrl: e.RPC_URL,
       chainId: e.CHAIN_ID,
       deploymentsFile,
       maxFeePerGas: parseGwei(e.MAX_FEE_GWEI),

@@ -5,10 +5,11 @@ import {closeExpiredOpen, closeExpiredPositions} from "../../src/actions/expire.
 import type {KeeperContext} from "../../src/context.js";
 import {newMarket} from "../../src/markets.js";
 import type {WriteRequest} from "../../src/tx.js";
+import {randomAddress} from "../random.js";
 
-const marketAddress: Address = "0x00000000000000000000000000000000000000c1";
-const long: Address = "0x00000000000000000000000000000000000000d1";
-const short: Address = "0x00000000000000000000000000000000000000d2";
+const marketAddress: Address = randomAddress();
+const long: Address = randomAddress();
+const short: Address = randomAddress();
 const OPENS_AT = 1_000_000n;
 
 describe("closeExpiredOpen", () => {

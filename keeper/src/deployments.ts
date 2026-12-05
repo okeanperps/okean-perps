@@ -8,7 +8,7 @@ const address = z
   .refine((v) => isAddress(v, {strict: false}), "not an address")
   .transform((v) => getAddress(v));
 
-/** Contracts only testnet has; the keeper never reads them. */
+/** Contracts only Elysium testnet has; optional on every other chain, and the keeper never reads them. */
 const TESTNET_ONLY = ["TestUSDC", "TestTokenLauncher"] as const;
 
 /** deployments/<chainId>.json, written by the deploy script and read by every service. */
