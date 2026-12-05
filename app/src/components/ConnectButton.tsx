@@ -2,7 +2,7 @@
 
 import type { Connector } from "@wagmi/core";
 import { useEffect, useId, useRef, useState } from "react";
-import { useConnection, useConnectors, useWalletActions } from "@/hooks/useWallet";
+import { startWallet, useConnection, useConnectors, useWalletActions } from "@/hooks/useWallet";
 import { shortAddress } from "@/lib/format";
 import styles from "./AppShell.module.css";
 
@@ -52,7 +52,11 @@ export function ConnectButton() {
         className={connected ? styles.walletButton : styles.primaryButton}
         aria-expanded={open}
         aria-controls={menuId}
-        onClick={() => setOpen((v) => !v)}
+        onClick={() => {
+          // The wallets on offer are known once the wallet code has loaded.
+          startWallet();
+          setOpen((v) => !v);
+        }}
         disabled={busy}
       >
         {connected ? (
@@ -83,6 +87,11 @@ export function ConnectButton() {
           ) : (
             <>
               <p className={styles.menuNote}>Choose a wallet</p>
+              {choices.length === 0 && (
+                <p className={styles.menuNote} role="status">
+                  Finding wallets&hellip;
+                </p>
+              )}
               {choices.map((connector) => (
                 <button
                   key={connector.uid}

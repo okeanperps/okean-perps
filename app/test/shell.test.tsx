@@ -7,11 +7,18 @@ vi.mock("@/hooks/useMarkets", () => ({
   useIndexedMarkets: () => ({ byAddress: undefined, unavailable: true }),
 }));
 
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { renderToStaticMarkup } from "react-dom/server";
+import RootLayout from "@/app/layout";
+import NotFound from "@/app/not-found";
 import HomePage from "@/app/page";
 import { AppShell } from "@/components/AppShell";
+import { Logo } from "@/components/Logo";
 import { Providers } from "@/components/Providers";
-import { THEME_KEY, themeInitScript } from "@/components/ThemeToggle";
+import { DEFAULT_THEME, THEME_KEY, themeInitScript } from "@/components/ThemeToggle";
 import { messageOf } from "@/hooks/useWallet";
+import { MARK_RING, MARK_WAVE } from "@/lib/brand";
 
 function renderApp() {
   return render(
@@ -49,7 +56,15 @@ describe("app shell without a wallet", () => {
   it("offers a browser wallet when none has announced itself", async () => {
     renderApp();
     fireEvent.click(await screen.findByRole("button", { name: "Connect wallet" }));
-    expect(screen.getByRole("button", { name: "Browser wallet" })).toBeTruthy();
+    // The wallet code loads after the page, so the choice appears once it has.
+    expect(await screen.findByRole("button", { name: "Browser wallet" })).toBeTruthy();
+  });
+
+  it("loads the wallet at start only for a browser that connected one here before", async () => {
+    const loader = await import("@/lib/walletLoader");
+    expect(loader.connectedBefore()).toBe(false);
+    localStorage.setItem("okean.recentConnectorId", "injected");
+    expect(loader.connectedBefore()).toBe(true);
   });
 
   it("explains a missing wallet in plain words", () => {
@@ -59,28 +74,132 @@ describe("app shell without a wallet", () => {
   });
 });
 
+/** Runs the inline script as the browser does before first paint, with a system preference. */
+function firstPaint(system: "light" | "dark") {
+  const original = window.matchMedia;
+  const asked = vi.fn((query: string) => ({ matches: query.includes(system) }));
+  window.matchMedia = asked as never;
+  try {
+    new Function(themeInitScript)();
+  } finally {
+    window.matchMedia = original;
+  }
+  return { theme: document.documentElement.dataset.theme, asked };
+}
+
 describe("theme", () => {
-  it("follows the system setting, then a stored choice", () => {
-    const original = window.matchMedia;
-    window.matchMedia = ((query: string) => ({ matches: query.includes("dark") })) as never;
+  it("is dark on a first visit, even with a light system setting", () => {
+    const { theme, asked } = firstPaint("light");
+    expect(theme).toBe("dark");
+    // The system setting is never consulted.
+    expect(asked).not.toHaveBeenCalled();
+  });
+
+  it("is light after the visitor chose light, and dark again after choosing dark", () => {
+    localStorage.setItem(THEME_KEY, "light");
+    expect(firstPaint("dark").theme).toBe("light");
+    localStorage.setItem(THEME_KEY, "dark");
+    expect(firstPaint("light").theme).toBe("dark");
+    localStorage.setItem(THEME_KEY, "sepia");
+    expect(firstPaint("light").theme).toBe("dark");
+  });
+
+  it("stays dark when storage is blocked", () => {
+    const getItem = vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => {
+      throw new Error("blocked");
+    });
     try {
-      new Function(themeInitScript)();
-      expect(document.documentElement.dataset.theme).toBe("dark");
-      localStorage.setItem(THEME_KEY, "light");
-      new Function(themeInitScript)();
-      expect(document.documentElement.dataset.theme).toBe("light");
+      expect(firstPaint("light").theme).toBe("dark");
     } finally {
-      window.matchMedia = original;
+      getItem.mockRestore();
     }
   });
 
-  it("toggles and remembers the choice", async () => {
-    document.documentElement.dataset.theme = "light";
+  it("is served dark, so the first paint never flashes light", () => {
+    const html = renderToStaticMarkup(<RootLayout>{null}</RootLayout>);
+    expect(html).toMatch(/^<html lang="en" data-theme="dark"[ >]/);
+    // The script sits in the head, before the body is parsed or painted.
+    expect(html.indexOf(themeInitScript)).toBeGreaterThan(html.indexOf("<head>"));
+    expect(html.indexOf(themeInitScript)).toBeLessThan(html.indexOf("<body"));
+    expect(DEFAULT_THEME).toBe("dark");
+  });
+
+  it("toggles both ways and remembers the choice for the next visit", async () => {
+    document.documentElement.dataset.theme = "dark";
     renderApp();
-    const toggle = await screen.findByRole("button", { name: "Switch to dark theme" });
-    await act(async () => fireEvent.click(toggle));
+    const toLight = await screen.findByRole("button", { name: "Switch to light theme" });
+    await act(async () => fireEvent.click(toLight));
+    expect(document.documentElement.dataset.theme).toBe("light");
+    expect(localStorage.getItem(THEME_KEY)).toBe("light");
+    expect(firstPaint("dark").theme).toBe("light");
+
+    const toDark = screen.getByRole("button", { name: "Switch to dark theme" });
+    await act(async () => fireEvent.click(toDark));
     expect(document.documentElement.dataset.theme).toBe("dark");
     expect(localStorage.getItem(THEME_KEY)).toBe("dark");
     expect(screen.getByRole("button", { name: "Switch to light theme" })).toBeTruthy();
+  });
+});
+
+describe("logo", () => {
+  it("renders the mark with an accessible name", () => {
+    render(<Logo />);
+    const mark = screen.getByRole("img", { name: "Okean Perps" });
+    const paths = [...mark.querySelectorAll("path")].map((p) => p.getAttribute("d"));
+    expect(paths).toEqual([MARK_RING, MARK_WAVE]);
+  });
+
+  it("can be hidden when something else names it", () => {
+    const { container } = render(<Logo decorative />);
+    expect(screen.queryByRole("img")).toBeNull();
+    expect(container.querySelector("svg")?.getAttribute("aria-hidden")).toBe("true");
+  });
+
+  it("names the header and footer links once, as Okean Perps", () => {
+    renderApp();
+    const home = screen.getAllByRole("link", { name: "Okean Perps" });
+    expect(home).toHaveLength(2);
+    expect(home[0]!.closest("header")).toBeTruthy();
+    expect(home[1]!.closest("footer")).toBeTruthy();
+  });
+
+  it("draws the favicon from the same mark", () => {
+    const icon = readFileSync(resolve(import.meta.dirname, "../src/app/icon.svg"), "utf8");
+    expect(icon).toContain(`d="${MARK_RING}"`);
+    expect(icon).toContain(`d="${MARK_WAVE}"`);
+  });
+});
+
+describe("docs links", () => {
+  it("are in the main nav and the footer", () => {
+    renderApp();
+    const main = screen.getByRole("navigation", { name: "Main" });
+    const footer = screen.getByRole("navigation", { name: "Footer" });
+    expect(within(main).getByRole("link", { name: "Docs" }).getAttribute("href")).toMatch(
+      /^\/docs\/?$/,
+    );
+    expect(within(footer).getByRole("link", { name: "Docs" }).getAttribute("href")).toMatch(
+      /^\/docs\/?$/,
+    );
+  });
+});
+
+describe("not-found page", () => {
+  it("keeps the site's shell and theme, and links back in", () => {
+    render(
+      <Providers>
+        <AppShell>
+          <NotFound />
+        </AppShell>
+      </Providers>,
+    );
+    expect(screen.getByRole("heading", { level: 1, name: "Page not found" })).toBeTruthy();
+    const main = screen.getByRole("main");
+    expect(within(main).getByRole("link", { name: "Markets" }).getAttribute("href")).toBe("/");
+    expect(within(main).getByRole("link", { name: "Docs" }).getAttribute("href")).toMatch(
+      /^\/docs\/?$/,
+    );
+    // Nothing on it restyles the page body, as the framework's default page does.
+    expect(main.querySelector("style")).toBeNull();
   });
 });

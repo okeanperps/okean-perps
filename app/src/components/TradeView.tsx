@@ -22,10 +22,31 @@ import ui from "./ui.module.css";
 import { WindDownPanel, WindDownPill } from "./WindDown";
 import { CHAIN_LABEL, DEPLOYMENT_LABEL } from "@/lib/network";
 
-/** One market's trade page with `?market=`, or a list to pick from without it. */
+/**
+ * One market's trade page with `?market=`, or a list to pick from without it. A preview build has
+ * no market to read, so it renders without the link and is complete in the static page.
+ */
 export function TradeView({ factory }: { factory: Address | null }) {
-  const param = useSearchParams().get("market");
   if (factory === null) return <TradePreview />;
+  return <TradeFromLink factory={factory} />;
+}
+
+/** Shown while the browser reads the link: the page's own heading, so nothing moves after. */
+export function TradeLoading() {
+  return (
+    <div className={styles.page}>
+      <header className={styles.head}>
+        <h1>Trade</h1>
+      </header>
+      <p className={ui.empty} role="status">
+        Loading the market&hellip;
+      </p>
+    </div>
+  );
+}
+
+function TradeFromLink({ factory }: { factory: Address }) {
+  const param = useSearchParams().get("market");
   if (param === null) return <MarketPicker factory={factory} />;
   if (!isAddress(param, { strict: false })) {
     return (

@@ -74,8 +74,9 @@
 }
 
 :root {
-  --font-sans: "DM Sans Variable", system-ui, sans-serif;
-  --font-mono: "DM Mono", ui-monospace, monospace;
+  /* Set by the font loader in app/fonts.ts, each with its fallbacks. */
+  --font-sans: var(--font-dm-sans, system-ui, sans-serif);
+  --font-mono: var(--font-dm-mono, ui-monospace, monospace);
   --radius: 14px;
   --radius-small: 8px;
   --gradient: linear-gradient(120deg, var(--accent), var(--accent-2));

@@ -1,12 +1,11 @@
 "use client";
 
-import { waitForTransactionReceipt } from "@wagmi/core";
 import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useState } from "react";
 import type { Hash } from "viem";
 import { describeError } from "@/lib/errors";
 import { CHAIN_LABEL } from "@/lib/network";
-import { wagmiConfig } from "@/lib/wallet";
+import { loadWallet } from "@/lib/walletLoader";
 
 export interface TxStep {
   /** What the step does, e.g. "Allow USDC". */
@@ -36,7 +35,8 @@ export function useTransaction() {
           setState({ status: "wallet", step: i, label: step.label });
           const hash = await step.send();
           setState({ status: "pending", step: i, label: step.label });
-          const receipt = await waitForTransactionReceipt(wagmiConfig, { hash });
+          const { config, core } = await loadWallet();
+          const receipt = await core.waitForTransactionReceipt(config, { hash });
           if (receipt.status !== "success") {
             throw new Error(`${step.label} did not go through on chain.`);
           }

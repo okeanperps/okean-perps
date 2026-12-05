@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
 import { RiskNotice } from "@/components/RiskNotice";
-import { TradeView } from "@/components/TradeView";
+import { TradeLoading, TradeView } from "@/components/TradeView";
 import { factoryAddress } from "@/lib/contracts";
 
 export const metadata: Metadata = {
@@ -15,7 +15,7 @@ export default function TradePage() {
     <>
       <RiskNotice />
       {/* The market to show comes from the link, which a static page reads in the browser. */}
-      <Suspense fallback={<p role="status">Loading the market&hellip;</p>}>
+      <Suspense fallback={<TradeLoading />}>
         <TradeView factory={factoryAddress} />
       </Suspense>
     </>

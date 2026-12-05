@@ -17,6 +17,9 @@ vi.mock("next/navigation", () => ({
   },
 }));
 
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import DocsPage from "@/app/docs/page";
 import HomePage from "@/app/page";
 import LaunchPage from "@/app/launch/page";
 import PortfolioPage from "@/app/portfolio/page";
@@ -28,7 +31,7 @@ import { NAV_LINKS } from "@/components/NavLinks";
 import { Providers } from "@/components/Providers";
 import { elysium } from "@/lib/chain";
 import { parseDeployments } from "@/lib/deployments";
-import { RISK_NOTICE } from "@/lib/network";
+import { EXPLORER_ADDRESS_PREFIX, RISK_NOTICE } from "@/lib/network";
 
 const address = () => privateKeyToAddress(generatePrivateKey());
 
@@ -70,6 +73,21 @@ describe("mainnet build", () => {
     expect(() => parseDeployments({ ...file, chainId: 99801 })).toThrow(/chainId/);
   });
 
+  it("reads the real mainnet deployments file", () => {
+    const file = JSON.parse(
+      readFileSync(resolve(import.meta.dirname, "../../deployments/99901.json"), "utf8"),
+    );
+    const parsed = parseDeployments(file);
+    expect(parsed.chainId).toBe(99901);
+    expect(Object.keys(parsed.contracts).sort()).toEqual(["MarketDeployer", "MarketFactory"]);
+    expect(Object.keys(parsed.external)).toEqual(["UniswapV3Factory"]);
+  });
+
+  it("links addresses to the mainnet explorer", () => {
+    expect(EXPLORER_ADDRESS_PREFIX).toBe("https://elysium.kinetiq.xyz/address/");
+    expect(elysium.blockExplorers?.default.url).toBe("https://elysium.kinetiq.xyz/explorer");
+  });
+
   it("still refuses unknown and missing keys in the mainnet file", () => {
     const file = {
       chainId: 99901,
@@ -98,6 +116,7 @@ describe("mainnet build", () => {
     ["vaults", () => <VaultPage />],
     ["portfolio", () => <PortfolioPage />],
     ["launch", () => <LaunchPage />],
+    ["docs", () => <DocsPage />],
   ])("shows no testnet copy on the %s page, and never mentions audits", async (_name, page) => {
     show(page());
     await screen.findByRole("button", { name: "Connect wallet" });
@@ -106,8 +125,9 @@ describe("mainnet build", () => {
     expect(text).not.toMatch(/audit/i);
     expect(screen.queryByText("Testnet")).toBeNull();
     expect(screen.queryByRole("link", { name: /test tokens/i })).toBeNull();
-    // The risk notice is in the footer on every page.
+    // The risk notice is in the footer on every page, and never claims losses beyond the margin.
     expect(screen.getByRole("contentinfo").textContent).toContain(RISK_NOTICE);
+    expect(text).not.toMatch(/more than you deposit|beyond (your|the) deposit/i);
   });
 
   it.each([
@@ -116,7 +136,7 @@ describe("mainnet build", () => {
   ])("puts the risk notice on the %s page itself", (_name, page) => {
     show(page());
     expect(screen.getByRole("note").textContent).toBe(
-      "Smart contracts can contain bugs, and trading perpetuals can lose more than you deposit. Use only what you can afford to lose.",
+      "Smart contracts can contain bugs, and leveraged trading can lose all the margin you deposit. Use only what you can afford to lose.",
     );
   });
 

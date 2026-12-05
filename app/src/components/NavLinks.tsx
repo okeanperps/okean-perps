@@ -11,6 +11,7 @@ export const NAV_LINKS: ReadonlyArray<{ href: string; label: string }> = [
   { href: "/vault/", label: "Vaults" },
   { href: "/portfolio/", label: "Portfolio" },
   { href: "/launch/", label: "Launch" },
+  { href: "/docs/", label: "Docs" },
   // Test tools exist on testnet only.
   ...(HAS_TEST_TOOLS ? [{ href: "/test-tokens/", label: "Test tokens" }] : []),
 ];

@@ -1,0 +1,31 @@
+/*
+ * The wordmark: "Okean" set heavy and tight, "Perps" lighter, a touch wider and in the muted
+ * ink, so the name leads and the product follows. DM Sans, the site's own face.
+ */
+.lockup {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  color: var(--ink);
+}
+
+.mark {
+  display: inline-flex;
+  color: var(--accent);
+}
+
+.wordmark {
+  font-family: var(--font-sans);
+  font-size: 1.1rem;
+  font-weight: 720;
+  letter-spacing: -0.025em;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.perps {
+  margin-left: 0.28em;
+  font-weight: 420;
+  letter-spacing: 0.02em;
+  color: var(--ink-muted);
+}

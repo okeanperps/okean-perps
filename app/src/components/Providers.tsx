@@ -1,9 +1,9 @@
 "use client";
 
-import { reconnect } from "@wagmi/core";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { useEffect, useState, type ReactNode } from "react";
-import { wagmiConfig } from "@/lib/wallet";
+import { connectedBefore } from "@/lib/walletLoader";
+import { startWallet } from "@/hooks/useWallet";
 
 export function Providers({ children }: { children: ReactNode }) {
   const [queryClient] = useState(
@@ -16,8 +16,9 @@ export function Providers({ children }: { children: ReactNode }) {
   );
 
   useEffect(() => {
-    // Restores a wallet connected on an earlier visit, after the static page has hydrated.
-    void reconnect(wagmiConfig);
+    // A visitor who connected a wallet here before gets it back once the page is interactive.
+    // Everyone else loads the wallet code when they first open the wallet menu.
+    if (connectedBefore()) startWallet();
   }, []);
 
   return <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>;

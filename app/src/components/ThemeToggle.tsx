@@ -14,8 +14,9 @@ function subscribe(onChange: () => void) {
   return () => observer.disconnect();
 }
 
+// Dark unless the visitor chose light: anything else on the attribute reads as dark.
 function currentTheme(): Theme {
-  return document.documentElement.dataset.theme === "dark" ? "dark" : "light";
+  return document.documentElement.dataset.theme === "light" ? "light" : "dark";
 }
 
 export function ThemeToggle() {
@@ -59,5 +60,11 @@ export function ThemeToggle() {
   );
 }
 
-/** Runs before first paint so the page never flashes the wrong theme. */
-export const themeInitScript = `(function(){try{var t=localStorage.getItem("${THEME_KEY}");if(t!=="light"&&t!=="dark"){t=window.matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light"}document.documentElement.dataset.theme=t}catch(e){document.documentElement.dataset.theme="light"}})();`;
+/** The theme every visitor starts in, whatever their system setting. */
+export const DEFAULT_THEME: Theme = "dark";
+
+/**
+ * Runs before first paint. The page is served already dark (the layout sets the attribute), so
+ * this only moves a visitor who chose light with the toggle; nothing else is consulted.
+ */
+export const themeInitScript = `(function(){var d=document.documentElement;try{d.dataset.theme=localStorage.getItem("${THEME_KEY}")==="light"?"light":"${DEFAULT_THEME}"}catch(e){d.dataset.theme="${DEFAULT_THEME}"}})();`;

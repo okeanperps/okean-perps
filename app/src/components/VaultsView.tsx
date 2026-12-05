@@ -5,23 +5,20 @@ import { getAddress, isAddress, type Address } from "viem";
 import { VaultDetail } from "./VaultDetail";
 import { PreviewEmpty } from "./PreviewEmpty";
 import { VaultList } from "./VaultList";
+import { VaultsHead } from "./VaultsHead";
 import styles from "./VaultView.module.css";
 import ui from "./ui.module.css";
 import { DEPLOYMENT_LABEL } from "@/lib/network";
 
-/** Every vault, or one market's vault when the link names it with `?market=`. */
+/**
+ * Every vault, or one market's vault when the link names it with `?market=`. A preview build has
+ * no market to read, so it renders without the link and is complete in the static page.
+ */
 export function VaultsView({ factory }: { factory: Address | null }) {
-  const param = useSearchParams().get("market");
   if (factory === null) {
     return (
       <div className={styles.page}>
-        <header className={styles.head}>
-          <h1>Vaults</h1>
-          <p className={styles.lede}>
-            Each market has its own vault. Its creator&rsquo;s stake and its liquidity providers
-            take the other side of traders&rsquo; positions, and earn part of every trading fee.
-          </p>
-        </header>
+        <VaultsHead />
         <PreviewEmpty>
           Vaults open when {DEPLOYMENT_LABEL} goes live. Each market launched then has a vault here,
           with its capital, insurance and share value, and deposits and withdrawals.
@@ -29,6 +26,23 @@ export function VaultsView({ factory }: { factory: Address | null }) {
       </div>
     );
   }
+  return <VaultsFromLink factory={factory} />;
+}
+
+/** Shown while the browser reads the link: the page's own heading, so nothing moves after. */
+export function VaultsLoading() {
+  return (
+    <div className={styles.page}>
+      <VaultsHead />
+      <p className={ui.empty} role="status">
+        Loading vaults&hellip;
+      </p>
+    </div>
+  );
+}
+
+function VaultsFromLink({ factory }: { factory: Address }) {
+  const param = useSearchParams().get("market");
   if (param === null) return <VaultList factory={factory} />;
   if (!isAddress(param, { strict: false })) {
     return (

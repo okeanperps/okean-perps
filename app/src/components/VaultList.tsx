@@ -8,6 +8,7 @@ import { shareValue } from "@/lib/vault";
 import { PriceStatusPill, TierPill } from "./MarketPills";
 import { WindDownPill } from "./WindDown";
 import { Pill } from "./Pill";
+import { VaultsHead } from "./VaultsHead";
 import styles from "./VaultView.module.css";
 import ui from "./ui.module.css";
 import { CHAIN_LABEL } from "@/lib/network";
@@ -17,13 +18,7 @@ export function VaultList({ factory }: { factory: Address }) {
 
   return (
     <div className={styles.page}>
-      <header className={styles.head}>
-        <h1>Vaults</h1>
-        <p className={styles.lede}>
-          Each market has its own vault. Its creator&rsquo;s stake and its liquidity providers take
-          the other side of traders&rsquo; positions, and earn part of every trading fee.
-        </p>
-      </header>
+      <VaultsHead />
 
       {vaults.isPending ? (
         <p className={ui.empty} role="status">

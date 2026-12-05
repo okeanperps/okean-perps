@@ -1,34 +1,72 @@
 "use client";
 
-import {
-  connect,
-  disconnect,
-  getConnection,
-  getConnectors,
-  switchChain,
-  watchConnection,
-  watchConnectors,
-  type Connector,
-  type GetConnectionReturnType,
-} from "@wagmi/core";
+import type { Connector, GetConnectionReturnType } from "@wagmi/core";
 import { useCallback, useState, useSyncExternalStore } from "react";
 import { elysium } from "@/lib/chain";
-import { wagmiConfig } from "@/lib/wallet";
+import { loadWallet, type Wallet } from "@/lib/walletLoader";
 
-const serverConnection = getConnection(wagmiConfig);
-const serverConnectors: readonly Connector[] = [];
+// Until the wallet code has loaded, and while rendering on the server, there is no wallet.
+const DISCONNECTED = {
+  address: undefined,
+  addresses: undefined,
+  chain: undefined,
+  chainId: undefined,
+  connector: undefined,
+  isConnected: false,
+  isConnecting: false,
+  isDisconnected: true,
+  isReconnecting: false,
+  status: "disconnected",
+} as const satisfies GetConnectionReturnType;
+const NO_CONNECTORS: readonly Connector[] = [];
 
-function subscribeConnection(onChange: () => void) {
-  return watchConnection(wagmiConfig, { onChange });
+// One store for every hook. It follows the connection and the wallets found from the moment the
+// wallet code loads until the page closes; until then there is no wallet.
+let wallet: Wallet | null = null;
+let attaching: Promise<Wallet> | null = null;
+const listeners = new Set<() => void>();
+
+function notify() {
+  for (const listener of listeners) listener();
 }
 
-function subscribeConnectors(onChange: () => void) {
-  return watchConnectors(wagmiConfig, { onChange });
+/** Loads the wallet code, if it has not loaded yet, and starts following it. */
+function ensureWallet(): Promise<Wallet> {
+  attaching ??= loadWallet().then(
+    (loaded) => {
+      wallet = loaded;
+      loaded.core.watchConnection(loaded.config, { onChange: notify });
+      loaded.core.watchConnectors(loaded.config, { onChange: notify });
+      notify();
+      return loaded;
+    },
+    (error: unknown) => {
+      // A failed download leaves the page without a wallet; the next attempt tries again.
+      attaching = null;
+      throw error;
+    },
+  );
+  return attaching;
+}
+
+/**
+ * Starts loading the wallet code without waiting for it: when the wallet menu opens, and at start
+ * for a visitor with a wallet to restore.
+ */
+export function startWallet(): void {
+  ensureWallet().catch(() => undefined);
+}
+
+function subscribe(onChange: () => void) {
+  listeners.add(onChange);
+  return () => {
+    listeners.delete(onChange);
+  };
 }
 
 // getConnection builds a new object on every call; React needs the same object back while
 // nothing has changed, so the last snapshot is kept and reused.
-let cachedConnection: GetConnectionReturnType = serverConnection;
+let cachedConnection: GetConnectionReturnType = DISCONNECTED;
 
 function sameConnection(a: GetConnectionReturnType, b: GetConnectionReturnType): boolean {
   return (
@@ -41,29 +79,31 @@ function sameConnection(a: GetConnectionReturnType, b: GetConnectionReturnType):
 }
 
 function connectionSnapshot(): GetConnectionReturnType {
-  const next = getConnection(wagmiConfig);
+  if (wallet === null) return DISCONNECTED;
+  const next = wallet.core.getConnection(wallet.config);
   if (!sameConnection(cachedConnection, next)) cachedConnection = next;
   return cachedConnection;
 }
 
-let cachedConnectors: readonly Connector[] = serverConnectors;
+let cachedConnectors: readonly Connector[] = NO_CONNECTORS;
 
 function connectorsSnapshot(): readonly Connector[] {
-  const next = getConnectors(wagmiConfig);
+  if (wallet === null) return NO_CONNECTORS;
+  const next = wallet.core.getConnectors(wallet.config);
   const same =
     next.length === cachedConnectors.length && next.every((c, i) => c === cachedConnectors[i]);
   if (!same) cachedConnectors = next;
   return cachedConnectors;
 }
 
-/** The connected wallet, if any. Disconnected while rendering on the server. */
+/** The connected wallet, if any. Disconnected on the server and until the wallet code loads. */
 export function useConnection(): GetConnectionReturnType {
-  return useSyncExternalStore(subscribeConnection, connectionSnapshot, () => serverConnection);
+  return useSyncExternalStore(subscribe, connectionSnapshot, () => DISCONNECTED);
 }
 
 /** Browser wallets found on this page. */
 export function useConnectors(): readonly Connector[] {
-  return useSyncExternalStore(subscribeConnectors, connectorsSnapshot, () => serverConnectors);
+  return useSyncExternalStore(subscribe, connectorsSnapshot, () => NO_CONNECTORS);
 }
 
 type ActionState = { pending: boolean; error: string | null };
@@ -95,8 +135,19 @@ export function useWalletActions() {
   return {
     ...state,
     connect: (connector: Connector) =>
-      run(() => connect(wagmiConfig, { connector, chainId: elysium.id })),
-    disconnect: () => run(() => disconnect(wagmiConfig)),
-    switchToElysium: () => run(() => switchChain(wagmiConfig, { chainId: elysium.id })),
+      run(async () => {
+        const { config, core } = await ensureWallet();
+        return core.connect(config, { connector, chainId: elysium.id });
+      }),
+    disconnect: () =>
+      run(async () => {
+        const { config, core } = await ensureWallet();
+        return core.disconnect(config);
+      }),
+    switchToElysium: () =>
+      run(async () => {
+        const { config, core } = await ensureWallet();
+        return core.switchChain(config, { chainId: elysium.id });
+      }),
   };
 }

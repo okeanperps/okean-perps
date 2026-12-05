@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
 import { RiskNotice } from "@/components/RiskNotice";
-import { VaultsView } from "@/components/VaultsView";
+import { VaultsLoading, VaultsView } from "@/components/VaultsView";
 import { factoryAddress } from "@/lib/contracts";
 
 export const metadata: Metadata = {
@@ -15,7 +15,7 @@ export default function VaultPage() {
     <>
       <RiskNotice />
       {/* The market to show comes from the link, which a static page reads in the browser. */}
-      <Suspense fallback={<p role="status">Loading vaults&hellip;</p>}>
+      <Suspense fallback={<VaultsLoading />}>
         <VaultsView factory={factoryAddress} />
       </Suspense>
     </>

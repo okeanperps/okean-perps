@@ -1,7 +1,7 @@
 import { AppLink as Link } from "@/components/AppLink";
-import type { ReactNode } from "react";
+import { Suspense, type ReactNode } from "react";
 import { ConnectButton } from "./ConnectButton";
-import { Logo } from "./Logo";
+import { BrandLockup } from "./Logo";
 import { NavLinks } from "./NavLinks";
 import { NetworkBanner } from "./NetworkBanner";
 import { IS_TESTNET, RISK_NOTICE } from "@/lib/network";
@@ -9,6 +9,13 @@ import { Pill } from "./Pill";
 import { PointerEffects } from "./PointerEffects";
 import { ThemeToggle } from "./ThemeToggle";
 import styles from "./AppShell.module.css";
+
+const FOOTER_LINKS: ReadonlyArray<{ href: string; label: string }> = [
+  { href: "/docs/", label: "Docs" },
+  { href: "/", label: "Markets" },
+  { href: "/vault/", label: "Vaults" },
+  { href: "/launch/", label: "Launch a market" },
+];
 
 export function AppShell({ children }: { children: ReactNode }) {
   return (
@@ -19,31 +26,48 @@ export function AppShell({ children }: { children: ReactNode }) {
       </a>
       <header className={styles.header}>
         <Link href="/" className={styles.brand}>
-          <Logo />
-          <span>Okean Perps</span>
+          <BrandLockup />
         </Link>
         <nav aria-label="Main" className={styles.nav}>
           <NavLinks />
         </nav>
         <div className={styles.actions}>
           {IS_TESTNET && <Pill tone="accent">Testnet</Pill>}
-          <ThemeToggle />
-          <ConnectButton />
+          <Suspense>
+            <ThemeToggle />
+            <ConnectButton />
+          </Suspense>
         </div>
       </header>
-      <NetworkBanner />
+      <Suspense>
+        <NetworkBanner />
+      </Suspense>
       <main id="main" className={styles.main}>
-        {children}
+        <Suspense>{children}</Suspense>
       </main>
       <footer className={styles.footer}>
-        <span>Built on Elysium</span>
+        <div className={styles.footerBrand}>
+          <Link href="/" className={styles.brand}>
+            <BrandLockup size={24} />
+          </Link>
+          <span>Built on Elysium</span>
+        </div>
+        <nav aria-label="Footer" className={styles.footerNav}>
+          {FOOTER_LINKS.map((link) => (
+            <Link key={link.href} href={link.href} className={styles.footerLink}>
+              {link.label}
+            </Link>
+          ))}
+        </nav>
         {IS_TESTNET ? (
           <span>Elysium testnet only. Test USDC has no value.</span>
         ) : (
           <span className={styles.risk}>{RISK_NOTICE}</span>
         )}
       </footer>
-      <PointerEffects />
+      <Suspense>
+        <PointerEffects />
+      </Suspense>
     </div>
   );
 }

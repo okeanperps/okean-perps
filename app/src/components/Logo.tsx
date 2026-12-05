@@ -1,23 +1,49 @@
-/** Balance mark: two equal weights on a level beam, longs and shorts held in balance. */
-export function Logo({ size = 28 }: { size?: number }) {
+import { MARK_RING, MARK_RING_WIDTH, MARK_VIEWBOX, MARK_WAVE } from "@/lib/brand";
+import styles from "./Logo.module.css";
+
+/**
+ * The Okean Perps mark, in one colour: the current text colour, which the lockup sets to the
+ * theme's accent. Named "Okean Perps" for assistive technology unless `decorative`.
+ */
+export function Logo({
+  size = 28,
+  label = "Okean Perps",
+  decorative = false,
+}: {
+  size?: number;
+  label?: string;
+  decorative?: boolean;
+}) {
+  const a11y = decorative
+    ? ({ "aria-hidden": true } as const)
+    : ({ role: "img", "aria-label": label } as const);
   return (
-    <svg width={size} height={size} viewBox="0 0 32 32" aria-hidden="true" focusable="false">
-      <defs>
-        <linearGradient id="okean-mark" x1="0" y1="0" x2="1" y2="1">
-          <stop offset="0" stopColor="var(--accent)" />
-          <stop offset="1" stopColor="var(--accent-2)" />
-        </linearGradient>
-      </defs>
+    <svg width={size} height={size} viewBox={MARK_VIEWBOX} focusable="false" {...a11y}>
       <path
-        d="M16 5v20M5 10h22"
-        stroke="url(#okean-mark)"
-        strokeWidth="2.4"
+        d={MARK_RING}
+        fill="none"
+        stroke="currentColor"
+        strokeWidth={MARK_RING_WIDTH}
         strokeLinecap="round"
       />
-      <path d="M10 27h12" stroke="url(#okean-mark)" strokeWidth="2.4" strokeLinecap="round" />
-      <circle cx="7" cy="17" r="4" fill="url(#okean-mark)" />
-      <circle cx="25" cy="17" r="4" fill="url(#okean-mark)" />
-      <path d="M7 10v3M25 10v3" stroke="url(#okean-mark)" strokeWidth="1.6" />
+      <path d={MARK_WAVE} fill="currentColor" />
     </svg>
+  );
+}
+
+/**
+ * The mark with the wordmark. The mark carries the name, so the visible letters are hidden from
+ * assistive technology and the lockup is read once, as "Okean Perps".
+ */
+export function BrandLockup({ size = 28 }: { size?: number }) {
+  return (
+    <span className={styles.lockup}>
+      <span className={styles.mark}>
+        <Logo size={size} />
+      </span>
+      <span className={styles.wordmark} aria-hidden="true">
+        Okean<span className={styles.perps}>Perps</span>
+      </span>
+    </span>
   );
 }

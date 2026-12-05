@@ -40,10 +40,8 @@
 .brand {
   display: inline-flex;
   align-items: center;
-  gap: 0.55rem;
+  border-radius: var(--radius-small);
   color: var(--ink);
-  font-weight: 650;
-  font-size: 1.05rem;
   text-decoration: none;
 }
 
@@ -246,12 +244,36 @@
 .footer {
   display: flex;
   flex-wrap: wrap;
+  align-items: flex-start;
   justify-content: space-between;
-  gap: 0.5rem 1.5rem;
-  padding: 1.25rem clamp(1rem, 4vw, 2.5rem);
+  gap: 1rem 2rem;
+  padding: 1.5rem clamp(1rem, 4vw, 2.5rem);
   border-top: 1px solid var(--line);
   color: var(--ink-muted);
   font-size: 0.9rem;
+}
+
+.footerBrand {
+  display: grid;
+  gap: 0.5rem;
+}
+
+.footerNav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1.25rem;
+}
+
+.footerLink {
+  color: var(--ink-muted);
+  text-decoration: none;
+  text-underline-offset: 0.2em;
+}
+
+.footerLink:hover,
+.footerLink:focus-visible {
+  color: var(--ink);
+  text-decoration: underline;
 }
 
 /* Shared pointer effects, from globals.css. */
