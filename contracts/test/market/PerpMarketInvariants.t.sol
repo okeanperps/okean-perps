@@ -1114,8 +1114,16 @@ contract PerpMarketInvariantTest is Test {
 ///         created, vault loss bounded, winners never overpaid, funding zero-sum, exit open)
 ///         hold across it.
 contract PerpMarketWindDownInvariantTest is PerpMarketInvariantTest {
+    /// Opens are refused once the wind-down starts, and a run may start it with its first
+    /// call, so a long and a short are opened here, through the handler so its checks and
+    /// accounting cover them: every run has traded before any wind-down.
     function setUp() public override {
         super.setUp();
+        handler.deposit(0, 10_000e6);
+        handler.deposit(1, 10_000e6);
+        handler.trade(0, 5000e6, true);
+        handler.trade(1, 5000e6, false);
+        assertEq(handler.trades(), 2, "setUp positions not opened");
         handler.enableWindDown();
     }
 
