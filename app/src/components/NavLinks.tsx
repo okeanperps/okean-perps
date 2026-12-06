@@ -6,8 +6,7 @@ import { HAS_TEST_TOOLS } from "@/lib/network";
 import styles from "./AppShell.module.css";
 
 export const NAV_LINKS: ReadonlyArray<{ href: string; label: string }> = [
-  { href: "/", label: "Markets" },
-  { href: "/trade/", label: "Trade" },
+  { href: "/markets/", label: "Markets" },
   { href: "/vault/", label: "Vaults" },
   { href: "/portfolio/", label: "Portfolio" },
   { href: "/launch/", label: "Launch" },

@@ -267,7 +267,7 @@ export function PoolCard(props: Props) {
         </p>
       ) : pool.market ? (
         <p>
-          <Link href={`/trade/?market=${pool.market}`}>Trade this market</Link>. A pool has one
+          <Link href={`/markets/?market=${pool.market}`}>Trade this market</Link>. A pool has one
           market; it can be replaced only once that market is inactive.
         </p>
       ) : pool.registeredAt === null ? (

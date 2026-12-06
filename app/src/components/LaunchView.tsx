@@ -1,7 +1,7 @@
 "use client";
 
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { useId, useState } from "react";
+import { Suspense, useId, useState } from "react";
 import { getAddress, isAddress, type Address } from "viem";
 import { useUsdcAddress } from "@/hooks/useAccount";
 import { useLauncherCardinality, useRegisteredToken, useTokenPools } from "@/hooks/useLaunch";
@@ -59,7 +59,20 @@ export function LaunchView({
           </PreviewEmpty>
         </section>
       ) : (
-        <LiveLaunch factory={factory} launcher={launcher} />
+        // The token to show comes from the link, which a static page reads in the browser; the
+        // rest of the page is prerendered.
+        <Suspense
+          fallback={
+            <section aria-labelledby="token-title" className={styles.section}>
+              <h2 id="token-title">Token</h2>
+              <p className={ui.hint} role="status">
+                Loading&hellip;
+              </p>
+            </section>
+          }
+        >
+          <LiveLaunch factory={factory} launcher={launcher} />
+        </Suspense>
       )}
       <TierTable factory={factory} />
     </div>

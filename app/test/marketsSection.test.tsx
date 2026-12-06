@@ -1,5 +1,6 @@
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { FEW_MARKETS } from "@/components/LaunchablePoolsSlot";
 import { MarketsSection } from "@/components/MarketsSection";
 import type { IndexedMarket } from "@/lib/indexer";
 import type { MarketRow } from "@/lib/markets";
@@ -18,6 +19,21 @@ const state: { chain: Chain; indexer: Indexer } = {
   indexer: { byAddress: undefined, unavailable: true },
 };
 
+// Pools that could become markets, as the live read finds them; none unless a test sets some.
+const pools = vi.hoisted(() => ({ listed: 0 }));
+vi.mock("@/hooks/useLaunchablePools", () => ({
+  useLaunchablePools: () => ({
+    listed: pools.listed,
+    found: pools.listed,
+    guarded: undefined,
+    tiersError: false,
+    isPending: true,
+    isError: false,
+    data: undefined,
+    refetch: async () => undefined,
+  }),
+}));
+
 vi.mock("@/hooks/useMarkets", () => ({
   useChainMarkets: () => state.chain,
   useIndexedMarkets: () => state.indexer,
@@ -30,6 +46,7 @@ function show(chain: Partial<Chain>, indexer: Partial<Indexer> = {}) {
 }
 
 beforeEach(() => {
+  pools.listed = 0;
   // The margin token as the testnet factory names it, once the page has read it.
   marginTokenRead("USDC");
   state.chain = {
@@ -116,5 +133,69 @@ describe("MarketsSection", () => {
     show({ isError: true, data: [marketRow()] });
     expect(screen.getByRole("table")).toBeTruthy();
     expect(screen.getByText(/Showing the last update/)).toBeTruthy();
+  });
+});
+
+describe("pools that can become markets, on the markets list", () => {
+  const POOLS = "Pools that can become markets";
+
+  it("come after the real markets", async () => {
+    pools.listed = 3;
+    show({ data: [marketRow()] });
+    const poolsHeading = await screen.findByRole("heading", { name: POOLS });
+    const marketsHeading = screen.getByRole("heading", { name: "Markets" });
+    expect(
+      marketsHeading.compareDocumentPosition(poolsHeading) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(
+      screen.getByRole("table").compareDocumentPosition(poolsHeading) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  });
+
+  it("show under an empty market list too", async () => {
+    pools.listed = 3;
+    show({ data: [] });
+    expect(await screen.findByRole("heading", { name: POOLS })).toBeTruthy();
+    expect(screen.getByText(/No markets yet/)).toBeTruthy();
+  });
+
+  it("wait for the markets to load first", async () => {
+    pools.listed = 3;
+    render(<MarketsSection factory={randomAddress()} />);
+    await new Promise((done) => setTimeout(done, 50));
+    expect(screen.queryByRole("heading", { name: POOLS })).toBeNull();
+  });
+
+  it("are not listed once a network has markets enough", async () => {
+    pools.listed = 3;
+    show({ data: Array.from({ length: FEW_MARKETS }, () => marketRow()) });
+    await new Promise((done) => setTimeout(done, 50));
+    expect(screen.queryByRole("heading", { name: POOLS })).toBeNull();
+    expect(screen.getAllByRole("row")).toHaveLength(FEW_MARKETS + 1);
+  });
+
+  it("load only when their place comes near the screen", async () => {
+    pools.listed = 3;
+    let reach: ((entries: Array<{ isIntersecting: boolean }>) => void) | undefined;
+    vi.stubGlobal(
+      "IntersectionObserver",
+      class {
+        constructor(callback: typeof reach) {
+          reach = callback;
+        }
+        observe() {}
+        disconnect() {}
+      },
+    );
+    try {
+      show({ data: [] });
+      await new Promise((done) => setTimeout(done, 50));
+      expect(screen.queryByRole("heading", { name: POOLS })).toBeNull();
+      act(() => reach!([{ isIntersecting: true }]));
+      expect(await screen.findByRole("heading", { name: POOLS })).toBeTruthy();
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

@@ -24,7 +24,7 @@ import HomePage from "@/app/page";
 import LaunchPage from "@/app/launch/page";
 import PortfolioPage from "@/app/portfolio/page";
 import TestTokensPage from "@/app/test-tokens/page";
-import TradePage from "@/app/trade/page";
+import MarketsPage from "@/app/markets/page";
 import VaultPage from "@/app/vault/page";
 import { AppShell } from "@/components/AppShell";
 import { NAV_LINKS } from "@/components/NavLinks";
@@ -150,7 +150,7 @@ describe("mainnet build", () => {
 
   it.each([
     ["home", () => <HomePage />],
-    ["trade", () => <TradePage />],
+    ["markets", () => <MarketsPage />],
     ["vaults", () => <VaultPage />],
     ["portfolio", () => <PortfolioPage />],
     ["launch", () => <LaunchPage />],
@@ -169,7 +169,7 @@ describe("mainnet build", () => {
   });
 
   it.each([
-    ["trade", () => <TradePage />],
+    ["markets", () => <MarketsPage />],
     ["vaults", () => <VaultPage />],
   ])("puts the risk notice on the %s page itself", (_name, page) => {
     show(page());
@@ -281,9 +281,9 @@ describe("stablecoin naming", () => {
     expect(document.body.textContent).not.toMatch(/\bUSD[CG]\b/);
   });
 
-  it("puts the token's name in the risk notice on the trade page", () => {
+  it("puts the token's name in the risk notice on the markets page", () => {
     marginTokenRead("USDG", "robinhood");
-    show(<TradePage />);
+    show(<MarketsPage />);
     expect(screen.getByRole("note").textContent).toBe(
       "Smart contracts can contain bugs, and leveraged trading can lose all the USDG margin you deposit. Use only what you can afford to lose.",
     );
@@ -336,5 +336,16 @@ describe("stablecoin naming", () => {
     // Each chain's addresses appear in its own table only.
     expect(within(el).queryByText(robinhood.contracts.MarketFactory)).toBeNull();
     expect(within(rh).queryByText(elysium.contracts.MarketFactory)).toBeNull();
+  });
+});
+
+describe("wallet sign-in through Privy on mainnet", () => {
+  it("offers Robinhood Chain and Elysium only, starting on the selected one", async () => {
+    const { privyConfig } = await import("@/lib/privyConfig");
+    const robinhood = privyConfig("robinhood", "dark");
+    expect(robinhood.supportedChains!.map((c) => c.id)).toEqual([4663, 99901]);
+    expect(robinhood.defaultChain!.id).toBe(4663);
+    expect(robinhood.defaultChain!.nativeCurrency.symbol).toBe("ETH");
+    expect(privyConfig("elysium", "dark").defaultChain!.id).toBe(99901);
   });
 });

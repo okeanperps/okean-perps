@@ -1,5 +1,5 @@
 /**
- * Reads what the trade page needs from the chain: one market's price, caps, funding and
+ * Reads what a market's page needs from the chain: one market's price, caps, funding and
  * leverage from its own views, and its tier's preset numbers from the factory. Also the order
  * maths the page shows before the market simulates the trade itself.
  */

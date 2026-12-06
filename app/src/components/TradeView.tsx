@@ -9,6 +9,7 @@ import { useNow } from "@/hooks/useNow";
 import { useTradeAccount, useTradeMarket } from "@/hooks/useTrade";
 import { useConnection } from "@/hooks/useWallet";
 import { formatPrice, shortAddress } from "@/lib/format";
+import { LaunchablePoolsSlot } from "./LaunchablePoolsSlot";
 import { MarketStats } from "./MarketStats";
 import { PriceStatusPill, TierPill } from "./MarketPills";
 import { OrderPanel } from "./OrderPanel";
@@ -24,7 +25,7 @@ import { ChainLabel, DeploymentLabel } from "@/components/NetworkName";
 import { useMarginSymbol } from "@/hooks/useMarginToken";
 
 /**
- * One market's trade page with `?market=`, or a list to pick from without it. A preview build has
+ * The markets page: one market to trade with `?market=`, or the list to pick from without it. A preview build has
  * no market to read, so it renders without the link and is complete in the static page.
  */
 export function TradeView({ factory }: { factory: Address | null }) {
@@ -35,9 +36,9 @@ export function TradeView({ factory }: { factory: Address | null }) {
 /** Shown while the browser reads the link: the page's own heading, so nothing moves after. */
 export function TradeLoading() {
   return (
-    <div className={styles.page}>
+    <div className={`${styles.page} ${styles.tall}`}>
       <header className={styles.head}>
-        <h1>Trade</h1>
+        <h1>Markets</h1>
       </header>
       <p className={ui.empty} role="status">
         Loading the market&hellip;
@@ -52,7 +53,7 @@ function TradeFromLink({ factory }: { factory: Address }) {
   if (!isAddress(param, { strict: false })) {
     return (
       <div className={styles.page}>
-        <h1>Trade</h1>
+        <h1>Markets</h1>
         <p className={ui.error} role="alert">
           The market address in this link is not valid.
         </p>
@@ -66,7 +67,7 @@ function TradePreview() {
   return (
     <div className={styles.page}>
       <header className={styles.head}>
-        <h1>Trade</h1>
+        <h1>Markets</h1>
       </header>
       <div className={styles.layout}>
         <div className={styles.main}>
@@ -106,9 +107,9 @@ function MarketPicker({ factory }: { factory: Address }) {
   const markets = useChainMarkets(factory);
   const live = (markets.data ?? []).filter((m) => m.ok && m.active);
   return (
-    <div className={styles.page}>
+    <div className={`${styles.page} ${styles.tall}`}>
       <header className={styles.head}>
-        <h1>Trade</h1>
+        <h1>Markets</h1>
         <p className={ui.hint}>Pick a market to trade.</p>
       </header>
       {markets.isPending ? (
@@ -137,7 +138,7 @@ function MarketPicker({ factory }: { factory: Address }) {
             (m) =>
               m.ok && (
                 <li key={m.address}>
-                  <Link href={`/trade/?market=${m.address}`} className={styles.pick}>
+                  <Link href={`/markets/?market=${m.address}`} className={styles.pick}>
                     <span className={styles.pickName}>{m.symbol ?? shortAddress(m.token)}</span>
                     <span className="num">{formatPrice(m.price)}</span>
                     <TierPill tier={m.tier} />
@@ -149,6 +150,7 @@ function MarketPicker({ factory }: { factory: Address }) {
           )}
         </ul>
       )}
+      <LaunchablePoolsSlot factory={factory} liveMarkets={markets.data && live.length} />
     </div>
   );
 }
@@ -163,7 +165,7 @@ function TradeMarketView({ factory, market }: { factory: Address; market: Addres
 
   const back = (
     <p>
-      <Link href="/trade/">All markets</Link>
+      <Link href="/markets/">All markets</Link>
     </p>
   );
   if (state.isPending) {
@@ -196,7 +198,7 @@ function TradeMarketView({ factory, market }: { factory: Address; market: Addres
     return (
       <div className={styles.page}>
         {back}
-        <h1>Trade</h1>
+        <h1>Markets</h1>
         <p className={ui.error} role="alert">
           No Okean Perps market was launched at {shortAddress(market)}.
         </p>

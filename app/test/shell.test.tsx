@@ -174,6 +174,27 @@ describe("logo", () => {
   });
 });
 
+describe("navigation", () => {
+  it("has one Markets item, at /markets, and the logo for the landing page", () => {
+    renderApp();
+    const main = screen.getByRole("navigation", { name: "Main" });
+    const labels = within(main)
+      .getAllByRole("link")
+      .map((l) => l.textContent);
+    expect(labels.filter((l) => l === "Markets")).toHaveLength(1);
+    expect(labels).not.toContain("Trade");
+    expect(within(main).getByRole("link", { name: "Markets" }).getAttribute("href")).toMatch(
+      /^\/markets\/?$/,
+    );
+    const footer = screen.getByRole("navigation", { name: "Footer" });
+    expect(within(footer).getByRole("link", { name: "Markets" }).getAttribute("href")).toMatch(
+      /^\/markets\/?$/,
+    );
+    const home = screen.getAllByRole("link").filter((l) => l.getAttribute("href") === "/");
+    expect(home.length).toBeGreaterThan(0);
+  });
+});
+
 describe("docs links", () => {
   it("are in the main nav and the footer", () => {
     renderApp();
@@ -199,7 +220,9 @@ describe("not-found page", () => {
     );
     expect(screen.getByRole("heading", { level: 1, name: "Page not found" })).toBeTruthy();
     const main = screen.getByRole("main");
-    expect(within(main).getByRole("link", { name: "Markets" }).getAttribute("href")).toBe("/");
+    expect(within(main).getByRole("link", { name: "Markets" }).getAttribute("href")).toMatch(
+      /^\/markets\/?$/,
+    );
     expect(within(main).getByRole("link", { name: "Docs" }).getAttribute("href")).toMatch(
       /^\/docs\/?$/,
     );

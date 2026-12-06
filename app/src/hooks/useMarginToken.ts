@@ -2,6 +2,7 @@
 
 import { useCallback, useSyncExternalStore } from "react";
 import {
+  builtMarginSymbol,
   MARGIN_FALLBACK,
   marginTokenOf,
   subscribeMarginTokens,
@@ -20,7 +21,16 @@ export function useMarginToken(network?: NetworkKey): MarginToken | null {
   return useSyncExternalStore(subscribeMarginTokens, snapshot, none);
 }
 
-/** The margin token's symbol for copy, or a plain word for it before the read. */
+/**
+ * The margin token's symbol for copy: read live, else as the build read it, so prerendered copy
+ * already names it; null before both.
+ */
+export function useMarginSymbolOrNull(network?: NetworkKey): string | null {
+  const selected = useNetwork().KEY;
+  return useMarginToken(network)?.symbol ?? builtMarginSymbol(network ?? selected);
+}
+
+/** The margin token's symbol for copy, or a plain word for it before it is known. */
 export function useMarginSymbol(network?: NetworkKey): string {
-  return useMarginToken(network)?.symbol ?? MARGIN_FALLBACK;
+  return useMarginSymbolOrNull(network) ?? MARGIN_FALLBACK;
 }

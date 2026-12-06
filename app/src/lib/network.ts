@@ -124,7 +124,7 @@ function listLabel(names: readonly string[]): string {
     : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
 }
 
-/** Shown on mainnet in the footer and on the trade and vault pages, with the margin token's name. */
+/** Shown on mainnet in the footer and on the markets and vault pages, with the margin token's name. */
 export function riskNotice(symbol: string | null): string {
   const margin = symbol ? `all the ${symbol} margin you deposit` : "all the margin you deposit";
   return `Smart contracts can contain bugs, and leveraged trading can lose ${margin}. Use only what you can afford to lose.`;

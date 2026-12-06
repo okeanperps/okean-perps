@@ -134,6 +134,13 @@ export function useWalletActions() {
 
   return {
     ...state,
+    /** Runs any wallet step with the same pending and error state. */
+    run,
+    /** Disconnects without its own pending state, for use inside `run`. */
+    disconnectNow: async () => {
+      const { config, core } = await ensureWallet();
+      await core.disconnect(config);
+    },
     connect: (connector: Connector) =>
       run(async () => {
         const { config, core } = await ensureWallet();

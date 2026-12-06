@@ -36,6 +36,8 @@
   stroke-width: 1;
 }
 
+/* Chart text is in the chart's own design units (see useRootScale), which already scale with the
+   page, so it stays in px here. */
 .axis {
   fill: var(--ink-muted);
   font-family: var(--font-mono);

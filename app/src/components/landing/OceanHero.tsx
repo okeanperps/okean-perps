@@ -79,7 +79,7 @@ export function OceanHero() {
           <Stable /> margin.
         </p>
         <div className={styles.ctas}>
-          <Link href="/trade/" className={styles.ctaPrimary}>
+          <Link href="/markets/" className={styles.ctaPrimary}>
             Trade
           </Link>
           <Link href="/launch/" className={styles.ctaSecondary}>

@@ -18,7 +18,15 @@ export function Logo({
     ? ({ "aria-hidden": true } as const)
     : ({ role: "img", "aria-label": label } as const);
   return (
-    <svg width={size} height={size} viewBox={MARK_VIEWBOX} focusable="false" {...a11y}>
+    <svg
+      width={size}
+      height={size}
+      // `size` is in design pixels (a 16 px root); shown in rem so the mark scales with the page.
+      style={{ width: `${size / 16}rem`, height: `${size / 16}rem` }}
+      viewBox={MARK_VIEWBOX}
+      focusable="false"
+      {...a11y}
+    >
       <path
         d={MARK_RING}
         fill="none"

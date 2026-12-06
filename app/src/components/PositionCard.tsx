@@ -32,7 +32,7 @@ export function PositionCard({
   account: Address;
   canAct: boolean;
   usdc: Address | undefined;
-  /** False on the market's own trade page. */
+  /** False on the market's own page. */
   linkToTrade?: boolean;
 }) {
   const m = useMarginSymbol();
@@ -46,7 +46,7 @@ export function PositionCard({
     <li className={styles.card}>
       <div className={styles.cardHead}>
         <h3>
-          {linkToTrade ? <Link href={`/trade/?market=${market.address}`}>{name}</Link> : name}
+          {linkToTrade ? <Link href={`/markets/?market=${market.address}`}>{name}</Link> : name}
         </h3>
         <TierPill tier={market.tier} />
         <PriceStatusPill status={position.priceStatus} />

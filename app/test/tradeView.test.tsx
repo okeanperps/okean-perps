@@ -47,11 +47,23 @@ const previewCalls: { enabled: boolean }[] = [];
 
 vi.mock("next/navigation", () => ({
   useSearchParams: () => new URLSearchParams(state.query),
-  usePathname: () => "/trade/",
+  usePathname: () => "/markets/",
   useRouter: () => ({ push: vi.fn() }),
 }));
 vi.mock("@/hooks/useWallet", () => ({ useConnection: () => state.connection }));
 vi.mock("@/hooks/useMarkets", () => ({ useChainMarkets: () => state.markets }));
+vi.mock("@/hooks/useLaunchablePools", () => ({
+  useLaunchablePools: () => ({
+    listed: 2,
+    found: 2,
+    guarded: undefined,
+    tiersError: false,
+    isPending: true,
+    isError: false,
+    data: undefined,
+    refetch: async () => undefined,
+  }),
+}));
 vi.mock("@/hooks/useTrade", () => ({
   useTradeMarket: () => state.market,
   useTradeAccount: () => state.account,
@@ -402,5 +414,20 @@ describe("a market winding down", () => {
     await waitFor(() =>
       expect(writes.closeExpired).toHaveBeenCalledWith(market.info.address, account),
     );
+  });
+});
+
+describe("the market list on the trade page", () => {
+  it("lists pools that can become markets after the markets", async () => {
+    state.query = "";
+    state.markets = { isPending: false, isError: false, data: [] };
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <TradeView factory={randomAddress()} />
+      </QueryClientProvider>,
+    );
+    const empty = screen.getByText(/No markets yet/);
+    const pools = await screen.findByRole("heading", { name: "Pools that can become markets" });
+    expect(empty.compareDocumentPosition(pools) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 });

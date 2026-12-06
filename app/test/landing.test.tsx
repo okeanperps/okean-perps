@@ -147,7 +147,7 @@ describe("landing page", () => {
         name: "Perpetuals for every token, pool, meme and launch on Elysium",
       }),
     ).toBeTruthy();
-    expect(screen.getByRole("link", { name: "Trade" }).getAttribute("href")).toMatch(/^\/trade/);
+    expect(screen.getByRole("link", { name: "Trade" }).getAttribute("href")).toMatch(/^\/markets/);
     expect(screen.getByRole("link", { name: "Launch a market" }).getAttribute("href")).toMatch(
       /^\/launch/,
     );

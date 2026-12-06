@@ -14,7 +14,7 @@ import styles from "./AppShell.module.css";
 
 const FOOTER_LINKS: ReadonlyArray<{ href: string; label: string }> = [
   { href: "/docs/", label: "Docs" },
-  { href: "/", label: "Markets" },
+  { href: "/markets/", label: "Markets" },
   { href: "/vault/", label: "Vaults" },
   { href: "/launch/", label: "Launch a market" },
 ];

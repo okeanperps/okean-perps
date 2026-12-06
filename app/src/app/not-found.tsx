@@ -15,7 +15,7 @@ export default function NotFound() {
       <h1 id="not-found-title">Page not found</h1>
       <p>There is no page at this address. It may have moved.</p>
       <div className={styles.links}>
-        <Link href="/" className={`${ui.button} btn-primary`}>
+        <Link href="/markets/" className={`${ui.button} btn-primary`}>
           Markets
         </Link>
         <Link href="/docs/" className={`${ui.buttonQuiet} btn-secondary`}>

@@ -109,7 +109,9 @@
 
 .actions {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
+  justify-content: flex-end;
   gap: 0.6rem;
   margin-left: auto;
 }
@@ -295,8 +297,10 @@
 }
 
 /* The network switch: a native select, drawn as a header pill. */
+/* Never narrower than its longest chain name: on a small screen the actions wrap instead. */
 .networkSwitch {
   position: relative;
+  flex: none;
   color: var(--ink);
 }
 
@@ -315,7 +319,7 @@
 
 .networkSelect {
   min-height: 2.5rem;
-  max-width: 11rem;
+  white-space: nowrap;
   padding: 0.45rem 2.1rem 0.45rem 0.95rem;
   border: 1px solid var(--line);
   border-radius: 999px;

@@ -1,12 +1,12 @@
 "use client";
 
-import { useMarginToken } from "@/hooks/useMarginToken";
+import { useMarginSymbolOrNull } from "@/hooks/useMarginToken";
 import { IS_TESTNET, riskNotice } from "@/lib/network";
 import ui from "./ui.module.css";
 
 /** The mainnet risk notice's words, naming the selected network's margin token once it is read. */
 export function RiskText() {
-  return <>{riskNotice(useMarginToken()?.symbol ?? null)}</>;
+  return <>{riskNotice(useMarginSymbolOrNull())}</>;
 }
 
 /** The mainnet risk notice for pages where money moves; nothing on testnet. */

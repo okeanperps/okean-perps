@@ -13,7 +13,7 @@ import HomePage from "@/app/page";
 import LaunchPage from "@/app/launch/page";
 import PortfolioPage from "@/app/portfolio/page";
 import TestTokensPage from "@/app/test-tokens/page";
-import TradePage from "@/app/trade/page";
+import MarketsPage from "@/app/markets/page";
 import VaultPage from "@/app/vault/page";
 import { AppShell } from "@/components/AppShell";
 import { Providers } from "@/components/Providers";
@@ -47,7 +47,12 @@ const PAGES: ReadonlyArray<[string, () => React.ReactNode, string, RegExp]> = [
     "Perpetuals for every token, pool, meme and launch on Elysium",
     /Markets open when the testnet deployment goes live/,
   ],
-  ["trade", () => <TradePage />, "Trade", /Orders open when the testnet deployment goes live/],
+  [
+    "markets",
+    () => <MarketsPage />,
+    "Markets",
+    /Orders open when the testnet deployment goes live/,
+  ],
   ["vaults", () => <VaultPage />, "Vaults", /Vaults open when the testnet deployment goes live/],
   ["portfolio", () => <PortfolioPage />, "Portfolio", /once the testnet deployment goes live/],
   [
@@ -105,7 +110,7 @@ describe("preview build, before the testnet deployment", () => {
 
 describe("testnet build stays as it was", () => {
   it("keeps the Testnet pill, the testnet footer and the test tokens link, with no risk notice", () => {
-    show(<TradePage />);
+    show(<MarketsPage />);
     expect(screen.getAllByText("Testnet").length).toBeGreaterThan(0);
     expect(screen.getByText("Elysium testnet only. Test USDC has no value.")).toBeTruthy();
     expect(screen.getByRole("link", { name: "Test tokens" })).toBeTruthy();

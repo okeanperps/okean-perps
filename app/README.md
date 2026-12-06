@@ -32,6 +32,7 @@ cp .env.example .env.local
 | `NEXT_PUBLIC_ROBINHOOD_RPC_URL`       | RPC for Robinhood Chain mainnet (4663). Defaults to the public RPC.               |
 | `NEXT_PUBLIC_INDEXER_URL`             | Elysium indexer base URL (testnet or mainnet, as built), without `/v1`. Optional. |
 | `NEXT_PUBLIC_ROBINHOOD_INDEXER_URL`   | Robinhood Chain indexer base URL, without `/v1`. Optional.                        |
+| `NEXT_PUBLIC_PRIVY_APP_ID`            | Privy App ID for wallet sign-in. Optional; never the App Secret.                  |
 | `DEPLOYMENTS_FILE`                    | Testnet builds only: another deployments file, such as a local chain's.           |
 
 Values are baked into the static build. The chains are defined in `src/lib/chain.ts` from the
@@ -44,7 +45,7 @@ gas), each a separate deployment with its own contracts and accounts; nothing mo
 A switch in the header picks the network every page shows, remembered in the browser, and asks a
 connected wallet to move to that chain. A first visit starts on Robinhood Chain. A mainnet build
 has no Testnet labels or testnet copy, no test tokens page or test-token launcher, and shows a
-risk notice in the footer and on the trade and vault pages.
+risk notice in the footer and on the markets and vault pages.
 
 Each network's margin token is the one its market factory names (`MarketFactory.usdc`); the app
 reads its symbol and decimals from the token and uses that symbol in all copy, forms and the risk
@@ -67,31 +68,68 @@ from the chain. The indexer adds 24 h change and volume, candles, trade lists, a
 and vault history; without it those show as n/a or are left out, the price chart falls back to
 the adapter's recent price updates read from the chain, and everything else keeps working.
 
+### Pools that can become markets
+
+While a network has fewer than ten live markets, the market list on the landing page (`/`) and the list on `/markets`
+show, after the markets, the stablecoin pools that could become markets. They are labelled as
+pools, not markets.
+
+`npm run build` first runs `scripts/launch-pools.mjs`. For each network of the build that has a
+deployments file, it reads the market factory's stablecoin, DEX factory and Guarded numbers, then
+finds every pool that DEX factory created with the stablecoin from its `PoolCreated` logs (in
+chunks, from block 0). It writes them to `src/generated/launch-pools.json`, with each pool's
+token, fee and tick spacing from the log. Two kinds of pool are left out:
+
+- pools with a tick spacing under 10, which the factory refuses;
+- pools holding less than half the Guarded minimum move cost in the stablecoin, which cannot pass
+  the factory's depth check.
+
+The scan uses the same RPC variables as the app and fails the build if an RPC does not answer.
+The list is rebuilt each time.
+
+In the browser the page reads each listed pool live, at one block, through Multicall3 where the
+chain has it:
+
+- the token's name and symbol;
+- whether the pool is registered with our market factory, and when its Guarded watch period ends;
+- its 30-minute time-averaged price, and a small chart of hourly averages over a day, or of the
+  last 30 minutes;
+- the depth check: once the watch period has passed, from the factory's own `preview`. Before
+  that the factory refuses to answer, so `src/lib/poolDepth.ts` does the same calculation
+  (TickMath, PoolDepth and PoolBand, line for line). An integration test checks it equals
+  `preview`.
+
+Pools deep enough for Guarded are listed deepest first, each with the cost to move its price 2%
+and the open-interest cap a Guarded market would get. Each pool's button follows the factory's
+rules: "Register this pool" before registration, a countdown while it is watched, then "Launch
+this market", which opens `/launch` with the pool filled in. Pools with a market are listed with
+the markets instead.
+
 ## Scripts
 
-| Script              | What it does                                        |
-| ------------------- | --------------------------------------------------- |
-| `npm run dev`       | Local development server                            |
-| `npm run build`     | Static build into `out/`                            |
-| `npm run lint`      | ESLint and Prettier check                           |
-| `npm run typecheck` | Route types and TypeScript check                    |
-| `npm test`          | Unit and component tests, including WCAG AA colours |
-| `npm run test:int`  | Integration tests against the contracts on anvil    |
+| Script              | What it does                                            |
+| ------------------- | ------------------------------------------------------- |
+| `npm run dev`       | Local development server                                |
+| `npm run build`     | Pool list from the chain, then static build into `out/` |
+| `npm run lint`      | ESLint and Prettier check                               |
+| `npm run typecheck` | Route types and TypeScript check                        |
+| `npm test`          | Unit and component tests, including WCAG AA colours     |
+| `npm run test:int`  | Integration tests against the contracts on anvil        |
 
 CI (`.github/workflows/app.yml`) runs lint, typecheck, build and tests on every pull request, and
 checks the built site with Lighthouse for performance and accessibility scores of at least 90.
 
 ## Pages
 
-| Page           | What it does                                                                                                   |
-| -------------- | -------------------------------------------------------------------------------------------------------------- |
-| `/`            | Every market with its live price, open interest, skew, vault and insurance                                     |
-| `/docs`        | How it works, the two tiers read from the factory, and each network's details and contract addresses           |
-| `/trade`       | `?market=0x…`: price chart, the market's live views, an order panel and the account's position                 |
-| `/vault`       | Every market's vault; `?market=0x…` shows one with its capital, insurance, share value, deposit and withdrawal |
-| `/portfolio`   | An account's positions, margin and vault shares in every market; `?account=0x…` views any address read only    |
-| `/launch`      | Find a token's margin-token pool (`?token=` or `?pool=`), register it, wait for a tier and launch a market     |
-| `/test-tokens` | Testnet only: the test USDC faucet and the one-click test token launcher                                       |
+| Page           | What it does                                                                                                                                                                                  |
+| -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `/`            | The landing page, reached through the logo: every market with its live price, open interest, skew, vault and insurance                                                                        |
+| `/docs`        | How it works, the two tiers read from the factory, and each network's details and contract addresses                                                                                          |
+| `/markets`     | Every market to pick from; `?market=0x…`: price chart, the market's live views, an order panel and the account's position. `/trade` (the old address) sends visitors here with the same query |
+| `/vault`       | Every market's vault; `?market=0x…` shows one with its capital, insurance, share value, deposit and withdrawal                                                                                |
+| `/portfolio`   | An account's positions, margin and vault shares in every market; `?account=0x…` views any address read only                                                                                   |
+| `/launch`      | Find a token's margin-token pool (`?token=` or `?pool=`), register it, wait for a tier and launch a market                                                                                    |
+| `/test-tokens` | Testnet only: the test USDC faucet and the one-click test token launcher                                                                                                                      |
 
 Orders show the fill price, fees and the liquidation price after the trade before signing:
 from the market's own simulation when the account's margin is already in, otherwise estimated at
@@ -115,5 +153,19 @@ vault's liquidity fell to zero read as zero.
 
 ## Wallets
 
-Browser wallets only, found through the standard wallet discovery event. No third-party relay or
-project ID is used. Pages show markets and prices without a wallet.
+With `NEXT_PUBLIC_PRIVY_APP_ID` set, wallets come through Privy's React SDK and its wagmi
+integration: a visitor connects a wallet they already use, or signs in with email or a social
+account and gets an embedded wallet. Which login methods are offered is set in the Privy
+dashboard, which must also list the site's domains. Privy is given our own chain definitions only:
+Robinhood Chain (4663) and Elysium (99901) on mainnet, Elysium testnet (99801) on testnet.
+
+Privy's code loads only when a visitor clicks Connect wallet, or after the page has settled for a
+visitor who was signed in on an earlier visit, so it never delays the first paint. Every
+transaction still goes through the same wagmi configuration and is simulated before signing.
+
+Only the App ID belongs in the site: it is public. The Privy App Secret is for servers, and this
+site has none; the build refuses a value that looks like a secret.
+
+Without an App ID the site connects browser wallets directly, found through the standard wallet
+discovery event, with no third-party relay or project ID. Pages show markets and prices without a
+wallet either way.

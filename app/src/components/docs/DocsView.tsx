@@ -4,6 +4,7 @@ import { AppLink as Link } from "@/components/AppLink";
 import type { DeploymentsByNetwork } from "@/lib/deployments";
 import { DOCS_TERMS as T, percent, span, wholeAmount } from "@/lib/docsTerms";
 import { HAS_TEST_TOOLS, NETWORK_KEYS, type NetworkSettings } from "@/lib/network";
+import { PRIVY_APP_ID } from "@/lib/privy";
 import { Stable } from "../Stable";
 import { DocsNetworks } from "./DocsAddresses";
 import { DocsTierTable } from "./DocsTierTable";
@@ -78,8 +79,10 @@ export function docsSections(
         <>
           <ol className={styles.steps}>
             <li>
-              <strong>A wallet.</strong> Use a browser wallet. The app finds it through the standard
-              wallet discovery; no account or sign-up is needed.
+              <strong>A wallet.</strong>{" "}
+              {PRIVY_APP_ID
+                ? "Connect a wallet you already use, or sign in with email or a social account and get a wallet made for you. Sign-in is run by Privy."
+                : "Use a browser wallet. The app finds it through the standard wallet discovery; no account or sign-up is needed."}
             </li>
             <li>
               <strong>The network.</strong> Connect, and the app offers to switch your wallet to{" "}
@@ -107,8 +110,9 @@ export function docsSections(
               )}
             </li>
             <li>
-              <strong>Margin.</strong> Deposit <Stable /> into a market, then trade. Your wallet
-              first asks you to let that market take the amount. Margin sits in that market only.
+              <strong>Margin.</strong> Pick a market on <Link href="/markets/">Markets</Link>,
+              deposit <Stable /> into it, then trade. Your wallet first asks you to let that market
+              take the amount. Margin sits in that market only.
             </li>
           </ol>
         </>
@@ -383,8 +387,8 @@ export function docsSections(
             own close would, at any fill, with no trading or skew fee. The caller is paid nothing.
           </p>
           <p>
-            The market&rsquo;s trade and vault pages count down to that moment, then offer to close
-            what is left.
+            The market&rsquo;s own page on Markets and its vault page count down to that moment,
+            then offer to close what is left.
           </p>
         </>
       ),

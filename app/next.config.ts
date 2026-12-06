@@ -36,6 +36,23 @@ function readDeployments(): string {
   return Object.keys(files).length > 0 ? JSON.stringify(files) : "";
 }
 
+// The stablecoin pools on each chain's accepted Uniswap v3 factory, and the stablecoin's symbol,
+// read by scripts/launch-pools.mjs before every build (`npm run build` runs it first). The pool
+// list goes only to the code that shows it; the symbols, a few bytes, let pages be prerendered
+// naming the stablecoin. Without the file, as in `next dev`, neither is known at build.
+function readLaunchPools(): { pools: string; symbols: string } {
+  const path = resolve(import.meta.dirname, "src/generated/launch-pools.json");
+  if (!existsSync(path)) return { pools: "", symbols: "" };
+  const lists: Record<string, { stablecoinSymbol?: unknown }> = JSON.parse(
+    readFileSync(path, "utf8"),
+  );
+  const symbols = Object.fromEntries(
+    Object.entries(lists).map(([chainId, list]) => [chainId, list.stablecoinSymbol]),
+  );
+  return { pools: JSON.stringify(lists), symbols: JSON.stringify(symbols) };
+}
+const launchPools = readLaunchPools();
+
 // A static site: no server and no API routes, so any static host can serve a copy.
 const nextConfig: NextConfig = {
   output: "export",
@@ -43,7 +60,11 @@ const nextConfig: NextConfig = {
   reactStrictMode: true,
   poweredByHeader: false,
   images: { unoptimized: true },
-  env: { OKEAN_DEPLOYMENTS: readDeployments() },
+  env: {
+    OKEAN_DEPLOYMENTS: readDeployments(),
+    OKEAN_LAUNCH_POOLS: launchPools.pools,
+    OKEAN_MARGIN_SYMBOLS: launchPools.symbols,
+  },
 };
 
 export default nextConfig;

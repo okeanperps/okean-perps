@@ -77,8 +77,8 @@
   /* Set by the font loader in app/fonts.ts, each with its fallbacks. */
   --font-sans: var(--font-dm-sans, system-ui, sans-serif);
   --font-mono: var(--font-dm-mono, ui-monospace, monospace);
-  --radius: 14px;
-  --radius-small: 8px;
+  --radius: 0.875rem;
+  --radius-small: 0.5rem;
   --gradient: linear-gradient(120deg, var(--accent), var(--accent-2));
 }
 
@@ -88,7 +88,11 @@
   box-sizing: border-box;
 }
 
+/* The whole site is drawn a tenth smaller than its 16 px design: every size is in rem, so type,
+   spacing, radii and components scale together from here, and a visitor's own text size still
+   applies on top. */
 html {
+  font-size: 90%;
   -webkit-text-size-adjust: 100%;
 }
 

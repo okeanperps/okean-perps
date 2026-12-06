@@ -3,6 +3,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 import type { Candle } from "@/lib/indexer";
 import { formatPrice, formatUsdc, formatUtc } from "@/lib/format";
+import { useRootScale } from "@/hooks/useRootScale";
 import styles from "./LineChart.module.css";
 import { useMarginSymbol } from "@/hooks/useMarginToken";
 
@@ -18,7 +19,11 @@ const WAD = 1e18;
 export function CandleChart({ title, candles }: { title: string; candles: readonly Candle[] }) {
   const m = useMarginSymbol();
   const wrapRef = useRef<HTMLDivElement>(null);
-  const [width, setWidth] = useState(720);
+  const [measured, setWidth] = useState(720);
+  // Drawn in design units (a 16 px root) and shown at the page's scale, so the chart, its padding
+  // and its labels shrink with the rest of the page.
+  const rootScale = useRootScale();
+  const width = measured / rootScale;
   const [active, setActive] = useState<number | null>(null);
   const titleId = useId();
 
@@ -92,8 +97,8 @@ export function CandleChart({ title, candles }: { title: string; candles: readon
       </ul>
       <div ref={wrapRef} className={styles.plot}>
         <svg
-          width={width}
-          height={HEIGHT}
+          width={measured}
+          height={HEIGHT * rootScale}
           viewBox={`0 0 ${width} ${HEIGHT}`}
           role="img"
           aria-labelledby={titleId}

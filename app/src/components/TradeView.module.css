@@ -3,6 +3,13 @@
   gap: clamp(1.25rem, 3vw, 2rem);
 }
 
+/* The loading view and the market list fill the screen, so the footer starts below it and nothing
+   on screen moves when the list, and the pools after it, arrive. */
+.tall {
+  min-height: 100vh;
+  align-content: start;
+}
+
 .head {
   display: grid;
   gap: 0.5rem;

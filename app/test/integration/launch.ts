@@ -4,11 +4,11 @@ import { USDC } from "../fixtures";
 import { randomAddress } from "../fixtures";
 import { artifact, type LocalChain } from "./anvil";
 
-const FEE = 3000;
+export const FEE = 3000;
 /** About 1 USDC per token for an 18-decimal token with USDC as token1. */
-const ONE_USDC_TICK = -276_324;
+export const ONE_USDC_TICK = -276_324;
 /** Deep enough for both tiers: about 199,000 USDC to move the price 2%. */
-const DEEP = 2n * 10n ** 19n;
+export const DEEP = 2n * 10n ** 19n;
 export const GUARDED = 0;
 export const STANDARD = 1;
 
@@ -19,11 +19,10 @@ export interface Launched {
   standardMarket: Address;
 }
 
-/**
- * Deploys the factory with its deployer and test USDC, then launches a Guarded and a Standard
- * market on two fresh pools, each with its tier's minimum stake and a fresh price.
- */
-export async function launchTwoMarkets(chain: LocalChain): Promise<Launched> {
+/** Deploys the factory with its deployer, a mock DEX factory and test USDC. */
+export async function deployFactory(
+  chain: LocalChain,
+): Promise<{ factory: Address; usdc: Address; dex: Address }> {
   const usdc = await chain.deploy("TestUSDC");
   const dex = await chain.deploy("MockDexFactory");
   const poolBand = await chain.deploy("PoolBand");
@@ -34,7 +33,15 @@ export async function launchTwoMarkets(chain: LocalChain): Promise<Launched> {
     PoolBand: poolBand,
   });
   if (factory !== predicted) throw new Error("factory address differs from the deployer's");
+  return { factory, usdc, dex };
+}
 
+/**
+ * Deploys the factory with its deployer and test USDC, then launches a Guarded and a Standard
+ * market on two fresh pools, each with its tier's minimum stake and a fresh price.
+ */
+export async function launchTwoMarkets(chain: LocalChain): Promise<Launched> {
+  const { factory, usdc, dex } = await deployFactory(chain);
   await chain.write(usdc, testUsdcAbi, "claim");
   await chain.write(usdc, testUsdcAbi, "approve", [factory, maxUint256]);
 

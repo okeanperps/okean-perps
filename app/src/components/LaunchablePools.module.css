@@ -1,0 +1,96 @@
+.section {
+  display: grid;
+  gap: 1rem;
+  min-width: 0;
+  margin-top: clamp(2rem, 5vw, 3.5rem);
+}
+
+/* Grid items may shrink below their content, so a long one-line name is cut, not the page widened. */
+.section > *,
+.section li {
+  min-width: 0;
+}
+
+.head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+}
+
+.head h2 {
+  font-size: 1.35rem;
+  font-weight: 600;
+}
+
+.body {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 1rem 1.5rem;
+}
+
+.body > dl {
+  flex: 1 1 18rem;
+}
+
+.spark {
+  display: grid;
+  gap: 0.2rem;
+  margin: 0;
+  justify-items: end;
+}
+
+.spark svg {
+  display: block;
+  overflow: visible;
+}
+
+.spark path {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.step {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+}
+
+.register {
+  display: grid;
+  gap: 0.5rem;
+}
+
+/* The token's name on one line: some are long, and the symbol already names the token. */
+.name {
+  flex: 1 1 10rem;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--ink-muted);
+}
+
+.how {
+  font-size: 0.85rem;
+  color: var(--ink-muted);
+}
+
+.how summary {
+  cursor: pointer;
+  width: fit-content;
+  color: var(--ink);
+}
+
+.how ul {
+  display: grid;
+  gap: 0.35rem;
+  margin: 0.6rem 0 0;
+  padding-left: 1.1rem;
+}

@@ -1,6 +1,6 @@
 "use client";
 
-import { useMarginToken } from "@/hooks/useMarginToken";
+import { useMarginSymbolOrNull } from "@/hooks/useMarginToken";
 import { MARGIN_FALLBACK } from "@/lib/marginToken";
 import type { NetworkKey } from "@/lib/network";
 
@@ -10,8 +10,8 @@ import type { NetworkKey } from "@/lib/network";
  * spells it, the plain word gets a capital letter.
  */
 export function Stable({ capital = false, network }: { capital?: boolean; network?: NetworkKey }) {
-  const symbol = useMarginToken(network)?.symbol;
-  if (symbol !== undefined) return <>{symbol}</>;
+  const symbol = useMarginSymbolOrNull(network);
+  if (symbol !== null) return <>{symbol}</>;
   return (
     <>{capital ? MARGIN_FALLBACK[0]!.toUpperCase() + MARGIN_FALLBACK.slice(1) : MARGIN_FALLBACK}</>
   );

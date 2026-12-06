@@ -1,4 +1,3 @@
-import { z } from "zod";
 import { NETWORKS, NETWORK_KEYS, type NetworkKey } from "./network";
 
 // Next.js inlines NEXT_PUBLIC_ values at build time only when they are read by their full name.
@@ -33,11 +32,20 @@ const INDEXER: Record<NetworkKey, { variable: string; value: string | undefined 
   },
 };
 
-const httpUrl = (name: string) =>
-  z.url({
-    protocol: /^https?$/,
-    error: `${name} must be an http(s) URL; see .env.example`,
-  });
+// Checked by hand rather than with a schema library: this runs in every page, and a schema
+// library here would add to the code every page loads.
+function httpUrl(name: string, value: string): string {
+  let url: URL | null = null;
+  try {
+    url = new URL(value);
+  } catch {
+    url = null;
+  }
+  if (url === null || (url.protocol !== "http:" && url.protocol !== "https:")) {
+    throw new Error(`${name} must be an http(s) URL; see .env.example`);
+  }
+  return value;
+}
 
 export interface NetworkEnv {
   rpcUrl: string;
@@ -46,12 +54,10 @@ export interface NetworkEnv {
 }
 
 function parse(key: NetworkKey): NetworkEnv {
+  const indexer = INDEXER[key].value;
   return {
-    rpcUrl: httpUrl(RPC[key].variable).parse(RPC[key].value || NETWORKS[key].DEFAULT_RPC_URL),
-    indexerUrl: httpUrl(INDEXER[key].variable)
-      .transform((url) => url.replace(/\/+$/, ""))
-      .optional()
-      .parse(INDEXER[key].value || undefined),
+    rpcUrl: httpUrl(RPC[key].variable, RPC[key].value || NETWORKS[key].DEFAULT_RPC_URL),
+    indexerUrl: indexer ? httpUrl(INDEXER[key].variable, indexer).replace(/\/+$/, "") : undefined,
   };
 }
 
