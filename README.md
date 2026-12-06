@@ -1,8 +1,13 @@
 # Okean Perps
 
-Permissionless perpetual markets for tokens on Elysium.
+Permissionless perpetual markets for tokens on Robinhood Chain and Elysium.
 
-Anyone can open a market for an Elysium token with a qualifying DEX pool, choosing from fixed risk tiers. Traders post USDC margin, prices are time-averaged and capped, and every market has its own vault and insurance fund.
+Anyone can open a market for a token with a qualifying Uniswap v3 pool, choosing from fixed risk tiers. Prices are time-averaged and capped, and every market has its own vault and insurance fund. Each network is its own deployment, with its own contracts and its own dollar stablecoin for margin; nothing is bridged between them:
+
+- **Robinhood Chain** (chain 4663): USDG margin, gas in ETH.
+- **Elysium** (testnet 99801, mainnet 99901): USDC margin, gas in HYPE.
+
+Website: [okeanperps.com](https://www.okeanperps.com) · X: [@okeanperps](https://x.com/okeanperps)
 
 ## Contracts
 
@@ -24,17 +29,17 @@ tests deploy from (`contracts/package.json`); nothing from them is compiled into
 | `src/test-tokens/TestTokenLauncher.sol` | Testnet only. One transaction: a fresh test token (1,000,000 supply), its tUSDC pool on the Uniswap v3 factory the market factory accepts (0.3% fee), opened at about 1 tUSDC per token, one position 360 ticks (about 3.7%) either side of that price paid with up to 21,000 of the caller's tUSDC, the rest of the supply to the caller, and the pool registered with the market factory. The position is locked for good: the launcher cannot remove or collect it. A market then launches through the market factory's own checks, like any other |
 | `src/test-tokens/TestToken.sol` | The launcher's test token: 18 decimals, fixed supply, no owner |
 | `src/config/ElysiumChains.sol` | Elysium chain IDs (testnet 99801, mainnet 99901) |
-| `src/pricing/PoolTwapAdapter.sol` | Prices a token from its pinned USDC pool on an Elysium DEX: 30-minute average mark, trades within 2% of the 5-minute average, never spot. Also reports the open interest the pool's depth supports now, from the last 30 minutes' average tick and liquidity, never above the lowest depth any call recorded over the last 30 to 35 minutes. Every update() call records the cost at the thinner side within 2% of the price, up or down, so liquidity pulled from one side stops opens at the next call, and liquidity added for one transaction cannot raise the cap |
+| `src/pricing/PoolTwapAdapter.sol` | Prices a token from its pinned stablecoin pool on the chain's Uniswap v3 (USDC on Elysium, USDG on Robinhood Chain): 30-minute average mark, trades within 2% of the 5-minute average, never spot. Also reports the open interest the pool's depth supports now, from the last 30 minutes' average tick and liquidity, never above the lowest depth any call recorded over the last 30 to 35 minutes. Every update() call records the cost at the thinner side within 2% of the price, up or down, so liquidity pulled from one side stops opens at the next call, and liquidity added for one transaction cannot raise the cap |
 | `src/pricing/PoolDepth.sol` | USDC it takes to move a pool's price 2%, from the pool's own time-weighted tick and liquidity readings |
 | `src/pricing/PoolBand.sol` | The thinnest liquidity within 2% of a pool's time-weighted tick, up or down, from the pool's tick table. Valued at the mean price, a 2% push down costs what a 2% push up costs for the same liquidity, so the lower of the two is the cost at the thinner side. It only ever lowers the time-weighted reading. At the factory's minimum tick spacing of 10 the band holds at most 40 boundaries, within the 64 it reads, so dust positions cannot make it unreadable. A linked library, so the walk exists once on chain |
 | `src/pricing/HyperCoreAdapter.sol` | Prices an asset from HyperCore: readings at most 2 seconds old, oracle and mark within 1% |
 | `src/pricing/CappedPriceAdapter.sol` | Rules every adapter shares: pinned source, per-update move cap (0.5% to 10%, never off), one update per interval, close-only and paused states as prices age |
 | `src/pricing/PricingConstants.sol` | Fixed pricing limits |
 | `src/pricing/TickPrice.sol` | Pool tick to USDC price, 18 decimals |
-| `src/market/PerpMarket.sol` | One perpetual market: USDC margin, one net position per account, fills at the worse of mark and entry reference, lazy funding, skew fee, leverage stepping down as skew nears its cap, no self-trades. A close realizes profit only while the price is live and the reference readable, so nobody profits from a stale mark. Prices count at most 1e12 USDC per token and each side holds at most 1e22 tokens, so no amount can overflow and exit never bricks. Opens and size increases stop while open interest is above the lower of the cap set at launch and the live cap from the pool's depth; reducing and closing never do. Anyone can liquidate an account below maintenance at the mark: the position is cut back to the tier's target before it is closed in full, fills at the price the trader's own close would get, and pays a 1% fee, half to the caller (up to 100 USDC) and half to insurance; an account that cannot pay the fee earns its caller the fee that was due, at most 5 USDC, from insurance when insurance holds it. Liquidations stop while the price is paused. The creator can start a one-way wind-down: the market turns close-only (no opens, size increases or liquidity deposits; closes, margin and liquidity withdrawals and liquidations go on), and seven days later anyone can close any position left with `closeExpired`, exactly as its own close would but without fees or bounty, so the stake can leave once open interest is zero. Read-only views report each side's leverage limit at the current skew, the hourly funding rate, and the liquidation price of an account or of a position before it is opened |
+| `src/market/PerpMarket.sol` | One perpetual market: stablecoin margin (USDC on Elysium, USDG on Robinhood Chain), one net position per account, fills at the worse of mark and entry reference, lazy funding, skew fee, leverage stepping down as skew nears its cap, no self-trades. A close realizes profit only while the price is live and the reference readable, so nobody profits from a stale mark. Prices count at most 1e12 USDC per token and each side holds at most 1e22 tokens, so no amount can overflow and exit never bricks. Opens and size increases stop while open interest is above the lower of the cap set at launch and the live cap from the pool's depth; reducing and closing never do. Anyone can liquidate an account below maintenance at the mark: the position is cut back to the tier's target before it is closed in full, fills at the price the trader's own close would get, and pays a 1% fee, half to the caller (up to 100 USDC) and half to insurance; an account that cannot pay the fee earns its caller the fee that was due, at most 5 USDC, from insurance when insurance holds it. Liquidations stop while the price is paused. The creator can start a one-way wind-down: the market turns close-only (no opens, size increases or liquidity deposits; closes, margin and liquidity withdrawals and liquidations go on), and seven days later anyone can close any position left with `closeExpired`, exactly as its own close would but without fees or bounty, so the stake can leave once open interest is zero. Read-only views report each side's leverage limit at the current skew, the hourly funding rate, and the liquidation price of an account or of a position before it is opened |
 | `src/market/MarketVault.sol` | Each market's capital, held in the market itself: creator first-loss stake (locked while positions are open), liquidity shares priced at a value that ignores unrealized trader losses on exit, withdrawals after a 24 h cooldown and capped by the capital backing open skew, shares written off when the liquidity they own has fallen to zero so the next deposit is priced as the first, an insurance fund, and the fee split (50% vault, 20% insurance until it holds 5% of open interest, 20% treasury, 10% creator). Losses fall on margin, then insurance, then the creator stake, then liquidity, then a haircut on winners shown on-chain |
 | `src/market/MarketTiers.sol` | Preset risk tiers (Guarded, Standard); markets take a tier, never raw risk numbers |
-| `src/factory/MarketFactory.sol` | Lets anyone launch a market on a preset tier for a token with a Uniswap v3 USDC pool on Elysium. The pool is registered first and watched for the tier's age (24 hours Guarded, 7 days Standard); then it must be a pool the DEX deployed, with a tick spacing of at least 10, 30 minutes of price history and enough depth (10,000 or 50,000 USDC to move its price 2%, up or down, whichever costs less, so a pool with liquidity on only one side of its price cannot launch). The factory deploys the price adapter with the pool pinned and the market, with an open-interest cap of 25% (Guarded) or 50% (Standard) of that cost. The creator stakes the tier's minimum in the same transaction. One market per pool; it can be replaced only once inactive (stake below its tier's minimum, no open interest), and the old market stays listed. No owner, no admin. `tierParams` reports each tier's presets for apps to read |
+| `src/factory/MarketFactory.sol` | Lets anyone launch a market on a preset tier for a token with a Uniswap v3 pool against the chain's stablecoin (USDC on Elysium, USDG on Robinhood Chain). The pool is registered first and watched for the tier's age (24 hours Guarded, 7 days Standard); then it must be a pool the DEX deployed, with a tick spacing of at least 10, 30 minutes of price history and enough depth (10,000 or 50,000 USDC to move its price 2%, up or down, whichever costs less, so a pool with liquidity on only one side of its price cannot launch). The factory deploys the price adapter with the pool pinned and the market, with an open-interest cap of 25% (Guarded) or 50% (Standard) of that cost. The creator stakes the tier's minimum in the same transaction. One market per pool; it can be replaced only once inactive (stake below its tier's minimum, no open interest), and the old market stays listed. No owner, no admin. `tierParams` reports each tier's presets for apps to read |
 | `src/factory/MarketDeployer.sol` | Holds the market's creation code for its factory, which deploys markets and seeds their creator stake through it |
 | `src/market/MarketMath.sol` | Market maths; every amount rounds against the trader |
 | `src/mocks/MockHyperCorePrices.sol` | HyperCore price stand-in until the precompile is live; deploys only on Elysium testnet or a local test chain |
@@ -42,7 +47,7 @@ tests deploy from (`contracts/package.json`); nothing from them is compiled into
 | `script/VerifyUniswapV3.s.sol` | Read-only: checks the deployed Uniswap v3 factory, SwapRouter and wrapped HYPE against their pinned packages, and that every launched pool is the factory's own |
 | `script/SeedDemoMarkets.s.sol` | Launches the three demo test tokens, then their Guarded markets a day later |
 | `script/DeployMainnet.s.sol` | Deploys the market deployer and market factory to Elysium mainnet, refusing every other chain, after checking Uniswap's official v3 factory and USDC on-chain; writes `deployments/99901.json` |
-| `script/ElysiumMainnet.sol` | The mainnet third-party addresses, each with its official source |
+| `script/ElysiumMainnet.sol` | Elysium mainnet's third-party addresses, each with its official source |
 | `script/DeployRobinhood.s.sol` | Deploys the market deployer and market factory to Robinhood Chain mainnet, refusing every other chain, after checking Uniswap's official v3 factory and USDG on-chain; writes `deployments/4663.json` |
 | `script/RobinhoodMainnet.sol` | Robinhood Chain's chain ID and third-party addresses, each with its official source |
 
@@ -96,7 +101,7 @@ deployments file.
 
 ## Mainnet deployment
 
-Elysium mainnet only (chain 99901). The deploy puts up the market deployer and the market
+Elysium mainnet (chain 99901), a separate deployment with its own contracts and accounts. The deploy puts up the market deployer and the market
 factory, with its linked pool band library, and nothing else: no test tokens, no launcher, no
 HyperCore stand-in, no demo markets. The deployer and treasury are
 their own dedicated accounts, set as `MAINNET_*` in `contracts/.env`.
@@ -168,7 +173,7 @@ Indexes every market event on Elysium or Robinhood Chain and serves it over a re
 
 The web app is a static Next.js site in `app/`; see `app/README.md`.
 
-## Security
+## Security tests
 
 Every security rule has a Foundry invariant test, and parts of the maths are proven symbolically:
 
@@ -207,3 +212,11 @@ Every commit is checked before it is made and again before it is pushed. The rep
 - `dev`: finished, tested work waiting for release.
 
 Changes reach `dev` only through pull requests and are merged by fast-forward, so every commit keeps its author and signature. `main` only takes commits that are already on `dev`.
+
+## Security
+
+Report vulnerabilities privately, never in a public issue: see [SECURITY.md](SECURITY.md).
+
+## License
+
+Business Source License 1.1: see [LICENSE](LICENSE). Each version becomes GPL-2.0-or-later on 2030-12-06, or four years after it is first published if that comes sooner. Third-party code keeps its own license, marked in its file header.

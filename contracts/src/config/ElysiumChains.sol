@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: BUSL-1.1
 pragma solidity 0.8.28;
 
 /// @notice Chain IDs for Kinetiq's Elysium network. Okean Perps runs on Elysium only.

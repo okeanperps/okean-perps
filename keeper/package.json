@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "description": "Pushes prices, settles funding and liquidates accounts below maintenance on every Okean Perps market on Elysium.",
-  "license": "UNLICENSED",
+  "license": "BUSL-1.1",
   "type": "module",
   "engines": {
     "node": ">=22.12"

@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "description": "Indexes Okean Perps factory, market and price events on Elysium and serves them over a read-only HTTP API.",
-  "license": "UNLICENSED",
+  "license": "BUSL-1.1",
   "type": "module",
   "engines": {
     "node": ">=24"
