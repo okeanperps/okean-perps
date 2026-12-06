@@ -68,6 +68,21 @@
   opacity: 0;
 }
 
+/* The still sea shaped for the screen: phone-shaped below the tablet width, wide above it. */
+.seaWide {
+  display: none;
+}
+
+@media (min-width: 768px) {
+  .seaWide {
+    display: block;
+  }
+
+  .seaNarrow {
+    display: none;
+  }
+}
+
 .heroText {
   display: grid;
   justify-items: start;

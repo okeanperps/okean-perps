@@ -16,18 +16,43 @@ const OceanCanvas = dynamic(() => import("./OceanCanvas").then((m) => m.OceanCan
   ssr: false,
 });
 
-/** Calls `wake` once the page has loaded and the browser is idle. */
-function afterLoadAndIdle(wake: () => void): () => void {
+/** What counts as the visitor turning to the page: any pointer, touch, scroll or key. */
+const ENGAGE_EVENTS = ["pointermove", "pointerdown", "touchstart", "wheel", "scroll", "keydown"];
+
+/**
+ * Calls `wake` once the page has loaded and the browser is idle, and the visitor has turned to the
+ * page, in either order. Until then the still drawing stays: on a light page, a sea already moving
+ * while the page loads reads as the page still drawing itself.
+ */
+function afterLoadIdleAndEngaged(wake: () => void): () => void {
   let idle = 0;
   let timer = 0;
-  const whenIdle = () => {
-    if (window.requestIdleCallback) idle = window.requestIdleCallback(wake, { timeout: 2000 });
-    else timer = window.setTimeout(wake, 300);
+  let settled = false;
+  let engaged = false;
+  const tryWake = () => {
+    if (settled && engaged) wake();
   };
+  const onSettled = () => {
+    settled = true;
+    tryWake();
+  };
+  const onEngaged = () => {
+    for (const name of ENGAGE_EVENTS) window.removeEventListener(name, onEngaged);
+    engaged = true;
+    tryWake();
+  };
+  const whenIdle = () => {
+    if (window.requestIdleCallback) idle = window.requestIdleCallback(onSettled, { timeout: 2000 });
+    else timer = window.setTimeout(onSettled, 300);
+  };
+  for (const name of ENGAGE_EVENTS) {
+    window.addEventListener(name, onEngaged, { passive: true, once: true });
+  }
   if (document.readyState === "complete") whenIdle();
   else window.addEventListener("load", whenIdle, { once: true });
   return () => {
     window.removeEventListener("load", whenIdle);
+    for (const name of ENGAGE_EVENTS) window.removeEventListener(name, onEngaged);
     if (idle && window.cancelIdleCallback) window.cancelIdleCallback(idle);
     window.clearTimeout(timer);
   };
@@ -35,7 +60,8 @@ function afterLoadAndIdle(wake: () => void): () => void {
 
 /**
  * The first screen: the rolling ocean behind the headline. The static drawing is the first paint;
- * the canvas replaces it after its first frame, once the page has loaded and gone idle. Readers
+ * the canvas replaces it after its first frame, once the page has loaded and gone idle and the
+ * visitor has moved, touched, scrolled or pressed a key. Readers
  * who ask for reduced motion keep the static drawing and never load the canvas.
  */
 export function OceanHero() {
@@ -46,13 +72,19 @@ export function OceanHero() {
 
   useEffect(() => {
     if (reduced !== false) return;
-    return afterLoadAndIdle(() => setAwake(true));
+    return afterLoadIdleAndEngaged(() => setAwake(true));
   }, [reduced]);
 
   return (
     <section className={styles.hero} aria-labelledby="hero-title">
       <div className={styles.sea} aria-hidden="true">
-        <OceanStatic className={`${styles.seaLayer} ${live ? styles.hidden : ""}`} />
+        <OceanStatic
+          className={`${styles.seaLayer} ${styles.seaWide} ${live ? styles.hidden : ""}`}
+        />
+        <OceanStatic
+          shape="narrow"
+          className={`${styles.seaLayer} ${styles.seaNarrow} ${live ? styles.hidden : ""}`}
+        />
         {reduced === false && awake && (
           <OceanCanvas
             className={`${styles.seaLayer} ${live ? "" : styles.hidden}`}

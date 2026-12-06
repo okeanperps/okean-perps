@@ -11,6 +11,7 @@ import {
   oceanPoints,
   type OceanPoint,
 } from "@/lib/ocean";
+import { NARROW_MAX_WIDTH, OCEAN_DRAWINGS } from "./OceanStatic";
 
 const FRAME_MS = 1000 / 60;
 
@@ -32,8 +33,13 @@ export function OceanCanvas({ className, onReady }: { className?: string; onRead
     const ctx = canvas?.getContext("2d");
     if (!canvas || !ctx) return;
 
+    // The scene's own size: the canvas's on a wide screen; on a phone the phone-shaped still
+    // drawing's, fitted to the canvas as that drawing is (scaled to cover, centred), so the first
+    // frame matches the drawing it replaces.
     let width = 0;
     let height = 0;
+    let fit = { scale: 1, x: 0, y: 0 };
+    let ratio = 1;
     let grid = gridFor({ width: 1, height: 1 });
     let dot = "";
     let line = "";
@@ -54,13 +60,26 @@ export function OceanCanvas({ className, onReady }: { className?: string; onRead
 
     const resize = () => {
       const rect = canvas.getBoundingClientRect();
-      const ratio = Math.min(window.devicePixelRatio || 1, rect.width < 700 ? 1.5 : 2);
-      width = rect.width;
-      height = rect.height;
-      canvas.width = Math.max(1, Math.round(width * ratio));
-      canvas.height = Math.max(1, Math.round(height * ratio));
-      ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
-      grid = gridFor({ width, height }, width < 700 ? 0.75 : 1);
+      ratio = Math.min(window.devicePixelRatio || 1, rect.width < 700 ? 1.5 : 2);
+      canvas.width = Math.max(1, Math.round(rect.width * ratio));
+      canvas.height = Math.max(1, Math.round(rect.height * ratio));
+      if (rect.width <= NARROW_MAX_WIDTH) {
+        const { view, density } = OCEAN_DRAWINGS.narrow;
+        const scale = Math.max(rect.width / view.width, rect.height / view.height);
+        width = view.width;
+        height = view.height;
+        fit = {
+          scale,
+          x: (rect.width - view.width * scale) / 2,
+          y: (rect.height - view.height * scale) / 2,
+        };
+        grid = gridFor(view, density);
+      } else {
+        width = rect.width;
+        height = rect.height;
+        fit = { scale: 1, x: 0, y: 0 };
+        grid = gridFor({ width, height }, 1);
+      }
     };
 
     const draw = (now: number) => {
@@ -70,7 +89,10 @@ export function OceanCanvas({ className, onReady }: { className?: string; onRead
       if (pointer.strength < 0.002) pointer.strength = 0;
       const strength = pointer.strength;
       boosted.length = 0;
-      ctx.clearRect(0, 0, width, height);
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      const s = ratio * fit.scale;
+      ctx.setTransform(s, 0, 0, s, ratio * fit.x, ratio * fit.y);
       ctx.fillStyle = dot;
       for (const row of oceanPoints(view, t, grid)) {
         if (row.length === 0) continue;
@@ -144,11 +166,12 @@ export function OceanCanvas({ className, onReady }: { className?: string; onRead
     const fine = hasFinePointer();
     const onPointer = (e: PointerEvent) => {
       if (e.pointerType === "touch") return;
+      // In the scene's own units.
       const rect = canvas.getBoundingClientRect();
-      pointer.x = e.clientX - rect.left;
-      pointer.y = e.clientY - rect.top;
+      pointer.x = (e.clientX - rect.left - fit.x) / fit.scale;
+      pointer.y = (e.clientY - rect.top - fit.y) / fit.scale;
       pointer.inside =
-        pointer.x >= 0 && pointer.y >= 0 && pointer.x <= rect.width && pointer.y <= rect.height;
+        pointer.x >= 0 && pointer.y >= 0 && pointer.x <= width && pointer.y <= height;
     };
     const onPointerOut = (e: MouseEvent) => {
       if (e.relatedTarget === null) pointer.inside = false;

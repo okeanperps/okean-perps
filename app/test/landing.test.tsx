@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -6,7 +8,7 @@ vi.mock("@/lib/contracts", async () => (await import("./fixtures")).noContractsM
 import HomePage from "@/app/page";
 import { LOSS_STEPS } from "@/components/landing/LossWaterfall";
 import { OceanHero } from "@/components/landing/OceanHero";
-import { OceanStatic } from "@/components/landing/OceanStatic";
+import { NARROW_MAX_WIDTH, OCEAN_DRAWINGS, OceanStatic } from "@/components/landing/OceanStatic";
 import { WordCycle } from "@/components/landing/WordCycle";
 import { crestLine, depthAlpha, dotSize, gridFor, oceanPoints, waveHeight } from "@/lib/ocean";
 import { marginTokenRead } from "./fixtures";
@@ -90,23 +92,53 @@ describe("the headline word", () => {
 });
 
 describe("the still drawing", () => {
-  it("places every dot of the frozen ocean, each one where the wave puts it", () => {
-    const { container } = render(<OceanStatic />);
-    const placed: string[] = [];
-    for (const path of [...container.querySelectorAll("path")].slice(0, -2)) {
-      let x = 0;
-      let y = 0;
-      for (const [, cmd, dx, dy] of path.getAttribute("d")!.matchAll(/([Mm])(-?\d+) (-?\d+)h0/g)) {
-        x = cmd === "M" ? Number(dx) : x + Number(dx);
-        y = cmd === "M" ? Number(dy) : y + Number(dy);
-        placed.push(`${x},${y}`);
+  it.each(["wide", "narrow"] as const)(
+    "places every dot of the frozen ocean, each one where the wave puts it (%s)",
+    (shape) => {
+      const { container } = render(<OceanStatic shape={shape} />);
+      const placed: string[] = [];
+      for (const path of [...container.querySelectorAll("path")].slice(0, -2)) {
+        let x = 0;
+        let y = 0;
+        for (const [, cmd, dx, dy] of path
+          .getAttribute("d")!
+          .matchAll(/([Mm])(-?\d+) (-?\d+)h0/g)) {
+          x = cmd === "M" ? Number(dx) : x + Number(dx);
+          y = cmd === "M" ? Number(dy) : y + Number(dy);
+          placed.push(`${x},${y}`);
+        }
       }
-    }
-    const view = { width: 1200, height: 720 };
-    const expected = oceanPoints(view, 0, gridFor(view, 0.62))
-      .flat()
-      .map((p) => `${Math.round(p.sx)},${Math.round(p.sy)}`);
-    expect(placed.sort()).toEqual(expected.sort());
+      const { view, density } = OCEAN_DRAWINGS[shape];
+      expect(container.querySelector("svg")!.getAttribute("viewBox")).toBe(
+        `0 0 ${view.width} ${view.height}`,
+      );
+      const expected = oceanPoints(view, 0, gridFor(view, density))
+        .flat()
+        .map((p) => `${Math.round(p.sx)},${Math.round(p.sy)}`);
+      expect(placed.sort()).toEqual(expected.sort());
+    },
+  );
+
+  it("on a phone, is the canvas's own first frame, so its start does not change the screen", () => {
+    const { view, density } = OCEAN_DRAWINGS.narrow;
+    const rows = oceanPoints(view, 0, gridFor(view, density)).filter((row) => row.length > 0);
+    const { container } = render(<OceanStatic shape="narrow" />);
+    const dots = [...container.querySelectorAll("path")].slice(0, -2);
+    // One path a row, each in the size and opacity the canvas gives that row, as square dots.
+    expect(dots).toHaveLength(rows.length);
+    dots.forEach((path, i) => {
+      const near = rows[i]![0]!.near;
+      expect(Number(path.getAttribute("stroke-width"))).toBeCloseTo(dotSize(near));
+      expect(Number(path.getAttribute("stroke-opacity"))).toBeCloseTo(depthAlpha(near));
+      expect(path.getAttribute("stroke-linecap")).toBe("square");
+    });
+    // The canvas draws a phone's screen in this drawing's space, fitted the same way.
+    const canvas = readFileSync(
+      resolve(import.meta.dirname, "../src/components/landing/OceanCanvas.tsx"),
+      "utf8",
+    );
+    expect(canvas).toMatch(/rect\.width <= NARROW_MAX_WIDTH[\s\S]*OCEAN_DRAWINGS\.narrow/);
+    expect(NARROW_MAX_WIDTH).toBe(767);
   });
 });
 
@@ -114,12 +146,33 @@ describe("the hero's canvas", () => {
   // jsdom draws nothing; the canvas only has to be there or not.
   const noDrawing = () => vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
 
-  it("waits for the page to load and go idle, with the still drawing as the first paint", async () => {
+  it("waits for the page to load and go idle and for the visitor, with the still drawing as the first paint", async () => {
     const getContext = noDrawing();
     motion(false);
     render(<OceanHero />);
     expect(document.querySelector("canvas")).toBeNull();
     expect(document.querySelector("svg")).toBeTruthy();
+    // Loaded and idle, but nobody has touched the page: the sea stays still.
+    await new Promise((done) => setTimeout(done, 800));
+    expect(document.querySelector("canvas")).toBeNull();
+    // The first movement starts it.
+    act(() => {
+      window.dispatchEvent(new Event("pointermove"));
+    });
+    await waitFor(() => expect(document.querySelector("canvas")).not.toBeNull(), {
+      timeout: 5_000,
+    });
+    getContext.mockRestore();
+  });
+
+  it("starts once idle when the visitor moved before the page had settled", async () => {
+    const getContext = noDrawing();
+    motion(false);
+    render(<OceanHero />);
+    act(() => {
+      window.dispatchEvent(new Event("scroll"));
+    });
+    expect(document.querySelector("canvas")).toBeNull();
     await waitFor(() => expect(document.querySelector("canvas")).not.toBeNull(), {
       timeout: 5_000,
     });

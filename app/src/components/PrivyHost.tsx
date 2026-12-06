@@ -19,7 +19,7 @@ export default function PrivyHost({ appId }: { appId: string }) {
   const [config] = useState(() =>
     privyConfig(
       selectedNetworkKey(),
-      document.documentElement.dataset.theme === "light" ? "light" : "dark",
+      document.documentElement.dataset.theme === "dark" ? "dark" : "light",
     ),
   );
   return (

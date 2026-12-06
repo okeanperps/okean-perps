@@ -14,9 +14,9 @@ function subscribe(onChange: () => void) {
   return () => observer.disconnect();
 }
 
-// Dark unless the visitor chose light: anything else on the attribute reads as dark.
+// Light unless the visitor chose dark: anything else on the attribute reads as light.
 function currentTheme(): Theme {
-  return document.documentElement.dataset.theme === "light" ? "light" : "dark";
+  return document.documentElement.dataset.theme === "dark" ? "dark" : "light";
 }
 
 export function ThemeToggle() {
@@ -61,10 +61,10 @@ export function ThemeToggle() {
 }
 
 /** The theme every visitor starts in, whatever their system setting. */
-export const DEFAULT_THEME: Theme = "dark";
+export const DEFAULT_THEME: Theme = "light";
 
 /**
- * Runs before first paint. The page is served already dark (the layout sets the attribute), so
- * this only moves a visitor who chose light with the toggle; nothing else is consulted.
+ * Runs before first paint. The page is served already light (the layout sets the attribute), so
+ * this only moves a visitor who chose dark with the toggle; nothing else is consulted.
  */
-export const themeInitScript = `(function(){var d=document.documentElement;try{d.dataset.theme=localStorage.getItem("${THEME_KEY}")==="light"?"light":"${DEFAULT_THEME}"}catch(e){d.dataset.theme="${DEFAULT_THEME}"}})();`;
+export const themeInitScript = `(function(){var d=document.documentElement;try{d.dataset.theme=localStorage.getItem("${THEME_KEY}")==="dark"?"dark":"${DEFAULT_THEME}"}catch(e){d.dataset.theme="${DEFAULT_THEME}"}})();`;

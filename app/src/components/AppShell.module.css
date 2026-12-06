@@ -278,6 +278,18 @@
   text-decoration: underline;
 }
 
+/* The X link: an icon button that is a link. */
+.xLink {
+  composes: iconButton;
+  text-decoration: none;
+}
+
+.footerSocial {
+  display: flex;
+  gap: 0.5rem;
+  margin-top: 0.25rem;
+}
+
 /* Shared pointer effects, from globals.css. */
 .primaryButton {
   composes: btn-primary from global;

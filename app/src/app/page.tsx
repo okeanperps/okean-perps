@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { HomeMarkets } from "@/components/landing/HomeMarkets";
 import { HowItWorks, FeatureGrid, Faq, TierCards } from "@/components/landing/LandingParts";
 import { LossWaterfall } from "@/components/landing/LossWaterfall";
@@ -8,6 +9,9 @@ import styles from "@/components/landing/landing.module.css";
 import { PerNetwork } from "@/components/perNetwork";
 import { Stable } from "@/components/Stable";
 import { factoryFor } from "@/lib/contracts";
+
+// The landing page keeps the site's own title, description and share card from the layout.
+export const metadata: Metadata = { alternates: { canonical: "/" } };
 
 const FACTS = [
   <>

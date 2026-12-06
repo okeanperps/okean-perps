@@ -18,3 +18,15 @@ export const BRAND_COLOURS = {
   dark: { background: "#0a0f19", mark: "#40c1bd" },
   light: { background: "#f8f7f4", mark: "#006967" },
 } as const;
+
+/**
+ * The share card's colours: the light theme of globals.css in hex, which the image renderer
+ * reads (it has no oklch). Background and accent match BRAND_COLOURS.light.
+ */
+export const SHARE_CARD_COLOURS = {
+  background: BRAND_COLOURS.light.background,
+  accent: BRAND_COLOURS.light.mark,
+  ink: "#18181b",
+  inkMuted: "#525259",
+  line: "#d6d4ce",
+} as const;

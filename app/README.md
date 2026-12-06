@@ -131,6 +131,13 @@ checks the built site with Lighthouse for performance and accessibility scores o
 | `/launch`      | Find a token's margin-token pool (`?token=` or `?pool=`), register it, wait for a tier and launch a market                                                                                    |
 | `/test-tokens` | Testnet only: the test USDC faucet and the one-click test token launcher                                                                                                                      |
 
+Every page opens in the light theme; the switch in the header moves to dark and the choice is kept
+for the next visit. Shared links show a preview: each page's own title and description, and a
+1200×630 card (`/og-image.png`) drawn at build time from the logo marks in `src/lib/brand.ts`.
+Links are made absolute on `https://www.okeanperps.com` (`src/lib/site.ts`). The mainnet build
+also writes `robots.txt` and a `sitemap.xml` of the public pages; a testnet build asks search
+engines to stay away, marks every page noindex and has no sitemap.
+
 Orders show the fill price, fees and the liquidation price after the trade before signing:
 from the market's own simulation when the account's margin is already in, otherwise estimated at
 the expected fill, with the trade simulated again before the wallet is asked to sign. Leverage

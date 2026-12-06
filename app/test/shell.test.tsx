@@ -10,7 +10,7 @@ vi.mock("@/hooks/useMarkets", () => ({
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { renderToStaticMarkup } from "react-dom/server";
-import RootLayout from "@/app/layout";
+import RootLayout, { viewport } from "@/app/layout";
 import NotFound from "@/app/not-found";
 import HomePage from "@/app/page";
 import { AppShell } from "@/components/AppShell";
@@ -92,56 +92,79 @@ function firstPaint(system: "light" | "dark") {
 }
 
 describe("theme", () => {
-  it("is dark on a first visit, even with a light system setting", () => {
-    const { theme, asked } = firstPaint("light");
-    expect(theme).toBe("dark");
+  it("is light on a first visit, even with a dark system setting", () => {
+    const { theme, asked } = firstPaint("dark");
+    expect(theme).toBe("light");
     // The system setting is never consulted.
     expect(asked).not.toHaveBeenCalled();
   });
 
-  it("is light after the visitor chose light, and dark again after choosing dark", () => {
-    localStorage.setItem(THEME_KEY, "light");
-    expect(firstPaint("dark").theme).toBe("light");
+  it("is dark after the visitor chose dark, and light again after choosing light", () => {
     localStorage.setItem(THEME_KEY, "dark");
     expect(firstPaint("light").theme).toBe("dark");
+    localStorage.setItem(THEME_KEY, "light");
+    expect(firstPaint("dark").theme).toBe("light");
     localStorage.setItem(THEME_KEY, "sepia");
-    expect(firstPaint("light").theme).toBe("dark");
+    expect(firstPaint("dark").theme).toBe("light");
   });
 
-  it("stays dark when storage is blocked", () => {
+  it("stays light when storage is blocked", () => {
     const getItem = vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => {
       throw new Error("blocked");
     });
     try {
-      expect(firstPaint("light").theme).toBe("dark");
+      expect(firstPaint("dark").theme).toBe("light");
     } finally {
       getItem.mockRestore();
     }
   });
 
-  it("is served dark, so the first paint never flashes light", () => {
+  it("is served light, so the first paint never flashes dark", () => {
     const html = renderToStaticMarkup(<RootLayout>{null}</RootLayout>);
-    expect(html).toMatch(/^<html lang="en" data-theme="dark"[ >]/);
+    expect(html).toMatch(/^<html lang="en" data-theme="light"[ >]/);
     // The script sits in the head, before the body is parsed or painted.
     expect(html.indexOf(themeInitScript)).toBeGreaterThan(html.indexOf("<head>"));
     expect(html.indexOf(themeInitScript)).toBeLessThan(html.indexOf("<body"));
-    expect(DEFAULT_THEME).toBe("dark");
+    expect(DEFAULT_THEME).toBe("light");
+    // The browser's own colours match the light page until the script has run.
+    expect(viewport).toMatchObject({ themeColor: "#f8f7f4", colorScheme: "light" });
   });
 
   it("toggles both ways and remembers the choice for the next visit", async () => {
-    document.documentElement.dataset.theme = "dark";
+    document.documentElement.dataset.theme = "light";
     renderApp();
-    const toLight = await screen.findByRole("button", { name: "Switch to light theme" });
-    await act(async () => fireEvent.click(toLight));
-    expect(document.documentElement.dataset.theme).toBe("light");
-    expect(localStorage.getItem(THEME_KEY)).toBe("light");
-    expect(firstPaint("dark").theme).toBe("light");
-
-    const toDark = screen.getByRole("button", { name: "Switch to dark theme" });
+    const toDark = await screen.findByRole("button", { name: "Switch to dark theme" });
     await act(async () => fireEvent.click(toDark));
     expect(document.documentElement.dataset.theme).toBe("dark");
     expect(localStorage.getItem(THEME_KEY)).toBe("dark");
-    expect(screen.getByRole("button", { name: "Switch to light theme" })).toBeTruthy();
+    expect(firstPaint("light").theme).toBe("dark");
+
+    const toLight = screen.getByRole("button", { name: "Switch to light theme" });
+    await act(async () => fireEvent.click(toLight));
+    expect(document.documentElement.dataset.theme).toBe("light");
+    expect(localStorage.getItem(THEME_KEY)).toBe("light");
+    expect(screen.getByRole("button", { name: "Switch to dark theme" })).toBeTruthy();
+  });
+});
+
+describe("the X link", () => {
+  it("is in the header beside the theme switch, and in the footer, with its label", () => {
+    renderApp();
+    // The site's own header and footer, by their navigation: the landing page has a header too.
+    const header = within(screen.getByRole("navigation", { name: "Main" }).closest("header")!);
+    const footer = within(screen.getByRole("navigation", { name: "Footer" }).closest("footer")!);
+    for (const link of [
+      header.getByRole("link", { name: "Okean Perps on X" }),
+      footer.getByRole("link", { name: "Okean Perps on X" }),
+    ]) {
+      expect(link.getAttribute("href")).toBe("https://x.com/okeanperps");
+      expect(link.getAttribute("target")).toBe("_blank");
+      expect(link.getAttribute("rel")).toBe("noopener noreferrer");
+      // The icon is drawn, not named twice.
+      expect(link.querySelector("svg")?.getAttribute("aria-hidden")).toBe("true");
+    }
+    const theme = header.getByRole("button", { name: /Switch to .* theme/ });
+    expect(header.getByRole("link", { name: "Okean Perps on X" }).nextElementSibling).toBe(theme);
   });
 });
 

@@ -10,6 +10,7 @@ import { Pill } from "./Pill";
 import { PointerEffects } from "./PointerEffects";
 import { RiskText } from "./RiskNotice";
 import { ThemeToggle } from "./ThemeToggle";
+import { XLink } from "./XLink";
 import styles from "./AppShell.module.css";
 
 const FOOTER_LINKS: ReadonlyArray<{ href: string; label: string }> = [
@@ -37,6 +38,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           {IS_TESTNET && <Pill tone="accent">Testnet</Pill>}
           <Suspense>
             <NetworkSwitch />
+            <XLink />
             <ThemeToggle />
             <ConnectButton />
           </Suspense>
@@ -54,6 +56,9 @@ export function AppShell({ children }: { children: ReactNode }) {
             <BrandLockup size={24} />
           </Link>
           <span>Built on {CHAINS_LABEL}</span>
+          <div className={styles.footerSocial}>
+            <XLink />
+          </div>
         </div>
         <nav aria-label="Footer" className={styles.footerNav}>
           {FOOTER_LINKS.map((link) => (
