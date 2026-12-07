@@ -59,6 +59,9 @@
       "viem": {
         "ws": "8.23.1"
       }
+    },
+    "@reown/appkit-wallet": {
+      "zod": "4.6.6"
     }
   }
 }
