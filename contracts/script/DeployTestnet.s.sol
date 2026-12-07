@@ -7,22 +7,27 @@ import {MarketDeployer} from "../src/factory/MarketDeployer.sol";
 import {MarketFactory} from "../src/factory/MarketFactory.sol";
 import {ElysiumChains} from "../src/config/ElysiumChains.sol";
 import {TestUSDC} from "../src/test-tokens/TestUSDC.sol";
+import {TestUSDG} from "../src/test-tokens/TestUSDG.sol";
 import {TestTokenLauncher} from "../src/test-tokens/TestTokenLauncher.sol";
+import {ChainBlock} from "./ChainBlock.sol";
 import {Deployments} from "./Deployments.sol";
 import {UniswapV3Artifacts} from "./UniswapV3Artifacts.sol";
 import {VerifyUniswapV3} from "./VerifyUniswapV3.s.sol";
 import {IUniswapV3FactoryAdmin} from "./interfaces/IUniswapV3Deployed.sol";
 
-/// @notice Deploys Okean Perps to Elysium testnet and writes deployments/99801.json. Refuses
-///         every other chain. In order: TestUSDC (seeding the deployer), wrapped HYPE, the
+/// @notice Deploys Okean Perps to a testnet and writes its file: deployments/99801.json on
+///         Elysium testnet, deployments/46630.json on Robinhood Chain testnet. Refuses every
+///         other chain. In order: the test dollar token (TestUSDC on Elysium testnet, TestUSDG
+///         on Robinhood Chain testnet, seeding the deployer), the wrapped gas token, the
 ///         Uniswap v3 factory (owner then set to zero), the SwapRouter, the market deployer
-///         and market factory, and the test-token launcher; then funds the keeper with HYPE
-///         and checks the whole deployment before writing the file.
+///         and market factory, and the test-token launcher; then funds the keeper with the gas
+///         token (HYPE or ETH) and checks the whole deployment before writing the file.
 /// @dev Reads from the environment, never from defaults: DEPLOYER_PRIVATE_KEY, TREASURY_ADDRESS,
 ///      KEEPER_ADDRESS and KEEPER_FUNDING_WEI. Run with --sender set to the deployer, so the
 ///      linked libraries are deployed from the same account:
 ///      forge script script/DeployTestnet.s.sol --rpc-url elysium_testnet --broadcast
 ///      --sender <deployer address>
+///      (or --rpc-url robinhood_testnet)
 contract DeployTestnet is Script {
     struct Config {
         uint256 deployerKey;
@@ -54,13 +59,15 @@ contract DeployTestnet is Script {
 
     /// @notice Deploys everything with `c` and checks it; writes nothing.
     function deploy(Config memory c) public returns (Deployments.Addresses memory a) {
-        if (block.chainid != ElysiumChains.TESTNET_CHAIN_ID) revert WrongChain(block.chainid);
+        if (!Deployments.isTestnet(block.chainid)) revert WrongChain(block.chainid);
         address deployer = vm.addr(c.deployerKey);
         _checkConfig(c, deployer);
 
-        a.deployBlock = block.number;
+        a.deployBlock = ChainBlock.number();
         vm.startBroadcast(c.deployerKey);
-        a.testUsdc = address(new TestUSDC());
+        a.testUsdc = block.chainid == ElysiumChains.TESTNET_CHAIN_ID
+            ? address(new TestUSDC())
+            : address(new TestUSDG());
         a.wrappedHype = UniswapV3Artifacts.deployWeth9();
         a.uniswapV3Factory = UniswapV3Artifacts.deployFactory();
         // Nobody can then add fee tiers or switch on a protocol fee.

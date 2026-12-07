@@ -5,19 +5,19 @@ import {Script} from "forge-std/Script.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {IMarketFactory} from "../src/factory/IMarketFactory.sol";
 import {MarketTiers} from "../src/market/MarketTiers.sol";
-import {ElysiumChains} from "../src/config/ElysiumChains.sol";
 import {TestTokenLauncher} from "../src/test-tokens/TestTokenLauncher.sol";
 import {Deployments} from "./Deployments.sol";
 
 /// @notice Seeds the testnet demo markets from the deployer account, in two steps a day apart,
-///         with the tUSDC seed TestUSDC minted to the deployer:
+///         with the seed the test dollar token (tUSDC or tUSDG) minted to the deployer:
 ///         1. `launch()`: launches test tokens until the deployer has launched DEMO_MARKETS.
 ///         2. `create()`, once a launched pool has been watched for the Guarded tier's age:
 ///            launches a Guarded market on each of the deployer's pools that has none, with the
 ///            tier's minimum stake.
 ///         Both can be rerun: they skip what is already done. Demo markets are found like any
-///         other, from the market factory; nothing is added to deployments/99801.json.
-/// @dev Reads DEPLOYER_PRIVATE_KEY and deployments/99801.json.
+///         other, from the market factory; nothing is added to the deployment file.
+/// @dev Reads DEPLOYER_PRIVATE_KEY and the chain's file: deployments/99801.json on Elysium
+///      testnet, deployments/46630.json on Robinhood Chain testnet.
 ///      forge script script/SeedDemoMarkets.s.sol --sig "launch()" --rpc-url elysium_testnet
 ///      --broadcast --sender <deployer address>
 contract SeedDemoMarkets is Script {
@@ -106,6 +106,6 @@ contract SeedDemoMarkets is Script {
     }
 
     function _checkChain() internal view {
-        if (block.chainid != ElysiumChains.TESTNET_CHAIN_ID) revert WrongChain(block.chainid);
+        if (!Deployments.isTestnet(block.chainid)) revert WrongChain(block.chainid);
     }
 }

@@ -9,11 +9,13 @@ import {Deployments} from "./Deployments.sol";
 import {UniswapV3Artifacts} from "./UniswapV3Artifacts.sol";
 import {IUniswapV3FactoryAdmin, ISwapRouterImmutables} from "./interfaces/IUniswapV3Deployed.sol";
 
-/// @notice Read-only check of the testnet deployment in deployments/99801.json: the Uniswap v3
-///         factory, SwapRouter and wrapped HYPE run the pinned packages' code exactly, the
-///         factory has no owner and its stock fee tiers, every launched pool is the factory's
-///         own, and our contracts point at them. Reverts on the first mismatch.
+/// @notice Read-only check of the current testnet's deployment file (deployments/99801.json or
+///         deployments/46630.json): the Uniswap v3 factory, SwapRouter and wrapped gas token
+///         (HYPE or ETH) run the pinned packages' code exactly, the factory has no owner and its
+///         stock fee tiers, every launched pool is the factory's own, and our contracts point at
+///         them. Reverts on the first mismatch.
 /// @dev forge script script/VerifyUniswapV3.s.sol --rpc-url elysium_testnet
+///      (or --rpc-url robinhood_testnet)
 contract VerifyUniswapV3 is Script {
     error NotOfficial(string name, address at);
     error FactoryHasOwner(address owner);

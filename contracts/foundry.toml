@@ -38,6 +38,7 @@ depth = 1000
 [rpc_endpoints]
 elysium_testnet = "${ELYSIUM_TESTNET_RPC_URL}"
 elysium_mainnet = "${ELYSIUM_MAINNET_RPC_URL}"
+robinhood_testnet = "${ROBINHOOD_TESTNET_RPC_URL}"
 robinhood_mainnet = "${ROBINHOOD_MAINNET_RPC_URL}"
 
 [fmt]

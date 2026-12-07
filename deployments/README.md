@@ -27,6 +27,11 @@ writes it; the keeper, indexer and web app read it. Its schema:
   their pinned packages by `contracts/script/VerifyUniswapV3.s.sol`.
 - No account addresses and no tier numbers: tiers are read from `MarketFactory.tierParams`.
 
+`46630.json` holds the Robinhood Chain testnet addresses, written by the same script.
+Same layout as `99801.json`, with `"chainId": 46630`, `TestUSDG` (tUSDG, six decimals like
+USDG) in place of `TestUSDC`, and `WrappedETH` in place of `WrappedHYPE`. Its `deployBlock` is
+Robinhood Chain's own block number.
+
 `99901.json` holds the Elysium mainnet addresses, written only by
 `contracts/script/DeployMainnet.s.sol`. Same layout, with only the contracts mainnet has:
 

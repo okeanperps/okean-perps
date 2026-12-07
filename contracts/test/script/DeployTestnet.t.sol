@@ -6,6 +6,7 @@ import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {MarketDeployer} from "../../src/factory/MarketDeployer.sol";
 import {MarketFactory} from "../../src/factory/MarketFactory.sol";
 import {TestUSDC} from "../../src/test-tokens/TestUSDC.sol";
+import {TestUSDG} from "../../src/test-tokens/TestUSDG.sol";
 import {TestTokenLauncher} from "../../src/test-tokens/TestTokenLauncher.sol";
 import {DeployTestnet} from "../../script/DeployTestnet.s.sol";
 import {Deployments} from "../../script/Deployments.sol";
@@ -14,6 +15,7 @@ import {UniswapV3Artifacts} from "../../script/UniswapV3Artifacts.sol";
 import {VerifyUniswapV3} from "../../script/VerifyUniswapV3.s.sol";
 import {IUniswapV3FactoryAdmin} from "../../script/interfaces/IUniswapV3Deployed.sol";
 import {MockDexFactory} from "../mocks/MockDexFactory.sol";
+import {IRobinhoodSystem} from "../../script/ChainBlock.sol";
 
 /// Keys are made at runtime: no fixed key appears anywhere.
 abstract contract DeployTestBase is Test {
@@ -24,10 +26,24 @@ abstract contract DeployTestBase is Test {
     address internal keeper;
     uint256 internal constant FUNDING = 5 ether;
 
+    /// The testnet the suite runs on.
+    function _chainId() internal pure virtual returns (uint256) {
+        return 99_801;
+    }
+
+    /// The chain's own block number in the suite. On Robinhood Chain testnet it differs from
+    /// block.number, which there is the parent chain's.
+    uint256 internal constant ROBINHOOD_BLOCK = 162_000_000;
+
     function setUp() public virtual {
-        vm.chainId(99_801);
+        vm.chainId(_chainId());
         vm.warp(1_800_000_000);
         vm.roll(5000);
+        vm.mockCall(
+            address(100),
+            abi.encodeCall(IRobinhoodSystem.arbBlockNumber, ()),
+            abi.encode(ROBINHOOD_BLOCK)
+        );
         script = new DeployTestnet();
         deployerKey = vm.randomUint(1, SECP256K1_ORDER - 1);
         deployer = vm.addr(deployerKey);
@@ -112,7 +128,7 @@ contract DeployTestnetTest is DeployTestBase {
     }
 
     function testFuzz_RefusesEveryOtherChain(uint64 chainId) public {
-        vm.assume(chainId != 99_801);
+        vm.assume(chainId != 99_801 && chainId != 46_630);
         vm.chainId(chainId);
         vm.expectRevert(abi.encodeWithSelector(DeployTestnet.WrongChain.selector, chainId));
         script.deploy(_config());
@@ -319,13 +335,108 @@ contract SeedDemoMarketsTest is DeployTestBase {
     }
 }
 
+/// The same deploy on Robinhood Chain testnet: TestUSDG for margin, wrapped ETH, and the
+/// chain's own file and keys.
+contract DeployRobinhoodTestnetTest is DeployTestBase {
+    function _chainId() internal pure override returns (uint256) {
+        return 46_630;
+    }
+
+    function test_DeploysWithTestUsdg() public {
+        uint256 keeperBefore = keeper.balance;
+        Deployments.Addresses memory a = script.deploy(_config());
+
+        // The chain's own block number, not the parent chain's.
+        assertEq(a.deployBlock, ROBINHOOD_BLOCK);
+        TestUSDG usdg = TestUSDG(a.testUsdc);
+        assertEq(usdg.symbol(), "tUSDG");
+        assertEq(usdg.name(), "Test Global Dollar");
+        assertEq(usdg.decimals(), 6);
+        assertEq(usdg.balanceOf(deployer), usdg.DEPLOYER_SEED());
+        assertEq(usdg.totalSupply(), usdg.DEPLOYER_SEED());
+        assertEq(address(MarketFactory(a.marketFactory).usdc()), a.testUsdc);
+        assertEq(MarketFactory(a.marketFactory).treasury(), treasury);
+        assertTrue(UniswapV3Artifacts.isOfficialWeth9(a.wrappedHype));
+        assertEq(keeper.balance - keeperBefore, FUNDING);
+        new VerifyUniswapV3().check(a);
+    }
+
+    /// The JSON has chain 46630, TestUSDG and WrappedETH, and reads back to the same addresses.
+    function test_JsonSchema() public {
+        Deployments.Addresses memory a = script.deploy(_config());
+        JsonWriter w = new JsonWriter();
+        string memory json = w.write(a);
+
+        assertEq(vm.parseJsonUint(json, ".chainId"), 46_630);
+        assertEq(vm.parseJsonKeys(json, ".contracts").length, 4);
+        assertEq(vm.parseJsonKeys(json, ".external").length, 3);
+        assertEq(vm.parseJsonAddress(json, ".contracts.TestUSDG"), a.testUsdc);
+        assertEq(vm.parseJsonAddress(json, ".contracts.TestTokenLauncher"), a.testTokenLauncher);
+        assertEq(vm.parseJsonAddress(json, ".external.WrappedETH"), a.wrappedHype);
+        assertFalse(vm.keyExistsJson(json, ".contracts.TestUSDC"));
+        assertFalse(vm.keyExistsJson(json, ".external.WrappedHYPE"));
+
+        Deployments.Addresses memory back = w.read(json);
+        assertEq(keccak256(abi.encode(back)), keccak256(abi.encode(a)));
+    }
+
+    /// An Elysium testnet file is never read on Robinhood Chain testnet.
+    function test_ElysiumFileIsRefused() public {
+        Deployments.Addresses memory a = script.deploy(_config());
+        JsonWriter w = new JsonWriter();
+        string memory json = vm.replace(w.write(a), "46630", "99801");
+        vm.expectRevert(abi.encodeWithSelector(Deployments.WrongChainInFile.selector, 99_801));
+        w.read(json);
+    }
+
+    function test_RefusesRobinhoodMainnet() public {
+        vm.chainId(4663);
+        vm.expectRevert(abi.encodeWithSelector(DeployTestnet.WrongChain.selector, 4663));
+        script.deploy(_config());
+    }
+}
+
+/// Each testnet has its own file; no other chain has one here.
+contract DeploymentsFileTest is Test {
+    function test_FilePerTestnet() public {
+        JsonWriter w = new JsonWriter();
+        assertEq(w.file(99_801), "../deployments/99801.json");
+        assertEq(w.file(46_630), "../deployments/46630.json");
+    }
+
+    function testFuzz_NoFileForOtherChains(uint256 chainId) public {
+        vm.assume(chainId != 99_801 && chainId != 46_630);
+        JsonWriter w = new JsonWriter();
+        vm.expectRevert(abi.encodeWithSelector(Deployments.NotATestnet.selector, chainId));
+        w.file(chainId);
+    }
+}
+
+/// The verify script's checks, on Robinhood Chain testnet.
+contract VerifyUniswapV3RobinhoodTest is VerifyUniswapV3Test {
+    function _chainId() internal pure override returns (uint256) {
+        return 46_630;
+    }
+}
+
+/// The demo seed, on Robinhood Chain testnet.
+contract SeedDemoMarketsRobinhoodTest is SeedDemoMarketsTest {
+    function _chainId() internal pure override returns (uint256) {
+        return 46_630;
+    }
+}
+
 /// Wraps the library so tests can expect its reverts.
 contract JsonWriter {
     function write(Deployments.Addresses memory a) external returns (string memory) {
         return Deployments.toJson(a);
     }
 
-    function read(string memory json) external pure returns (Deployments.Addresses memory) {
+    function read(string memory json) external view returns (Deployments.Addresses memory) {
         return Deployments.fromJson(json);
+    }
+
+    function file(uint256 chainId) external pure returns (string memory) {
+        return Deployments.file(chainId);
     }
 }

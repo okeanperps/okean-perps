@@ -4,7 +4,7 @@ Permissionless perpetual markets for tokens on Robinhood Chain and Elysium.
 
 Anyone can open a market for a token with a qualifying Uniswap v3 pool, choosing from fixed risk tiers. Prices are time-averaged and capped, and every market has its own vault and insurance fund. Each network is its own deployment, with its own contracts and its own dollar stablecoin for margin; nothing is bridged between them:
 
-- **Robinhood Chain** (chain 4663): USDG margin, gas in ETH.
+- **Robinhood Chain** (testnet 46630, mainnet 4663): USDG margin, gas in ETH.
 - **Elysium** (testnet 99801, mainnet 99901): USDC margin, gas in HYPE.
 
 Website: [okeanperps.com](https://www.okeanperps.com) · X: [@okeanperps](https://x.com/okeanperps)
@@ -27,8 +27,10 @@ tests deploy from (`contracts/package.json`); nothing from them is compiled into
 | --- | --- |
 | `src/test-tokens/TestUSDC.sol` | USDC stand-in for Elysium testnet: 6 decimals, 25,000 tUSDC per faucet claim, one claim per address per day. The deployer receives a one-time seed of 69,000 tUSDC at deployment, for three demo launches and their stakes. No owner, no other mint |
 | `src/test-tokens/TestTokenLauncher.sol` | Testnet only. One transaction: a fresh test token (1,000,000 supply), its tUSDC pool on the Uniswap v3 factory the market factory accepts (0.3% fee), opened at about 1 tUSDC per token, one position 360 ticks (about 3.7%) either side of that price paid with up to 21,000 of the caller's tUSDC, the rest of the supply to the caller, and the pool registered with the market factory. The position is locked for good: the launcher cannot remove or collect it. A market then launches through the market factory's own checks, like any other |
+| `src/test-tokens/TestUSDG.sol` | USDG stand-in for Robinhood Chain testnet: TestUSDC under the name tUSDG, with the same 6 decimals, faucet, cooldown and deployer seed |
 | `src/test-tokens/TestToken.sol` | The launcher's test token: 18 decimals, fixed supply, no owner |
 | `src/config/ElysiumChains.sol` | Elysium chain IDs (testnet 99801, mainnet 99901) |
+| `src/config/RobinhoodChains.sol` | Robinhood Chain IDs (testnet 46630, mainnet 4663) |
 | `src/pricing/PoolTwapAdapter.sol` | Prices a token from its pinned stablecoin pool on the chain's Uniswap v3 (USDC on Elysium, USDG on Robinhood Chain): 30-minute average mark, trades within 2% of the 5-minute average, never spot. Also reports the open interest the pool's depth supports now, from the last 30 minutes' average tick and liquidity, never above the lowest depth any call recorded over the last 30 to 35 minutes. Every update() call records the cost at the thinner side within 2% of the price, up or down, so liquidity pulled from one side stops opens at the next call, and liquidity added for one transaction cannot raise the cap |
 | `src/pricing/PoolDepth.sol` | USDC it takes to move a pool's price 2%, from the pool's own time-weighted tick and liquidity readings |
 | `src/pricing/PoolBand.sol` | The thinnest liquidity within 2% of a pool's time-weighted tick, up or down, from the pool's tick table. Valued at the mean price, a 2% push down costs what a 2% push up costs for the same liquidity, so the lower of the two is the cost at the thinner side. It only ever lowers the time-weighted reading. At the factory's minimum tick spacing of 10 the band holds at most 40 boundaries, within the 64 it reads, so dust positions cannot make it unreadable. A linked library, so the walk exists once on chain |
@@ -43,8 +45,9 @@ tests deploy from (`contracts/package.json`); nothing from them is compiled into
 | `src/factory/MarketDeployer.sol` | Holds the market's creation code for its factory, which deploys markets and seeds their creator stake through it |
 | `src/market/MarketMath.sol` | Market maths; every amount rounds against the trader |
 | `src/mocks/MockHyperCorePrices.sol` | HyperCore price stand-in until the precompile is live; deploys only on Elysium testnet or a local test chain |
-| `script/DeployTestnet.s.sol` | Deploys everything to Elysium testnet, refusing every other chain, funds the keeper, checks the deployment and writes `deployments/99801.json` |
-| `script/VerifyUniswapV3.s.sol` | Read-only: checks the deployed Uniswap v3 factory, SwapRouter and wrapped HYPE against their pinned packages, and that every launched pool is the factory's own |
+| `script/DeployTestnet.s.sol` | Deploys everything to Elysium testnet or Robinhood Chain testnet, refusing every other chain, funds the keeper, checks the deployment and writes `deployments/99801.json` or `deployments/46630.json` |
+| `script/ChainBlock.sol` | The chain's own block number for `deployBlock`: on Robinhood Chain `block.number` is the parent chain's, so it is read from the chain's system contract |
+| `script/VerifyUniswapV3.s.sol` | Read-only: checks the deployed Uniswap v3 factory, SwapRouter and wrapped gas token against their pinned packages, and that every launched pool is the factory's own |
 | `script/SeedDemoMarkets.s.sol` | Launches the three demo test tokens, then their Guarded markets a day later |
 | `script/DeployMainnet.s.sol` | Deploys the market deployer and market factory to Elysium mainnet, refusing every other chain, after checking Uniswap's official v3 factory and USDC on-chain; writes `deployments/99901.json` |
 | `script/ElysiumMainnet.sol` | Elysium mainnet's third-party addresses, each with its official source |
@@ -53,8 +56,10 @@ tests deploy from (`contracts/package.json`); nothing from them is compiled into
 
 ## Testnet deployment
 
-Elysium testnet only (chain 99801). The deployer, treasury and keeper are dedicated project
-accounts; their keys live only in `contracts/.env`.
+Elysium testnet (chain 99801, gas in HYPE, tUSDC margin) and Robinhood Chain testnet (chain 46630,
+gas in ETH, tUSDG margin), each a separate deployment of the same contracts. The deployer,
+treasury and keeper are dedicated project accounts; their keys live only in `contracts/.env`.
+`KEEPER_FUNDING_WEI` is paid in the chain's gas token.
 
 ```
 cd contracts
@@ -65,21 +70,24 @@ forge script script/DeployTestnet.s.sol --rpc-url elysium_testnet --broadcast --
 forge script script/VerifyUniswapV3.s.sol --rpc-url elysium_testnet
 ```
 
+For Robinhood Chain testnet, use `--rpc-url robinhood_testnet` in each command.
+
 `--sender` must be the deployer: the linked price libraries are deployed from it. The deploy
-writes `deployments/99801.json` (schema in `deployments/README.md`), which the keeper, indexer and
+writes `deployments/99801.json` or `deployments/46630.json` (schema in `deployments/README.md`), which the keeper, indexer and
 app read.
 
-**Uniswap v3 on testnet.** Uniswap publishes no v3 deployment for Elysium testnet, so the deploy
+**Uniswap v3 on testnet.** Uniswap publishes no v3 deployment for either testnet, so the deploy
 puts up our own copies of the official, unmodified contracts, straight from their pinned npm
 packages: `UniswapV3Factory` from `@uniswap/v3-core` 1.0.0 and `SwapRouter` from
-`@uniswap/v3-periphery` 1.0.0. Wrapped HYPE for the router is the `WETH9` contract from
+`@uniswap/v3-periphery` 1.0.0. The wrapped gas token for the router (wrapped HYPE or wrapped ETH) is the `WETH9` contract from
 `@uniswap/v2-periphery` 1.1.0-beta.0 (Uniswap's packaged WETH9 build). Nothing is recompiled: the
 creation code is pinned by hash in `script/UniswapV3Artifacts.sol`, and the deployed code is
 checked against each package's runtime code, by the deploy itself and by `VerifyUniswapV3`
 anyone can rerun. The factory's owner is set to zero, so no fee tier or protocol fee can be added.
-On Elysium mainnet the protocol uses Uniswap's official Elysium v3 factory instead.
+On mainnet the protocol uses Uniswap's official v3 factory on each chain instead.
 
-**Faucet.** Call `claim()` on TestUSDC: 25,000 tUSDC, once a day per address.
+**Faucet.** Call `claim()` on TestUSDC (or TestUSDG): 25,000 tUSDC (or tUSDG), once a day per address.
+On Robinhood Chain testnet, read tUSDG for tUSDC below.
 
 **Launch a test token.** Approve 21,000 tUSDC to the TestTokenLauncher and call `launch()`. After
 24 hours, approve the Guarded stake (2,000 tUSDC) to the MarketFactory and call
