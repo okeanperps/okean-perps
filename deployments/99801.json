@@ -1,0 +1,15 @@
+{
+  "chainId": 99801,
+  "contracts": {
+    "MarketDeployer": "0xCb223d87109A9C91Ec148604071C1A6E67770690",
+    "MarketFactory": "0xB9CEd4096Ff7a6703A49CF5e6Df1CF7dCb40D443",
+    "TestTokenLauncher": "0x265533EcEC98c65a9eCE920F3Eb8297B0a2d321C",
+    "TestUSDC": "0x30a07e65cebCF7aFCc9aFEB0Bdb20d89682aD7D7"
+  },
+  "deployBlock": 34769282,
+  "external": {
+    "UniswapV3Factory": "0x99b44c12bDB596043c92d656022c36536D9bF085",
+    "UniswapV3SwapRouter": "0x9089316Cd46AdF8109430682794D2C83DF503537",
+    "WrappedHYPE": "0x43c9b3f12b30006ff4e7466Ecba13ff16D1b4595"
+  }
+}
