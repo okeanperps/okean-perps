@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 const css = readFileSync(new URL("../src/app/globals.css", import.meta.url), "utf8");
 
 function tokens(selector: string): Record<string, string> {
-  const escaped = selector.replace(/[[\]"]/g, "\\$&");
+  const escaped = selector.replace(/[\\^$.*+?()[\]{}|]/g, "\\$&");
   const block = new RegExp(`${escaped}\\s*\\{([^}]*)\\}`).exec(css)?.[1];
   if (!block) throw new Error(`no ${selector} block in globals.css`);
   const out: Record<string, string> = {};
