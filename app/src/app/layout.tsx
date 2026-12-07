@@ -11,8 +11,15 @@ import { mono, sans } from "./fonts";
 
 export const metadata: Metadata = {
   ...SITE_METADATA,
-  // The favicon comes from src/app/icon.svg; the home-screen icon is rendered from the same mark.
-  icons: { apple: { url: "/apple-icon.png", sizes: "180x180", type: "image/png" } },
+  // Listed here, so every page links them: the tab icon as SVG and as favicon.ico (16, 32 and
+  // 48 px), and the home-screen icon, all drawn from the logo mark at build time.
+  icons: {
+    icon: [
+      { url: "/favicon.ico", sizes: "16x16 32x32 48x48", type: "image/x-icon" },
+      { url: "/icon.svg", type: "image/svg+xml" },
+    ],
+    apple: { url: "/apple-icon.png", sizes: "180x180", type: "image/png" },
+  },
 };
 
 export const viewport: Viewport = {

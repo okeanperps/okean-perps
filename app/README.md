@@ -107,17 +107,19 @@ the markets instead.
 
 ## Scripts
 
-| Script              | What it does                                            |
-| ------------------- | ------------------------------------------------------- |
-| `npm run dev`       | Local development server                                |
-| `npm run build`     | Pool list from the chain, then static build into `out/` |
-| `npm run lint`      | ESLint and Prettier check                               |
-| `npm run typecheck` | Route types and TypeScript check                        |
-| `npm test`          | Unit and component tests, including WCAG AA colours     |
-| `npm run test:int`  | Integration tests against the contracts on anvil        |
+| Script               | What it does                                            |
+| -------------------- | ------------------------------------------------------- |
+| `npm run dev`        | Local development server                                |
+| `npm run build`      | Pool list from the chain, then static build into `out/` |
+| `npm run lint`       | ESLint and Prettier check                               |
+| `npm run typecheck`  | Route types and TypeScript check                        |
+| `npm test`           | Unit and component tests, including WCAG AA colours     |
+| `npm run test:int`   | Integration tests against the contracts on anvil        |
+| `npm run test:built` | Checks on the built site in `out/`, after a build       |
 
-CI (`.github/workflows/app.yml`) runs lint, typecheck, build and tests on every pull request, and
-checks the built site with Lighthouse for performance and accessibility scores of at least 90.
+CI (`.github/workflows/app.yml`) runs lint, typecheck, build and tests on every pull request, checks
+that every built page links its icons, and checks the built site with Lighthouse for performance
+and accessibility scores of at least 90.
 
 ## Pages
 
@@ -134,6 +136,8 @@ checks the built site with Lighthouse for performance and accessibility scores o
 Every page opens in the light theme; the switch in the header moves to dark and the choice is kept
 for the next visit. Shared links show a preview: each page's own title and description, and a
 1200×630 card (`/og-image.png`) drawn at build time from the logo marks in `src/lib/brand.ts`.
+Every page links the tab icon, `/icon.svg` and `/favicon.ico` (16, 32 and 48 px), and the
+home-screen icon `/apple-icon.png`, all drawn at build time from the same mark.
 Links are made absolute on `https://www.okeanperps.com` (`src/lib/site.ts`). The mainnet build
 also writes `robots.txt` and a `sitemap.xml` of the public pages; a testnet build asks search
 engines to stay away, marks every page noindex and has no sitemap.

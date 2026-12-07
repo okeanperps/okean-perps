@@ -10,7 +10,7 @@ export default defineConfig({
   test: {
     environment: "jsdom",
     include: ["test/**/*.test.{ts,tsx}"],
-    exclude: ["test/integration/**", "node_modules/**"],
+    exclude: ["test/integration/**", "test/built/**", "node_modules/**"],
     setupFiles: ["test/setup.ts"],
     // Rendering the whole landing page in jsdom can pass 5 s when every file runs in parallel.
     testTimeout: 15_000,

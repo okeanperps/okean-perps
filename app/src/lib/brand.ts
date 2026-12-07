@@ -1,7 +1,8 @@
 /**
  * The Okean Perps mark: an open ring, the world-ocean that circles everything, around a single
  * wave. One colour, drawn on a 32-unit grid so it stays legible at 16 px. The header logo, the
- * favicon (src/app/icon.svg) and the app icon all draw these same two paths.
+ * tab icons (/icon.svg and /favicon.ico, src/lib/icons.tsx) and the app icon all draw these same
+ * two paths.
  */
 export const MARK_VIEWBOX = "0 0 32 32";
 

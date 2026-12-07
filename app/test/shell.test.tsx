@@ -7,8 +7,6 @@ vi.mock("@/hooks/useMarkets", () => ({
   useIndexedMarkets: () => ({ byAddress: undefined, unavailable: true }),
 }));
 
-import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
 import { renderToStaticMarkup } from "react-dom/server";
 import RootLayout, { viewport } from "@/app/layout";
 import NotFound from "@/app/not-found";
@@ -19,6 +17,7 @@ import { Providers } from "@/components/Providers";
 import { DEFAULT_THEME, THEME_KEY, themeInitScript } from "@/components/ThemeToggle";
 import { messageOf } from "@/hooks/useWallet";
 import { MARK_RING, MARK_WAVE } from "@/lib/brand";
+import { tabIconSvg } from "@/lib/icons";
 import { marginTokenRead } from "./fixtures";
 
 function renderApp() {
@@ -190,8 +189,8 @@ describe("logo", () => {
     expect(home[1]!.closest("footer")).toBeTruthy();
   });
 
-  it("draws the favicon from the same mark", () => {
-    const icon = readFileSync(resolve(import.meta.dirname, "../src/app/icon.svg"), "utf8");
+  it("draws the tab icon from the same mark", () => {
+    const icon = tabIconSvg();
     expect(icon).toContain(`d="${MARK_RING}"`);
     expect(icon).toContain(`d="${MARK_WAVE}"`);
   });
