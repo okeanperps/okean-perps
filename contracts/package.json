@@ -9,6 +9,6 @@
     "@uniswap/v3-periphery": "1.0.0"
   },
   "overrides": {
-    "@openzeppelin/contracts": "4.8.3"
+    "@openzeppelin/contracts": "4.9.6"
   }
 }
