@@ -235,6 +235,8 @@ describe("trade page", () => {
     expect(previewCalls.at(-1)).toEqual({ enabled: true });
     expect(screen.getByText("Fill price").nextSibling?.textContent).toBe("2.0100");
     expect(screen.getByText("Skew fee").nextSibling?.textContent).toBe("0.30 USDC");
+    // Test USDC has no value: the testnet build's order form has no risk notice.
+    expect(screen.queryByRole("note")).toBeNull();
   });
 
   it("explains why a backer, a missing wallet or a closed price cannot open", () => {

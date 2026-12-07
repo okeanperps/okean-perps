@@ -46,7 +46,8 @@ gas), each a separate deployment with its own contracts and accounts; nothing mo
 A switch in the header picks the network every page shows, remembered in the browser, and asks a
 connected wallet to move to that chain. A first visit starts on Robinhood Chain. A mainnet build
 has no Testnet labels or testnet copy, no test tokens page or test-token launcher, and shows a
-risk notice in the footer and on the markets and vault pages.
+risk notice in the footer of every page and beside the two forms that take money: the order form
+and the vault deposit form. Demo markets leave it off their forms.
 
 Each network's margin token is the one its market factory names (`MarketFactory.usdc`); the app
 reads its symbol and decimals from the token and uses that symbol in all copy, forms and the risk

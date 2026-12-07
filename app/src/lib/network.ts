@@ -188,10 +188,16 @@ function listLabel(names: readonly string[]): string {
     : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
 }
 
-/** Shown on mainnet in the footer and on the markets and vault pages, with the margin token's name. */
+/** Shown on mainnet in the footer and on the order form, with the margin token's name. */
 export function riskNotice(symbol: string | null): string {
   const margin = symbol ? `all the ${symbol} margin you deposit` : "all the margin you deposit";
   return `Smart contracts can contain bugs, and leveraged trading can lose ${margin}. Use only what you can afford to lose.`;
+}
+
+/** Shown on mainnet on the vault deposit form, with the margin token's name. */
+export function vaultRiskNotice(symbol: string | null): string {
+  const deposit = symbol ? `all the ${symbol} they deposit` : "all they deposit";
+  return `Smart contracts can contain bugs, and liquidity providers can lose ${deposit}. Use only what you can afford to lose.`;
 }
 
 // Next.js inlines NEXT_PUBLIC_ values at build time only when they are read by their full name.

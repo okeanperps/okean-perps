@@ -20,6 +20,7 @@ import {
   type TradeMarket,
 } from "@/lib/trade";
 import { approveUsdc, depositMargin, openTrade } from "@/lib/tx";
+import { FormRiskNotice } from "./RiskNotice";
 import { TxStatus } from "./TxStatus";
 import styles from "./TradeView.module.css";
 import ui from "./ui.module.css";
@@ -328,6 +329,7 @@ export function OrderPanel({
       )}
 
       {blocked && <p className={ui.warn}>{blocked}</p>}
+      <FormRiskNotice form="trade" />
       <div className={ui.actions}>
         <button type="submit" className={ui.button} disabled={tx.busy || blocked !== null}>
           {buy ? "Buy / Long" : "Sell / Short"}

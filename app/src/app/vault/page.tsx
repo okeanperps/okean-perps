@@ -1,7 +1,6 @@
 import type { Metadata } from "next";
 import { pageMetadata } from "@/lib/site";
 import { Suspense } from "react";
-import { RiskNotice } from "@/components/RiskNotice";
 import { VaultsLoading, VaultsView } from "@/components/VaultsView";
 import { MarginTokenReader } from "@/components/MarginTokenReader";
 import { PerNetwork } from "@/components/perNetwork";
@@ -16,7 +15,6 @@ export const metadata: Metadata = pageMetadata(
 export default function VaultPage() {
   return (
     <>
-      <RiskNotice />
       {/* The market to show comes from the link, which a static page reads in the browser. */}
       <Suspense fallback={<VaultsLoading />}>
         <PerNetwork

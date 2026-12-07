@@ -188,12 +188,19 @@ describe("mainnet build", () => {
   it.each([
     ["markets", () => <MarketsPage />],
     ["vaults", () => <VaultPage />],
-  ])("puts the risk notice on the %s page itself", (_name, page) => {
-    show(page());
-    expect(screen.getByRole("note").textContent).toBe(
-      "Smart contracts can contain bugs, and leveraged trading can lose all the margin you deposit. Use only what you can afford to lose.",
-    );
-  });
+  ])(
+    "keeps the risk notice to the footer and the forms on the %s page, not above it",
+    (_name, page) => {
+      marginTokenRead("USDG", "robinhood");
+      show(page());
+      // No market is deployed here, so no form is shown: the footer is the only place it appears.
+      expect(screen.queryByRole("note")).toBeNull();
+      expect(document.querySelector("main")!.textContent).not.toContain(
+        "Smart contracts can contain bugs",
+      );
+      expect(screen.getByRole("contentinfo").textContent).toContain(riskNotice("USDG"));
+    },
+  );
 
   it("names both chains in the headline and the footer", () => {
     show(<HomePage />);
@@ -296,14 +303,6 @@ describe("stablecoin naming", () => {
       "Stablecoin margin",
     );
     expect(document.body.textContent).not.toMatch(/\bUSD[CG]\b/);
-  });
-
-  it("puts the token's name in the risk notice on the markets page", () => {
-    marginTokenRead("USDG", "robinhood");
-    show(<MarketsPage />);
-    expect(screen.getByRole("note").textContent).toBe(
-      "Smart contracts can contain bugs, and leveraged trading can lose all the USDG margin you deposit. Use only what you can afford to lose.",
-    );
   });
 
   it("gives the docs one table per chain, each with its own network, token and contracts", () => {

@@ -16,6 +16,7 @@ import {
   type VaultFigures,
 } from "@/lib/vault";
 import { requestText } from "./LiquidityList";
+import { FormRiskNotice } from "./RiskNotice";
 import { TxStatus } from "./TxStatus";
 import ui from "./ui.module.css";
 import { useMarginSymbol } from "@/hooks/useMarginToken";
@@ -143,6 +144,7 @@ function DepositForm({ market, account, usdc, figures }: Omit<Props, "mine" | "n
         Providing liquidity makes this account a backer of the market: it can never trade this
         market or post margin here. Use a different account to trade it.
       </p>
+      <FormRiskNotice form="vault" />
       <div className={ui.actions}>
         <button type="submit" className={ui.button} disabled={tx.busy}>
           Deposit

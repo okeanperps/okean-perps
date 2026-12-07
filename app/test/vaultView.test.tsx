@@ -203,6 +203,8 @@ describe("one vault", () => {
     expect(screen.getByText(/You would get about 100.0000 shares/)).toBeTruthy();
     expect(screen.getByText(/first allow the market/)).toBeTruthy();
     expect(screen.getByText(/can never trade this market/)).toBeTruthy();
+    // Test USDC has no value: the testnet build's deposit form has no risk notice.
+    expect(screen.queryByRole("note")).toBeNull();
     fireEvent.change(input, { target: { value: "9000" } });
     fireEvent.click(screen.getByRole("button", { name: "Deposit" }));
     expect(screen.getByRole("alert").textContent).toBe("That is more than available.");
