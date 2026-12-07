@@ -73,9 +73,15 @@ describe("loadConfig", () => {
     expect(config.deploymentsFile.endsWith(join("deployments", "4663.json"))).toBe(true);
   });
 
+  it("reads Robinhood Chain testnet's deployments file for its chain ID", () => {
+    const {config} = loadConfig({...base, CHAIN_ID: "46630"}, ["--dry-run"]);
+    expect(config.chainId).toBe(46630);
+    expect(config.deploymentsFile.endsWith(join("deployments", "46630.json"))).toBe(true);
+  });
+
   it("runs only on the chains it supports", () => {
     expect(() => loadConfig({...base, CHAIN_ID: "1"}, ["--dry-run"])).toThrow(
-      /CHAIN_ID must be one of 99801, 99901, 4663/,
+      /CHAIN_ID must be one of 99801, 99901, 4663, 46630/,
     );
     expect(() => loadConfig({...base, CHAIN_ID: "31337"}, ["--dry-run"])).toThrow(/CHAIN_ID/);
   });
@@ -111,6 +117,15 @@ describe("keeperChain", () => {
     expect(chain.id).toBe(4663);
     expect(chain.name).toBe("Robinhood Chain");
     expect(chain.testnet).toBe(false);
+    expect(chain.nativeCurrency).toEqual({name: "Ether", symbol: "ETH", decimals: 18});
+    expect(chain.rpcUrls.default.http).toEqual([base.RPC_URL]);
+  });
+
+  it("defines Robinhood Chain testnet itself, with ETH for gas", () => {
+    const chain = keeperChain(46630, base.RPC_URL);
+    expect(chain.id).toBe(46630);
+    expect(chain.name).toBe("Robinhood Chain Testnet");
+    expect(chain.testnet).toBe(true);
     expect(chain.nativeCurrency).toEqual({name: "Ether", symbol: "ETH", decimals: 18});
     expect(chain.rpcUrls.default.http).toEqual([base.RPC_URL]);
   });
@@ -215,6 +230,46 @@ describe("readDeployments", () => {
   it("requires the launcher on testnet", () => {
     const file = write("no-launcher.json", {...valid, contracts: {...valid.contracts, TestTokenLauncher: undefined}});
     expect(() => readDeployments(file, 99801)).toThrow(/contracts\.TestTokenLauncher: required on testnet/);
+  });
+
+  it("reads Robinhood Chain testnet's file, with tUSDG and wrapped ETH", () => {
+    const rh = {
+      chainId: 46630,
+      deployBlock: 162229704,
+      contracts: {
+        MarketFactory: randomAddress(),
+        MarketDeployer: randomAddress(),
+        TestUSDG: randomAddress(),
+        TestTokenLauncher: randomAddress(),
+      },
+      external: {UniswapV3Factory: randomAddress(), UniswapV3SwapRouter: randomAddress(), WrappedETH: randomAddress()},
+    };
+    const d = readDeployments(write("46630.json", rh), 46630);
+    expect(d.factory.toLowerCase()).toBe(rh.contracts.MarketFactory.toLowerCase());
+    expect(d.deployBlock).toBe(162229704n);
+    expect(() => readDeployments(write("46630.json", rh), 99801)).toThrow(/chain 46630, not 99801/);
+  });
+
+  it("requires TestUSDG and the launcher on Robinhood Chain testnet, not TestUSDC", () => {
+    const rh = {
+      chainId: 46630,
+      deployBlock: 1,
+      contracts: {MarketFactory: randomAddress(), MarketDeployer: randomAddress(), TestTokenLauncher: randomAddress()},
+      external: {UniswapV3Factory: randomAddress()},
+    };
+    expect(() => readDeployments(write("46630-no-usdg.json", rh), 46630)).toThrow(
+      /contracts.TestUSDG: required on testnet/,
+    );
+    const noLauncher = {...rh, contracts: {...rh.contracts, TestUSDG: randomAddress(), TestTokenLauncher: undefined}};
+    expect(() => readDeployments(write("46630-no-launcher.json", noLauncher), 46630)).toThrow(
+      /contracts.TestTokenLauncher: required on testnet/,
+    );
+  });
+
+  it("reads the repository's testnet files", () => {
+    const deployments = join(import.meta.dirname, "..", "..", "..", "deployments");
+    expect(readDeployments(join(deployments, "99801.json"), 99801).deployBlock).toBeGreaterThan(0n);
+    expect(readDeployments(join(deployments, "46630.json"), 46630).deployBlock).toBeGreaterThan(0n);
   });
 
   it("rejects another chain's file", () => {

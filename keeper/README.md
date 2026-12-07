@@ -1,8 +1,9 @@
 # Keeper
 
 A bot anyone can run for Okean Perps on Elysium testnet (chain 99801), Elysium mainnet (chain
-99901) or Robinhood Chain mainnet (chain 4663). Each chain is a separate deployment, and one
-keeper runs on one chain. On every pass it goes through each market the factory has launched and:
+99901), Robinhood Chain testnet (chain 46630) or Robinhood Chain mainnet (chain 4663). Each chain
+is a separate deployment, and one keeper runs on one chain. On every pass it goes through each
+market the factory has launched and:
 
 - **pushes the price** when it is due, so markets stay live;
 - **liquidates** every account the market reports below maintenance;
@@ -75,13 +76,15 @@ cp .env.example .env
 ```
 
 Fill in `.env`:
-- `CHAIN_ID`: 99801 for Elysium testnet, 99901 for Elysium mainnet, 4663 for Robinhood Chain
-  mainnet
+- `CHAIN_ID`: 99801 for Elysium testnet, 99901 for Elysium mainnet, 46630 for Robinhood Chain
+  testnet, 4663 for Robinhood Chain mainnet
 - `RPC_URL`: an RPC for that chain; on Elysium, `https://testnet-rpc.elysium.kinetiq.xyz` for
-  testnet and `https://rpc.elysium.kinetiq.xyz` for mainnet
+  testnet and `https://rpc.elysium.kinetiq.xyz` for mainnet; on Robinhood Chain,
+  `https://rpc.testnet.chain.robinhood.com` for testnet and
+  `https://rpc.mainnet.chain.robinhood.com` for mainnet
 - `MAX_FEE_GWEI`
-- `KEEPER_PRIVATE_KEY`: a new account funded with the chain's gas token (from the Elysium
-  testnet faucet on testnet)
+- `KEEPER_PRIVATE_KEY`: a new account funded with the chain's gas token (on Elysium testnet,
+  from the Elysium testnet faucet)
 
 Then start it:
 
@@ -99,7 +102,7 @@ pass first.
 | `MAX_FEE_GWEI` | required | Highest fee per gas paid, in gwei |
 | `KEEPER_PRIVATE_KEY` | required unless `--dry-run` | The keeper account's key |
 | `KEEPER_ADDRESS` | random | Address simulations use in a dry run |
-| `CHAIN_ID` | 99801 | Chain to run on: 99801 (Elysium testnet), 99901 (Elysium mainnet) or 4663 (Robinhood Chain mainnet); any other is refused |
+| `CHAIN_ID` | 99801 | Chain to run on: 99801 (Elysium testnet), 99901 (Elysium mainnet), 46630 (Robinhood Chain testnet) or 4663 (Robinhood Chain mainnet); any other is refused |
 | `DEPLOYMENTS_FILE` | `deployments/<CHAIN_ID>.json` | Deployed addresses and deploy block |
 | `POLL_INTERVAL_MS` | 5000 | Pause between passes |
 | `PRICE_ACTIVE_AGE` | 60 | Seconds after which a market with open interest gets a price push |

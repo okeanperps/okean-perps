@@ -4,6 +4,7 @@ import {type Chain, defineChain} from "viem";
 export const ELYSIUM_TESTNET_ID = 99801;
 export const ELYSIUM_MAINNET_ID = 99901;
 export const ROBINHOOD_MAINNET_ID = 4663;
+export const ROBINHOOD_TESTNET_ID = 46630;
 
 interface ChainInfo {
   name: string;
@@ -18,10 +19,16 @@ const chains: Record<number, ChainInfo> = {
   [ELYSIUM_TESTNET_ID]: {name: "Elysium Testnet", currency: HYPE, testnet: true},
   [ELYSIUM_MAINNET_ID]: {name: "Elysium", currency: HYPE, testnet: false},
   [ROBINHOOD_MAINNET_ID]: {name: "Robinhood Chain", currency: ETH, testnet: false},
+  [ROBINHOOD_TESTNET_ID]: {name: "Robinhood Chain Testnet", currency: ETH, testnet: true},
 };
 
 /** The chain IDs the keeper runs on. Each is a separate deployment. */
-export const KEEPER_CHAIN_IDS = [ELYSIUM_TESTNET_ID, ELYSIUM_MAINNET_ID, ROBINHOOD_MAINNET_ID] as const;
+export const KEEPER_CHAIN_IDS = [
+  ELYSIUM_TESTNET_ID,
+  ELYSIUM_MAINNET_ID,
+  ROBINHOOD_MAINNET_ID,
+  ROBINHOOD_TESTNET_ID,
+] as const;
 
 /** The chain with this ID, served by `rpcUrl`. Throws for a chain the keeper does not run on. */
 export function keeperChain(chainId: number, rpcUrl: string): Chain {
