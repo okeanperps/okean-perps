@@ -1,6 +1,6 @@
 import type { Address } from "viem";
 import { parseDeployments, type DeploymentsByNetwork } from "./deployments";
-import { NETWORKS, NETWORK_KEYS, type NetworkKey } from "./network";
+import { ALL_NETWORK_KEYS, NETWORKS, NETWORK_KEYS, type NetworkKey } from "./network";
 
 function load(): DeploymentsByNetwork {
   // Inlined at build time by next.config.ts from each chain's deployments file, as a JSON object
@@ -8,7 +8,7 @@ function load(): DeploymentsByNetwork {
   const raw = process.env.OKEAN_DEPLOYMENTS;
   const files: Record<string, unknown> = raw ? JSON.parse(raw) : {};
   return Object.fromEntries(
-    NETWORK_KEYS.map((key) => {
+    ALL_NETWORK_KEYS.map((key) => {
       const file = files[String(NETWORKS[key].CHAIN_ID)];
       return [key, file === undefined ? null : parseDeployments(file, key)];
     }),
@@ -27,7 +27,7 @@ export function factoryFor(key: NetworkKey): Address | null {
   return deploymentsByNetwork[key]?.contracts.MarketFactory ?? null;
 }
 
-/** Each network's market factory, null before its deployment. */
+/** Each network's market factory, null before its deployment. The demo networks are not here. */
 export const factoriesByNetwork: Partial<Record<NetworkKey, Address | null>> = Object.fromEntries(
   NETWORK_KEYS.map((key) => [key, factoryFor(key)]),
 );

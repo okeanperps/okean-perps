@@ -1,4 +1,4 @@
-import { NETWORKS, NETWORK_KEYS, type NetworkKey } from "./network";
+import { ALL_NETWORK_KEYS, NETWORKS, type NetworkKey } from "./network";
 
 // Next.js inlines NEXT_PUBLIC_ values at build time only when they are read by their full name.
 // Each network has its own RPC and indexer variables, so one network's URL is never used for
@@ -16,11 +16,21 @@ const RPC: Record<NetworkKey, { variable: string; value: string | undefined }> =
     variable: "NEXT_PUBLIC_ROBINHOOD_RPC_URL",
     value: process.env.NEXT_PUBLIC_ROBINHOOD_RPC_URL,
   },
+  // The demo networks of a mainnet build; Elysium testnet's shares the testnet build's variable.
+  "robinhood-demo": {
+    variable: "NEXT_PUBLIC_ROBINHOOD_TESTNET_RPC_URL",
+    value: process.env.NEXT_PUBLIC_ROBINHOOD_TESTNET_RPC_URL,
+  },
+  "elysium-demo": {
+    variable: "NEXT_PUBLIC_ELYSIUM_TESTNET_RPC_URL",
+    value: process.env.NEXT_PUBLIC_ELYSIUM_TESTNET_RPC_URL,
+  },
 };
 
 // The Elysium indexer (testnet in a testnet build, mainnet in a mainnet build) and Robinhood
-// Chain's: each indexer follows one chain.
-const INDEXER: Record<NetworkKey, { variable: string; value: string | undefined }> = {
+// Chain's: each indexer follows one chain. The demo networks have none: their markets are read
+// from the chain alone.
+const INDEXER: Partial<Record<NetworkKey, { variable: string; value: string | undefined }>> = {
   "elysium-testnet": {
     variable: "NEXT_PUBLIC_INDEXER_URL",
     value: process.env.NEXT_PUBLIC_INDEXER_URL,
@@ -54,16 +64,18 @@ export interface NetworkEnv {
 }
 
 function parse(key: NetworkKey): NetworkEnv {
-  const indexer = INDEXER[key].value;
+  const indexer = INDEXER[key];
   return {
     rpcUrl: httpUrl(RPC[key].variable, RPC[key].value || NETWORKS[key].DEFAULT_RPC_URL),
-    indexerUrl: indexer ? httpUrl(INDEXER[key].variable, indexer).replace(/\/+$/, "") : undefined,
+    indexerUrl: indexer?.value
+      ? httpUrl(indexer.variable, indexer.value).replace(/\/+$/, "")
+      : undefined,
   };
 }
 
 /** The RPC and indexer for each network this build serves, checked when the app loads. */
 export const env: Partial<Record<NetworkKey, NetworkEnv>> = Object.fromEntries(
-  NETWORK_KEYS.map((key) => [key, parse(key)]),
+  ALL_NETWORK_KEYS.map((key) => [key, parse(key)]),
 );
 
 export function envFor(key: NetworkKey): NetworkEnv {

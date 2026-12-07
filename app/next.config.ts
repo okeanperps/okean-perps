@@ -3,11 +3,12 @@ import { resolve } from "node:path";
 import type { NextConfig } from "next";
 
 // The build (NEXT_PUBLIC_NETWORK, testnet by default) picks its chains' deployments files: Elysium
-// testnet's for a testnet build; Robinhood Chain's and Elysium's for a mainnet build.
-// DEPLOYMENTS_FILE points a testnet build elsewhere, such as a local chain. The files are baked into
-// the build and checked against the app's schema when pages are built. A chain without its file
-// builds as a preview with empty states.
-const BUILD_CHAIN_IDS = { testnet: [99801], mainnet: [4663, 99901] } as const;
+// testnet's for a testnet build; Robinhood Chain's and Elysium's for a mainnet build, with the demo
+// markets' Robinhood Chain testnet and Elysium testnet. DEPLOYMENTS_FILE points a testnet build
+// elsewhere, such as a local chain. The files are baked into the build and checked against the
+// app's schema when pages are built. A chain without its file builds as a preview with empty
+// states.
+const BUILD_CHAIN_IDS = { testnet: [99801], mainnet: [4663, 99901, 46630, 99801] } as const;
 const build = process.env.NEXT_PUBLIC_NETWORK || "testnet";
 if (build !== "testnet" && build !== "mainnet") {
   throw new Error(`NEXT_PUBLIC_NETWORK must be testnet or mainnet, not "${build}".`);

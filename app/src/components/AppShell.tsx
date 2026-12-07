@@ -5,7 +5,8 @@ import { BrandLockup } from "./Logo";
 import { NavLinks } from "./NavLinks";
 import { NetworkBanner } from "./NetworkBanner";
 import { NetworkSwitch } from "./NetworkSwitch";
-import { CHAINS_LABEL, IS_TESTNET } from "@/lib/network";
+import { DemoNetworkFromLink } from "./DemoNetworkFromLink";
+import { CHAINS_LABEL, DEMO_NETWORK_KEYS, IS_TESTNET } from "@/lib/network";
 import { Pill } from "./Pill";
 import { PointerEffects } from "./PointerEffects";
 import { RiskText } from "./RiskNotice";
@@ -47,6 +48,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         </div>
       </header>
       <Suspense>
+        {DEMO_NETWORK_KEYS.length > 0 && <DemoNetworkFromLink />}
         <NetworkBanner />
       </Suspense>
       <main id="main" className={styles.main}>

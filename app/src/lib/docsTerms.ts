@@ -40,6 +40,12 @@ export const DOCS_TERMS = {
   /** Smallest tick spacing a pool may have. */
   minTickSpacing: 10,
   liquidation: LIQUIDATION_TERMS,
+  /** The demo networks' test dollar faucet: this much per claim, once per this many seconds. */
+  testFaucetAmount: 25_000_000_000n,
+  testFaucetCooldown: 86_400n,
+  /** Most test dollars a test-token launch takes into its pool; the token's whole supply. */
+  testLaunchAmount: 21_000_000_000n,
+  testTokenSupply: 1_000_000n * 10n ** 18n,
 } as const;
 
 /** A percentage without trailing zeros, e.g. 200n -> "2%", 6n -> "0.06%", 50n -> "0.5%". */

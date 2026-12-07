@@ -7,7 +7,8 @@ const ACCENT = { light: "#006967", dark: "#40c1bd" } as const;
 
 /**
  * Privy's settings for this build: our own chain definitions only (Robinhood Chain and Elysium on
- * mainnet, Elysium testnet on testnet), the selected network first, Ethereum-style wallets only,
+ * mainnet, with the demo markets' Robinhood Chain testnet and Elysium testnet; Elysium testnet on
+ * testnet), the selected network first, Ethereum-style wallets only,
  * and an embedded wallet made for a visitor who signs in without one. Which login methods are
  * offered (wallets, email, social accounts) is set in the Privy dashboard.
  */

@@ -156,7 +156,8 @@ describe("the build-time pool scan", () => {
 
   it("uses each chain's own RPC variable and default, as the app does", () => {
     const envSource = readFileSync(resolve(import.meta.dirname, "../src/lib/env.ts"), "utf8");
-    for (const network of Object.values(NETWORKS)) {
+    // The demo networks have no pool list: their markets are listed by the Markets page alone.
+    for (const network of Object.values(NETWORKS).filter((n) => !n.IS_DEMO)) {
       const chain = CHAINS[network.CHAIN_ID as keyof typeof CHAINS];
       expect(chain.rpc).toBe(network.DEFAULT_RPC_URL);
       expect(envSource).toContain(`variable: "${chain.variable}"`);

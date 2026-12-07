@@ -1,6 +1,12 @@
 import { maxUint256, type Address } from "viem";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { marketFactoryAbi, perpMarketAbi, poolTwapAdapterAbi, testUsdcAbi } from "@/generated/abis";
+import {
+  marketFactoryAbi,
+  perpMarketAbi,
+  poolTwapAdapterAbi,
+  testTokenLauncherAbi,
+  testUsdcAbi,
+} from "@/generated/abis";
 import { DOCS_TERMS as T } from "@/lib/docsTerms";
 import { expectedFill, limitPrice, readTradeMarket } from "@/lib/trade";
 import { marketAbi } from "@/lib/tx";
@@ -47,6 +53,16 @@ describe("the rules the docs page quotes", () => {
     expect(
       BigInt(await chain.read<number>(launched.factory, marketFactoryAbi, "HISTORY_WINDOW")),
     ).toBe(T.historyWindow);
+  });
+
+  it("match the test dollar faucet's and the test-token launcher's constants", async () => {
+    const faucet = (name: string) => chain.read<bigint>(launched.usdc, testUsdcAbi, name);
+    expect(await faucet("FAUCET_AMOUNT")).toBe(T.testFaucetAmount);
+    expect(await faucet("FAUCET_COOLDOWN")).toBe(T.testFaucetCooldown);
+    const launcher = await chain.deploy("TestTokenLauncher", [launched.factory]);
+    const read = (name: string) => chain.read<bigint>(launcher, testTokenLauncherAbi, name);
+    expect(await read("LAUNCH_USDC")).toBe(T.testLaunchAmount);
+    expect(await read("TOKEN_SUPPLY")).toBe(T.testTokenSupply);
   });
 
   it("split a trading fee as the docs say", async () => {

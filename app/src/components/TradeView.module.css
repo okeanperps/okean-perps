@@ -162,6 +162,18 @@
   font-weight: 600;
 }
 
+/* A demo market's chain and margin token. */
+.pickMeta {
+  color: var(--ink-muted);
+}
+
+/* A demo pool whose market has not opened: listed, not a link. */
+.pickSoon,
+.pickSoon:hover {
+  border-style: dashed;
+  border-color: var(--line);
+}
+
 /* Shared pointer effects, from globals.css. */
 .panel {
   composes: spot from global;

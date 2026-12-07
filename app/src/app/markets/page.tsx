@@ -3,6 +3,7 @@ import { pageMetadata } from "@/lib/site";
 import { Suspense } from "react";
 import { RiskNotice } from "@/components/RiskNotice";
 import { TradeLoading, TradeView } from "@/components/TradeView";
+import { MarginTokenReader } from "@/components/MarginTokenReader";
 import { PerNetwork } from "@/components/perNetwork";
 import { factoryFor } from "@/lib/contracts";
 
@@ -18,7 +19,17 @@ export default function MarketsPage() {
       <RiskNotice />
       {/* The market to show comes from the link, which a static page reads in the browser. */}
       <Suspense fallback={<TradeLoading />}>
-        <PerNetwork render={(network) => <TradeView factory={factoryFor(network.KEY)} />} />
+        <PerNetwork
+          withDemo
+          render={(network) => (
+            <>
+              {network.IS_DEMO && (
+                <MarginTokenReader factories={{ [network.KEY]: factoryFor(network.KEY) }} />
+              )}
+              <TradeView factory={factoryFor(network.KEY)} />
+            </>
+          )}
+        />
       </Suspense>
     </>
   );

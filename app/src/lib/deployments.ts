@@ -8,9 +8,10 @@ const address = z
   .transform((value): Address => getAddress(value));
 
 /**
- * Keys that exist on testnet only: test tokens, and the swap router and wrapped HYPE used by the
- * testnet's own Uniswap v3 deployment. A testnet build requires them; a mainnet file lists only
- * the factory, the deployer and the official v3 factory, and a mainnet build never reads them.
+ * Keys that exist on Elysium testnet only: its test dollar token (tUSDC) and test-token launcher,
+ * and the swap router and wrapped HYPE used by the testnet's own Uniswap v3 deployment. A testnet
+ * file requires them; a mainnet file lists only the factory, the deployer and the official v3
+ * factory, and nothing reads them for a mainnet network.
  */
 export const TESTNET_ONLY_KEYS = [
   ["contracts", "TestUSDC"],
@@ -19,6 +20,20 @@ export const TESTNET_ONLY_KEYS = [
   ["external", "WrappedHYPE"],
 ] as const;
 
+/** Robinhood Chain testnet's: the same, with tUSDG and wrapped ETH. */
+export const ROBINHOOD_TESTNET_ONLY_KEYS = [
+  ["contracts", "TestUSDG"],
+  ["contracts", "TestTokenLauncher"],
+  ["external", "UniswapV3SwapRouter"],
+  ["external", "WrappedETH"],
+] as const;
+
+/** The testnet-only keys a file for chain `chainId` must have; none for a mainnet chain. */
+function testnetOnlyKeys(chainId: number, isTestnet: boolean) {
+  if (!isTestnet) return [];
+  return chainId === 46630 ? ROBINHOOD_TESTNET_ONLY_KEYS : TESTNET_ONLY_KEYS;
+}
+
 /**
  * Shape of deployments/<chainId>.json for `network`, written by the deploy script and read by every
  * service. The chain ID must be that network's, and the testnet-only keys are required on testnet.
@@ -26,6 +41,7 @@ export const TESTNET_ONLY_KEYS = [
  */
 export function deploymentsSchema(network: NetworkKey) {
   const { CHAIN_ID, IS_TESTNET } = NETWORKS[network];
+  const required = testnetOnlyKeys(CHAIN_ID, IS_TESTNET);
   return z
     .object({
       chainId: z.literal(CHAIN_ID),
@@ -35,6 +51,7 @@ export function deploymentsSchema(network: NetworkKey) {
           MarketFactory: address,
           MarketDeployer: address,
           TestUSDC: address.optional(),
+          TestUSDG: address.optional(),
           TestTokenLauncher: address.optional(),
         })
         .strict(),
@@ -43,13 +60,13 @@ export function deploymentsSchema(network: NetworkKey) {
           UniswapV3Factory: address,
           UniswapV3SwapRouter: address.optional(),
           WrappedHYPE: address.optional(),
+          WrappedETH: address.optional(),
         })
         .strict(),
     })
     .strict()
     .superRefine((file, ctx) => {
-      if (!IS_TESTNET) return;
-      for (const [group, key] of TESTNET_ONLY_KEYS) {
+      for (const [group, key] of required) {
         if ((file[group] as Record<string, unknown>)[key] === undefined) {
           ctx.addIssue({
             code: "custom",
@@ -79,4 +96,9 @@ export function parseDeployments(
     throw new Error(`Invalid deployments file: ${z.prettifyError(result.error)}`);
   }
   return result.data;
+}
+
+/** A testnet deployment's test dollar token, with its faucet: tUSDC or tUSDG. Null on mainnet. */
+export function testDollarOf(deployments: Deployments): Address | null {
+  return deployments.contracts.TestUSDC ?? deployments.contracts.TestUSDG ?? null;
 }

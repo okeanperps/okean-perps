@@ -18,7 +18,7 @@ const NAMES: ReadonlyArray<[Group, string, string]> = [
   ["external", "WrappedHYPE", "Wrapped HYPE, used by the test tools"],
 ];
 
-function AddressLink({ network, address }: { network: NetworkSettings; address: string }) {
+export function AddressLink({ network, address }: { network: NetworkSettings; address: string }) {
   return (
     <a
       href={explorerAddressUrl(network, address)}

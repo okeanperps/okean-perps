@@ -3,10 +3,16 @@ import type { Address } from "viem";
 import { AppLink as Link } from "@/components/AppLink";
 import type { DeploymentsByNetwork } from "@/lib/deployments";
 import { DOCS_TERMS as T, percent, span, wholeAmount } from "@/lib/docsTerms";
-import { HAS_TEST_TOOLS, NETWORK_KEYS, type NetworkSettings } from "@/lib/network";
+import {
+  DEMO_NETWORK_KEYS,
+  HAS_TEST_TOOLS,
+  NETWORK_KEYS,
+  type NetworkSettings,
+} from "@/lib/network";
 import { PRIVY_APP_ID } from "@/lib/privy";
 import { Stable } from "../Stable";
 import { DocsNetworks } from "./DocsAddresses";
+import { DocsDemoMarkets } from "./DocsDemoMarkets";
 import { DocsTierTable } from "./DocsTierTable";
 import { DocsToc } from "./DocsToc";
 import styles from "./docs.module.css";
@@ -398,6 +404,15 @@ export function docsSections(
       title: "Networks and contracts",
       body: <DocsNetworks deployments={deployments} />,
     },
+    ...(DEMO_NETWORK_KEYS.length > 0
+      ? [
+          {
+            id: "demo-markets",
+            title: "Demo markets",
+            body: <DocsDemoMarkets deployments={deployments} />,
+          },
+        ]
+      : []),
     {
       id: "risks",
       title: "Risks",

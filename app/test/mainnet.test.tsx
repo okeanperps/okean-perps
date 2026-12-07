@@ -71,7 +71,8 @@ describe("mainnet build", () => {
   it("serves Robinhood Chain first, then Elysium, each defined here with its own gas coin", () => {
     expect(NETWORK_KEYS).toEqual(["robinhood", "elysium"]);
     expect(DEFAULT_NETWORK).toBe("robinhood");
-    expect(buildChains.map((chain) => chain.id)).toEqual([4663, 99901]);
+    // The demo markets' two testnets come after, for wallets only: the switch never offers them.
+    expect(buildChains.map((chain) => chain.id)).toEqual([4663, 99901, 46630, 99801]);
 
     const robinhood = chainFor("robinhood");
     expect(robinhood.name).toBe("Robinhood Chain");
@@ -86,7 +87,20 @@ describe("mainnet build", () => {
     expect(elysium.rpcUrls.default.http).toEqual(["https://rpc.elysium.kinetiq.xyz"]);
     expect(elysium.blockExplorers?.default.url).toBe("https://elysium.kinetiq.xyz/explorer");
 
-    // The testnet is not part of a mainnet build.
+    // Wallets get each demo network under its own testnet name.
+    const robinhoodDemo = chainFor("robinhood-demo");
+    expect(robinhoodDemo.name).toBe("Robinhood Chain Testnet");
+    expect(robinhoodDemo.testnet).toBe(true);
+    expect(robinhoodDemo.nativeCurrency.symbol).toBe("ETH");
+    expect(robinhoodDemo.rpcUrls.default.http).toEqual(["https://rpc.testnet.chain.robinhood.com"]);
+    expect(robinhoodDemo.blockExplorers?.default.url).toBe(
+      "https://explorer.testnet.chain.robinhood.com",
+    );
+    const elysiumDemo = chainFor("elysium-demo");
+    expect(elysiumDemo.name).toBe("Elysium Testnet");
+    expect(elysiumDemo.nativeCurrency.symbol).toBe("HYPE");
+
+    // The testnet build's own network is not part of a mainnet build.
     expect(() => chainFor("elysium-testnet")).toThrow(/does not serve/);
   });
 
@@ -158,7 +172,10 @@ describe("mainnet build", () => {
   ])("shows no testnet copy on the %s page, and never mentions audits", async (_name, page) => {
     show(page());
     await screen.findByRole("button", { name: "Connect wallet" });
-    const text = document.body.textContent ?? "";
+    // The docs' Demo markets section says plainly where the demo markets run; nothing else does.
+    const body = document.body.cloneNode(true) as HTMLElement;
+    body.querySelector("#demo-markets")?.remove();
+    const text = body.textContent ?? "";
     expect(text).not.toMatch(/testnet|test usdc|test token|faucet/i);
     expect(text).not.toMatch(/audit/i);
     expect(screen.queryByText("Testnet")).toBeNull();
@@ -340,10 +357,10 @@ describe("stablecoin naming", () => {
 });
 
 describe("wallet sign-in through Privy on mainnet", () => {
-  it("offers Robinhood Chain and Elysium only, starting on the selected one", async () => {
+  it("offers Robinhood Chain and Elysium, then the demo testnets, starting on the selected one", async () => {
     const { privyConfig } = await import("@/lib/privyConfig");
     const robinhood = privyConfig("robinhood", "dark");
-    expect(robinhood.supportedChains!.map((c) => c.id)).toEqual([4663, 99901]);
+    expect(robinhood.supportedChains!.map((c) => c.id)).toEqual([4663, 99901, 46630, 99801]);
     expect(robinhood.defaultChain!.id).toBe(4663);
     expect(robinhood.defaultChain!.nativeCurrency.symbol).toBe("ETH");
     expect(privyConfig("elysium", "dark").defaultChain!.id).toBe(99901);

@@ -23,6 +23,10 @@ import ui from "./ui.module.css";
 import { WindDownPanel, WindDownPill } from "./WindDown";
 import { ChainLabel, DeploymentLabel } from "@/components/NetworkName";
 import { useMarginSymbol } from "@/hooks/useMarginToken";
+import { useNetwork } from "@/hooks/useNetwork";
+import type { MarketRow } from "@/lib/markets";
+import { DEMO_NETWORK_KEYS, demoLink } from "@/lib/network";
+import { DemoMarkets } from "./DemoMarkets";
 
 /**
  * The markets page: one market to trade with `?market=`, or the list to pick from without it. A preview build has
@@ -102,10 +106,76 @@ function TradePreview() {
   );
 }
 
+/** The live markets to pick from, each a link to its trade page. */
+function MarketCards({ live }: { live: MarketRow[] }) {
+  const network = useNetwork().KEY;
+  return (
+    <ul className={styles.picker}>
+      {live.map(
+        (m) =>
+          m.ok && (
+            <li key={m.address}>
+              <Link
+                href={demoLink(`/markets/?market=${m.address}`, network)}
+                className={styles.pick}
+              >
+                <span className={styles.pickName}>{m.symbol ?? shortAddress(m.token)}</span>
+                <span className="num">{formatPrice(m.price)}</span>
+                <TierPill tier={m.tier} />
+                {m.priceStatus !== "live" && <PriceStatusPill status={m.priceStatus} />}
+                {m.windDownOpensAt !== null && <WindDownPill />}
+              </Link>
+            </li>
+          ),
+      )}
+    </ul>
+  );
+}
+
 function MarketPicker({ factory }: { factory: Address }) {
   const stable = useMarginSymbol();
+  const network = useNetwork();
   const markets = useChainMarkets(factory);
   const live = (markets.data ?? []).filter((m) => m.ok && m.active);
+  const failed = markets.isError && (
+    <div className={ui.empty} role="alert">
+      <p>
+        <ChainLabel /> did not answer. The list loads as soon as it does.
+      </p>
+      <button type="button" className={ui.buttonQuiet} onClick={() => void markets.refetch()}>
+        Try again
+      </button>
+    </div>
+  );
+
+  // A build with demo markets lists them under their own heading. The network's own markets get
+  // a section above them once one exists; until then there is no empty box.
+  if (DEMO_NETWORK_KEYS.length > 0) {
+    return (
+      <div className={`${styles.page} ${styles.tall}`}>
+        <header className={styles.head}>
+          <h1>Markets</h1>
+          <p className={ui.hint}>Pick a market to trade.</p>
+        </header>
+        {!network.IS_DEMO &&
+          (markets.isError && !markets.data
+            ? failed
+            : live.length > 0 && (
+                <section aria-labelledby="live-markets-title" className={ui.section}>
+                  <h2 id="live-markets-title">
+                    Markets on <ChainLabel />
+                  </h2>
+                  <MarketCards live={live} />
+                </section>
+              ))}
+        <DemoMarkets />
+        {!network.IS_DEMO && (
+          <LaunchablePoolsSlot factory={factory} liveMarkets={markets.data && live.length} />
+        )}
+      </div>
+    );
+  }
+
   return (
     <div className={`${styles.page} ${styles.tall}`}>
       <header className={styles.head}>
@@ -118,14 +188,7 @@ function MarketPicker({ factory }: { factory: Address }) {
           &hellip;
         </p>
       ) : markets.isError ? (
-        <div className={ui.empty} role="alert">
-          <p>
-            <ChainLabel /> did not answer. The list loads as soon as it does.
-          </p>
-          <button type="button" className={ui.buttonQuiet} onClick={() => void markets.refetch()}>
-            Try again
-          </button>
-        </div>
+        failed
       ) : live.length === 0 ? (
         <div className={ui.empty}>
           <p>
@@ -133,22 +196,7 @@ function MarketPicker({ factory }: { factory: Address }) {
           </p>
         </div>
       ) : (
-        <ul className={styles.picker}>
-          {live.map(
-            (m) =>
-              m.ok && (
-                <li key={m.address}>
-                  <Link href={`/markets/?market=${m.address}`} className={styles.pick}>
-                    <span className={styles.pickName}>{m.symbol ?? shortAddress(m.token)}</span>
-                    <span className="num">{formatPrice(m.price)}</span>
-                    <TierPill tier={m.tier} />
-                    {m.priceStatus !== "live" && <PriceStatusPill status={m.priceStatus} />}
-                    {m.windDownOpensAt !== null && <WindDownPill />}
-                  </Link>
-                </li>
-              ),
-          )}
-        </ul>
+        <MarketCards live={live} />
       )}
       <LaunchablePoolsSlot factory={factory} liveMarkets={markets.data && live.length} />
     </div>
@@ -162,6 +210,7 @@ function TradeMarketView({ factory, market }: { factory: Address; market: Addres
   const mine = useTradeAccount(state.data, account);
   const usdc = useUsdcAddress(factory);
   const now = useNow(5_000);
+  const network = useNetwork();
 
   const back = (
     <p>
@@ -215,12 +264,18 @@ function TradeMarketView({ factory, market }: { factory: Address; market: Addres
       <header className={styles.head}>
         <h1>{name} perpetual</h1>
         <p className={styles.pills}>
+          {network.IS_DEMO && <Pill tone="accent">Demo</Pill>}
           <TierPill tier={m.info.tier} />
           <PriceStatusPill status={m.priceStatus} />
           {!m.active && <Pill tone="warn">Replaced</Pill>}
           {m.windDownOpensAt !== null && <WindDownPill />}
-          <Link href={`/vault/?market=${m.info.address}`}>Vault</Link>
+          <Link href={demoLink(`/vault/?market=${m.info.address}`, network.KEY)}>Vault</Link>
         </p>
+        {network.IS_DEMO && (
+          <p className={ui.hint}>
+            A demo market on {network.FAMILY}: trade with free test tokens. No real funds.
+          </p>
+        )}
         {!m.active && (
           <p className={ui.warn}>
             A newer market replaced this one on the same pool. Closing and withdrawing here keep

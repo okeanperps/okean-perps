@@ -24,16 +24,17 @@ cp .env.example .env.local
 
 ## Configuration
 
-| Variable                              | Purpose                                                                           |
-| ------------------------------------- | --------------------------------------------------------------------------------- |
-| `NEXT_PUBLIC_NETWORK`                 | `testnet` (default) or `mainnet`.                                                 |
-| `NEXT_PUBLIC_ELYSIUM_TESTNET_RPC_URL` | RPC for Elysium testnet (99801). Defaults to the public RPC.                      |
-| `NEXT_PUBLIC_ELYSIUM_RPC_URL`         | RPC for Elysium mainnet (99901). Defaults to the public RPC.                      |
-| `NEXT_PUBLIC_ROBINHOOD_RPC_URL`       | RPC for Robinhood Chain mainnet (4663). Defaults to the public RPC.               |
-| `NEXT_PUBLIC_INDEXER_URL`             | Elysium indexer base URL (testnet or mainnet, as built), without `/v1`. Optional. |
-| `NEXT_PUBLIC_ROBINHOOD_INDEXER_URL`   | Robinhood Chain indexer base URL, without `/v1`. Optional.                        |
-| `NEXT_PUBLIC_PRIVY_APP_ID`            | Privy App ID for wallet sign-in. Optional; never the App Secret.                  |
-| `DEPLOYMENTS_FILE`                    | Testnet builds only: another deployments file, such as a local chain's.           |
+| Variable                                | Purpose                                                                                               |
+| --------------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| `NEXT_PUBLIC_NETWORK`                   | `testnet` (default) or `mainnet`.                                                                     |
+| `NEXT_PUBLIC_ELYSIUM_TESTNET_RPC_URL`   | RPC for Elysium testnet (99801), also for a mainnet build’s demo markets. Defaults to the public RPC. |
+| `NEXT_PUBLIC_ELYSIUM_RPC_URL`           | RPC for Elysium mainnet (99901). Defaults to the public RPC.                                          |
+| `NEXT_PUBLIC_ROBINHOOD_RPC_URL`         | RPC for Robinhood Chain mainnet (4663). Defaults to the public RPC.                                   |
+| `NEXT_PUBLIC_ROBINHOOD_TESTNET_RPC_URL` | Mainnet builds, for the demo markets: Robinhood Chain testnet (46630). Defaults to the public RPC.    |
+| `NEXT_PUBLIC_INDEXER_URL`               | Elysium indexer base URL (testnet or mainnet, as built), without `/v1`. Optional.                     |
+| `NEXT_PUBLIC_ROBINHOOD_INDEXER_URL`     | Robinhood Chain indexer base URL, without `/v1`. Optional.                                            |
+| `NEXT_PUBLIC_PRIVY_APP_ID`              | Privy App ID for wallet sign-in. Optional; never the App Secret.                                      |
+| `DEPLOYMENTS_FILE`                      | Testnet builds only: another deployments file, such as a local chain's.                               |
 
 Values are baked into the static build. The chains are defined in `src/lib/chain.ts` from the
 settings in `src/lib/network.ts`. Library chain lists carry a different chain under the Elysium
@@ -67,6 +68,23 @@ Live figures (prices, open interest, capital, funding, leverage, liquidation pri
 from the chain. The indexer adds 24 h change and volume, candles, trade lists, account history
 and vault history; without it those show as n/a or are left out, the price chart falls back to
 the adapter's recent price updates read from the chain, and everything else keeps working.
+
+### Demo markets
+
+A mainnet build also lists demo markets on `/markets`, under their own heading: markets on
+Robinhood Chain testnet (46630) and Elysium testnet (99801), with test tokens of no value. Their
+contracts come from `deployments/46630.json` and `deployments/99801.json`, and their markets are
+read from each factory exactly like the mainnet ones. Each card names its chain (Robinhood Chain or
+Elysium) and its margin token as the factory names it (tUSDG or tUSDC). Before a testnet has a
+market, the pools seeded for the demo (the first launches through its test-token launcher) are
+listed as opening soon, with no figures.
+
+The network's own markets get a section above the demo markets once one exists; until then the
+page shows no empty box. A demo market's link carries its chain ID (`?chain=46630`), which makes
+its trade and vault pages read and write on that testnet, for that page only, and asks a connected
+wallet to switch to it. The network switch never offers the testnets, and the Markets and trade
+pages name them by their chain and "demo" only. The docs' Demo markets section gives each
+testnet's chain ID, RPC and contracts, the faucet and how to launch a test token.
 
 ### Pools that can become markets
 
