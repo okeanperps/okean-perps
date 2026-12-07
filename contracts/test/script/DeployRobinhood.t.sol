@@ -7,6 +7,7 @@ import {IMarketFactory} from "../../src/factory/IMarketFactory.sol";
 import {MarketDeployer} from "../../src/factory/MarketDeployer.sol";
 import {MarketFactory} from "../../src/factory/MarketFactory.sol";
 import {DeployRobinhood} from "../../script/DeployRobinhood.s.sol";
+import {ChainBlock} from "../../script/ChainBlock.sol";
 import {RobinhoodDeployments} from "../../script/RobinhoodDeployments.sol";
 import {RobinhoodMainnet} from "../../script/RobinhoodMainnet.sol";
 import {UniswapV3Artifacts} from "../../script/UniswapV3Artifacts.sol";
@@ -150,7 +151,9 @@ contract DeployRobinhoodForkTest is DeployRobinhoodBase {
 
         RobinhoodDeployments.Addresses memory a = script.deploy(_config());
 
-        assertEq(a.deployBlock, block.number);
+        // Robinhood Chain's own block number, far above block.number, the parent chain's.
+        assertEq(a.deployBlock, ChainBlock.number());
+        assertGt(a.deployBlock, block.number);
         assertEq(a.uniswapV3Factory, RobinhoodMainnet.UNISWAP_V3_FACTORY);
         assertEq(a.marketDeployer, vm.computeCreateAddress(deployer, nonceBefore));
         assertEq(a.marketFactory, vm.computeCreateAddress(deployer, nonceBefore + 1));

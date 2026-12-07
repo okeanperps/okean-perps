@@ -4,7 +4,7 @@
     "MarketDeployer": "0x306B000AF51AbF3F229b9669C9B691340b63ef2A",
     "MarketFactory": "0x1a8149d35BffF444563951364D1DF6BE738BB1F0"
   },
-  "deployBlock": 26564639,
+  "deployBlock": 130727653,
   "external": {
     "UniswapV3Factory": "0x1f7d7550B1b028f7571E69A784071F0205FD2EfA"
   }

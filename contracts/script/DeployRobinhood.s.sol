@@ -6,6 +6,7 @@ import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {IERC20Metadata} from "@openzeppelin/contracts/token/ERC20/extensions/IERC20Metadata.sol";
 import {MarketDeployer} from "../src/factory/MarketDeployer.sol";
 import {MarketFactory} from "../src/factory/MarketFactory.sol";
+import {ChainBlock} from "./ChainBlock.sol";
 import {RobinhoodDeployments} from "./RobinhoodDeployments.sol";
 import {RobinhoodMainnet} from "./RobinhoodMainnet.sol";
 import {UniswapV3Artifacts} from "./UniswapV3Artifacts.sol";
@@ -57,7 +58,8 @@ contract DeployRobinhood is Script {
         }
         checkExternal();
 
-        a.deployBlock = block.number;
+        // Robinhood Chain's own block number: there block.number is the parent chain's.
+        a.deployBlock = ChainBlock.number();
         a.uniswapV3Factory = RobinhoodMainnet.UNISWAP_V3_FACTORY;
         vm.startBroadcast(c.deployerKey);
         // The market deployer is bound to the factory created right after it.

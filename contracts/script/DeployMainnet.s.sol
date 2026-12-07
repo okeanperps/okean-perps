@@ -6,6 +6,7 @@ import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {MarketDeployer} from "../src/factory/MarketDeployer.sol";
 import {MarketFactory} from "../src/factory/MarketFactory.sol";
 import {ElysiumChains} from "../src/config/ElysiumChains.sol";
+import {ChainBlock} from "./ChainBlock.sol";
 import {ElysiumMainnet} from "./ElysiumMainnet.sol";
 import {MainnetDeployments} from "./MainnetDeployments.sol";
 import {UniswapV3Artifacts} from "./UniswapV3Artifacts.sol";
@@ -57,7 +58,7 @@ contract DeployMainnet is Script {
         }
         checkExternal();
 
-        a.deployBlock = block.number;
+        a.deployBlock = ChainBlock.number();
         a.uniswapV3Factory = ElysiumMainnet.UNISWAP_V3_FACTORY;
         vm.startBroadcast(c.deployerKey);
         // The market deployer is bound to the factory created right after it.
