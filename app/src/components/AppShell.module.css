@@ -278,8 +278,8 @@
   text-decoration: underline;
 }
 
-/* The X link: an icon button that is a link. */
-.xLink {
+/* The X and GitHub links: icon buttons that are links. */
+.iconLink {
   composes: iconButton;
   text-decoration: none;
 }

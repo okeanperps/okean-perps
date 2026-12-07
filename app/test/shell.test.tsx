@@ -146,24 +146,38 @@ describe("theme", () => {
   });
 });
 
-describe("the X link", () => {
-  it("is in the header beside the theme switch, and in the footer, with its label", () => {
+describe("the X and GitHub links", () => {
+  it("are in the header beside the theme switch, and in the footer, with their labels", () => {
     renderApp();
     // The site's own header and footer, by their navigation: the landing page has a header too.
     const header = within(screen.getByRole("navigation", { name: "Main" }).closest("header")!);
     const footer = within(screen.getByRole("navigation", { name: "Footer" }).closest("footer")!);
-    for (const link of [
-      header.getByRole("link", { name: "Okean Perps on X" }),
-      footer.getByRole("link", { name: "Okean Perps on X" }),
-    ]) {
-      expect(link.getAttribute("href")).toBe("https://x.com/okeanperps");
-      expect(link.getAttribute("target")).toBe("_blank");
-      expect(link.getAttribute("rel")).toBe("noopener noreferrer");
-      // The icon is drawn, not named twice.
-      expect(link.querySelector("svg")?.getAttribute("aria-hidden")).toBe("true");
+    const expected = [
+      ["Okean Perps on X", "https://x.com/okeanperps"],
+      ["Okean Perps on GitHub", "https://github.com/okeanperps"],
+    ] as const;
+    for (const place of [header, footer]) {
+      for (const [name, href] of expected) {
+        const link = place.getByRole("link", { name });
+        expect(link.getAttribute("href")).toBe(href);
+        expect(link.getAttribute("target")).toBe("_blank");
+        expect(link.getAttribute("rel")).toBe("noopener noreferrer");
+        // Both in the same icon-button style; the icon is drawn, not named twice.
+        expect(link.className).toBe(place.getByRole("link", { name: expected[0][0] }).className);
+        expect(link.querySelector("svg")?.getAttribute("aria-hidden")).toBe("true");
+      }
     }
-    const theme = header.getByRole("button", { name: /Switch to .* theme/ });
-    expect(header.getByRole("link", { name: "Okean Perps on X" }).nextElementSibling).toBe(theme);
+    // In the header: X, then GitHub, then the theme switch.
+    const x = header.getByRole("link", { name: "Okean Perps on X" });
+    const github = header.getByRole("link", { name: "Okean Perps on GitHub" });
+    expect(x.nextElementSibling).toBe(github);
+    expect(github.nextElementSibling).toBe(
+      header.getByRole("button", { name: /Switch to .* theme/ }),
+    );
+    // In the footer: X, then GitHub.
+    expect(footer.getByRole("link", { name: "Okean Perps on X" }).nextElementSibling).toBe(
+      footer.getByRole("link", { name: "Okean Perps on GitHub" }),
+    );
   });
 });
 

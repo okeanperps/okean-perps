@@ -9,6 +9,11 @@ export const SITE_NAME = "Okean Perps";
 export const X_HANDLE = "@okeanperps";
 export const X_URL = "https://x.com/okeanperps";
 
+/** The project on GitHub, and the two repositories developers build with. */
+export const GITHUB_URL = "https://github.com/okeanperps";
+export const SDK_REPO_URL = `${GITHUB_URL}/okean-perps-sdk`;
+export const DEPLOYMENTS_REPO_URL = `${GITHUB_URL}/okean-perps-deployments`;
+
 /** The one line under the wordmark on the share card, as the landing page puts it. */
 export const SHARE_LINE = `Perpetuals for every pool on ${CHAINS_LABEL}`;
 

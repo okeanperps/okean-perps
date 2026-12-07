@@ -3,7 +3,7 @@ import styles from "./AppShell.module.css";
 
 /**
  * The project on X, as an icon button: the current X mark, opening in a new tab. Shown in the
- * header beside the theme switch and in the footer.
+ * header and the footer, beside the GitHub link.
  */
 export function XLink() {
   return (
@@ -11,7 +11,7 @@ export function XLink() {
       href={X_URL}
       target="_blank"
       rel="noopener noreferrer"
-      className={styles.xLink}
+      className={styles.iconLink}
       aria-label="Okean Perps on X"
     >
       <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" focusable="false">

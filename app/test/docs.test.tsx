@@ -201,6 +201,23 @@ describe("docs page", () => {
     expect(section.textContent).toMatch(/once the testnet deployment goes live/);
   });
 
+  it("points developers to the SDK and deployments repositories, under the contracts", () => {
+    showDocs();
+    const section = within(document.getElementById("contracts")!);
+    expect(
+      section.getByRole("heading", { level: 3, name: "Building on Okean Perps" }),
+    ).toBeTruthy();
+    for (const [name, href] of [
+      ["okean-perps-sdk", "https://github.com/okeanperps/okean-perps-sdk"],
+      ["okean-perps-deployments", "https://github.com/okeanperps/okean-perps-deployments"],
+    ]) {
+      const link = section.getByRole("link", { name });
+      expect(link.getAttribute("href")).toBe(href);
+      expect(link.getAttribute("target")).toBe("_blank");
+      expect(link.getAttribute("rel")).toBe("noopener noreferrer");
+    }
+  });
+
   it("says a trader can lose all their margin, and never more than they deposit", () => {
     showDocs();
     const risks = document.getElementById("risks")!.textContent!;

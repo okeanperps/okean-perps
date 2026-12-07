@@ -1,5 +1,6 @@
 import type { DeploymentsByNetwork } from "@/lib/deployments";
 import { NETWORKS, NETWORK_KEYS, explorerAddressUrl, type NetworkSettings } from "@/lib/network";
+import { DEPLOYMENTS_REPO_URL, SDK_REPO_URL } from "@/lib/site";
 import ui from "../ui.module.css";
 import { MarginTokenCell } from "./MarginTokenCell";
 import styles from "./docs.module.css";
@@ -118,6 +119,20 @@ export function DocsNetworks({ deployments }: { deployments: DeploymentsByNetwor
           <NetworkTable key={key} network={NETWORKS[key]} deployments={deployments[key] ?? null} />
         ))}
       </div>
+      <h3 id="developers">Building on Okean Perps</h3>
+      <p>
+        The{" "}
+        <a href={DEPLOYMENTS_REPO_URL} target="_blank" rel="noopener noreferrer">
+          okean-perps-deployments
+        </a>{" "}
+        repository publishes the mainnet contract addresses and ABIs for Robinhood Chain and
+        Elysium, generated from the contracts themselves. The TypeScript SDK,{" "}
+        <a href={SDK_REPO_URL} target="_blank" rel="noopener noreferrer">
+          okean-perps-sdk
+        </a>
+        , reads markets, positions and vaults, sends trades, vault deposits and market launches from
+        a viem wallet, and uses the same maths as this site.
+      </p>
     </>
   );
 }

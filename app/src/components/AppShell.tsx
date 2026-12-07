@@ -10,6 +10,7 @@ import { Pill } from "./Pill";
 import { PointerEffects } from "./PointerEffects";
 import { RiskText } from "./RiskNotice";
 import { ThemeToggle } from "./ThemeToggle";
+import { GitHubLink } from "./GitHubLink";
 import { XLink } from "./XLink";
 import styles from "./AppShell.module.css";
 
@@ -39,6 +40,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           <Suspense>
             <NetworkSwitch />
             <XLink />
+            <GitHubLink />
             <ThemeToggle />
             <ConnectButton />
           </Suspense>
@@ -58,6 +60,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           <span>Built on {CHAINS_LABEL}</span>
           <div className={styles.footerSocial}>
             <XLink />
+            <GitHubLink />
           </div>
         </div>
         <nav aria-label="Footer" className={styles.footerNav}>

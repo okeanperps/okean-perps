@@ -48,6 +48,11 @@
   border-bottom: 1px solid var(--line);
 }
 
+.section h3 {
+  font-size: 1.1rem;
+  margin-top: 0.6rem;
+}
+
 .section p,
 .section li {
   max-width: 68ch;
