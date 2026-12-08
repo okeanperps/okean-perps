@@ -4,11 +4,13 @@ test = "test"
 script = "script"
 out = "out"
 libs = ["lib"]
-# Tests read the build output to check every contract's external functions. Deploy scripts and
-# their tests read the pinned Uniswap v3 and WETH9 build artifacts from npm; the testnet and
-# mainnet deploys write the deployments files.
+# Tests read the build output to check every contract's external functions, and the quantum
+# account tests read the shared OQA1 test vectors. Deploy scripts and their tests read the pinned
+# Uniswap v3 and WETH9 build artifacts from npm; the testnet and mainnet deploys write the
+# deployments files.
 fs_permissions = [
   { access = "read", path = "./out" },
+  { access = "read", path = "./test/quantum/fixtures" },
   { access = "read", path = "./node_modules/@uniswap" },
   { access = "read-write", path = "../deployments" },
 ]

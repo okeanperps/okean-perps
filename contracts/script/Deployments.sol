@@ -28,6 +28,9 @@ library Deployments {
         /// The wrapped gas token: wrapped HYPE on Elysium testnet, wrapped ETH on Robinhood
         /// Chain testnet.
         address wrappedHype;
+        /// The quantum account factory, deployed after the rest by DeployQuantumAccounts; zero
+        /// until then, and left out of the file while zero.
+        address quantumAccountFactory;
     }
 
     error NotATestnet(uint256 chainId);
@@ -65,6 +68,9 @@ library Deployments {
         VM.serializeAddress(c, "MarketFactory", a.marketFactory);
         VM.serializeAddress(c, "MarketDeployer", a.marketDeployer);
         VM.serializeAddress(c, testDollarKey(chainId), a.testUsdc);
+        if (a.quantumAccountFactory != address(0)) {
+            VM.serializeAddress(c, "QuantumAccountFactory", a.quantumAccountFactory);
+        }
         string memory contracts = VM.serializeAddress(c, "TestTokenLauncher", a.testTokenLauncher);
 
         string memory e = "deployments.external";
@@ -92,6 +98,9 @@ library Deployments {
         a.uniswapV3SwapRouter = VM.parseJsonAddress(json, ".external.UniswapV3SwapRouter");
         a.wrappedHype =
             VM.parseJsonAddress(json, string.concat(".external.", wrappedGasKey(chainId)));
+        if (VM.keyExistsJson(json, ".contracts.QuantumAccountFactory")) {
+            a.quantumAccountFactory = VM.parseJsonAddress(json, ".contracts.QuantumAccountFactory");
+        }
     }
 
     function write(Addresses memory a) internal {

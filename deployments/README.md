@@ -26,6 +26,10 @@ writes it; the keeper, indexer and web app read it. Its schema:
   On testnet they are our deployments of the official, unmodified contracts, checked against
   their pinned packages by `contracts/script/VerifyUniswapV3.s.sol`.
 - No account addresses and no tier numbers: tiers are read from `MarketFactory.tierParams`.
+- `contracts.QuantumAccountFactory` appears once the quantum account factory is deployed beside
+  the rest by `contracts/script/DeployQuantumAccounts.s.sol`, which adds it to the file. It makes
+  quantum accounts whose everyday key may use this deployment's markets. The key is absent until
+  then.
 
 `46630.json` holds the Robinhood Chain testnet addresses, written by the same script.
 Same layout as `99801.json`, with `"chainId": 46630`, `TestUSDG` (tUSDG, six decimals like
