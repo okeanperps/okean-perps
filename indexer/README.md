@@ -1,7 +1,7 @@
 # Indexer
 
 Reads every event the Okean Perps contracts emit on one chain (Elysium testnet 99801, Elysium
-mainnet 99901 or Robinhood Chain mainnet 4663), from the block they were deployed at, and serves
+mainnet 99901, Robinhood Chain mainnet 4663 or Robinhood Chain testnet 46630), from the block they were deployed at, and serves
 it over a read-only HTTP API: markets and their stats, trades, price candles, liquidations,
 funding, positions, account history and the vaults. The routes and
 types are in [API.md](API.md).
@@ -10,7 +10,8 @@ It holds no keys and no funds and never sends a transaction. Anyone can run thei
 
 ## Run it
 
-Needs Node 24 and Foundry (for the contract ABIs).
+Needs Node 24 and Foundry (for the contract ABIs). The index is kept with Node's built-in SQLite,
+so nothing native is compiled on install.
 
 ```
 cd contracts
@@ -23,7 +24,7 @@ npm start
 ```
 
 `CHAIN_ID` picks the chain: `99801` for Elysium testnet (the default), `99901` for Elysium
-mainnet or `4663` for Robinhood Chain mainnet. Set `RPC_URL` in `.env` to an RPC for that chain
+mainnet, `4663` for Robinhood Chain mainnet or `46630` for Robinhood Chain testnet. Set `RPC_URL` in `.env` to an RPC for that chain
 that serves `eth_getLogs` and `eth_call`. Contract addresses and the deploy block come from
 `deployments/<CHAIN_ID>.json`, written by the contracts deploy script; the ABIs come from the Foundry build output in `contracts/out`, so
 nothing is copied by hand. The indexer checks that the RPC and the deployments file are both for
@@ -31,7 +32,7 @@ nothing is copied by hand. The indexer checks that the RPC and the deployments f
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
-| `CHAIN_ID` | `99801` | `99801` (Elysium testnet), `99901` (Elysium mainnet) or `4663` (Robinhood Chain mainnet). |
+| `CHAIN_ID` | `99801` | `99801` (Elysium testnet), `99901` (Elysium mainnet), `4663` (Robinhood Chain mainnet) or `46630` (Robinhood Chain testnet). |
 | `RPC_URL` | none | RPC for that chain. |
 | `DEPLOYMENTS_DIR` | `../deployments` | Folder holding `<CHAIN_ID>.json`: deployed addresses and deploy block. |
 | `DATABASE_PATH` | `./data/<CHAIN_ID>.sqlite` | SQLite file holding the index. |
@@ -41,9 +42,22 @@ nothing is copied by hand. The indexer checks that the RPC and the deployments f
 | `REORG_DEPTH` | `128` | Deepest reorg it undoes; a deeper one stops indexing. |
 | `SNAPSHOT_INTERVAL_S` | `60` | How often market state is re-read between events. |
 | `LOG_LEVEL` | `info` | `trace`, `debug`, `info`, `warn` or `error`. |
+| `RPC_PACE_CALLS`, `RPC_PACE_MS` | `0`, `1000` | At most `RPC_PACE_CALLS` RPC calls every `RPC_PACE_MS`, for a public RPC that refuses faster callers (Elysium's: `3` every `750`). `0` sends calls as fast as they come. |
 
 Logs are JSON lines on stdout, each with an ISO-8601 UTC timestamp. `GET /v1/health` shows how far
 it has indexed; the other routes answer `503 not_ready` until it has reached the chain head once.
+
+Block numbers are each chain's own, as its RPC reports them in logs and headers. On Robinhood
+Chain a contract's `block.number` is the parent chain's; the indexer never reads it, and
+`deployBlock` in the deployments file is the chain's own block, as the deploy scripts record it.
+
+Nothing it serves or logs describes the machine it runs on. Responses carry no server, software or
+version header, and errors are a plain `{ code, message }` without the underlying error or a stack.
+Log lines hold no host name or process id, and every time is UTC, whatever the machine's time zone.
+Visitors are never recorded: no log line or table holds a remote address or a forwarding header
+such as `X-Forwarded-For`, so a proxy in front of it adds nothing either. A system error is logged by its call and code (`open failed (ENOENT)`), not by its message, which
+would name a file path. Run it with `TZ=UTC0` all the same, so nothing else in the process uses
+local time.
 
 ## How it stays correct
 

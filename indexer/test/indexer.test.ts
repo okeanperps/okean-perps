@@ -124,7 +124,7 @@ describe("indexer against a local chain", () => {
   });
 
   afterAll(() => {
-    for (const db of opened) if (db.open) db.close();
+    for (const db of opened) db.close();
     chain?.stop();
     if (sys !== undefined) rmSync(sys.dir, { recursive: true, force: true });
   });

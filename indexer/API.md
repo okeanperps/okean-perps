@@ -1,7 +1,7 @@
 # Indexer API
 
 Read-only HTTP API over everything the Okean Perps contracts emit on one chain, Elysium testnet
-(99801), Elysium mainnet (99901) or Robinhood Chain mainnet (4663), as `chainId` in
+(99801), Elysium mainnet (99901), Robinhood Chain mainnet (4663) or Robinhood Chain testnet (46630), as `chainId` in
 `GET /v1/health` reports:
 markets, pools, trades, liquidations, funding, margin, the vaults and prices. It is history and
 overview only. Anything that decides money (equity, withdrawable margin, liquidation price, fees
@@ -27,7 +27,10 @@ before signing) is read from the chain, so closing and withdrawing never depend 
   - 404 `not_found`: no such market, pool or route;
   - 503 `not_ready`: still indexing from the deploy block (it has not reached the head yet);
   - 503 `halted`: indexing stopped after a reorg deeper than it keeps;
-  - 500 `internal`.
+  - 500 `internal`, with that message only: never the underlying error or a stack.
+- **Visitors:** the indexer never logs or stores a caller's address, direct or forwarded.
+- **Headers:** no `Server`, `X-Powered-By` or version header. The only time in a header is the HTTP
+  `Date`, which is UTC.
 
 ## Types
 

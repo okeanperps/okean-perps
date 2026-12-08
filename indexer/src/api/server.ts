@@ -1,7 +1,7 @@
 import { Hono, type Context } from "hono";
 import { cors } from "hono/cors";
 import { getBlock, getCursor, getMeta, type Db } from "../db/db.js";
-import type { Logger } from "../log.js";
+import { errorText, type Logger } from "../log.js";
 import type { IndexerStatus } from "../sync/indexer.js";
 import { address, ApiError, decodeCursor, integer, limit } from "./format.js";
 import {
@@ -56,12 +56,21 @@ export function createApi(options: ApiOptions): Hono {
   const app = new Hono();
 
   app.use("*", cors({ origin: "*", allowMethods: ["GET", "OPTIONS"] }));
+  // Visitors are never recorded: no route, log line or table reads the remote address or a
+  // forwarding header (X-Forwarded-For and the like). Errors log only the route's path.
+  // Nothing in a response names the server, its software or its version.
+  app.use("*", async (c, next) => {
+    await next();
+    c.res.headers.delete("server");
+    c.res.headers.delete("x-powered-by");
+  });
 
   app.onError((error, c) => {
     if (error instanceof ApiError) {
       return c.json({ error: { code: error.code, message: error.message } }, error.status);
     }
-    options.log.error({ err: error.message, path: c.req.path }, "request failed");
+    // The cause goes to the log; the answer is a plain code and message, never the error itself.
+    options.log.error({ err: errorText(error), path: c.req.path }, "request failed");
     return c.json({ error: { code: "internal", message: "internal error" } }, 500);
   });
   app.notFound((c) => c.json({ error: { code: "not_found", message: "no such route" } }, 404));

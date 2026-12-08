@@ -5,7 +5,7 @@ import { getAddress } from "viem";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { ApiError, decodeCursor, encodeCursor } from "../src/api/format.js";
 import { candles, getMarket, liquidations, lpPositions, vaultFlows } from "../src/api/queries.js";
-import { chainById, createClient } from "../src/chain.js";
+import { chainById, createClient, isRobinhood, Pacer } from "../src/chain.js";
 import { ConfigError, deploymentsPath, loadConfig, parseDeployments } from "../src/config.js";
 import { DatabaseMismatchError, openDatabase, rollbackTo, getCursor, setCursor } from "../src/db/db.js";
 import { buildBatch, serializeArgs, type DecodedLog } from "../src/sync/decode.js";
@@ -132,6 +132,33 @@ describe("config", () => {
     );
   });
 
+  it("requires TestUSDG and TestTokenLauncher in the Robinhood Chain testnet file", () => {
+    const rhTestnet = {
+      chainId: 46630,
+      deployBlock: 162_229_704,
+      contracts: { MarketFactory: FACTORY, MarketDeployer: MARKET, TestUSDG: ADAPTER, TestTokenLauncher: LAUNCHER },
+      external: { UniswapV3Factory: ADAPTER },
+    };
+    expect(parseDeployments(rhTestnet)).toMatchObject({ chainId: 46630, deployBlock: 162_229_704 });
+    const without = (name: string) =>
+      Object.fromEntries(Object.entries(rhTestnet.contracts).filter(([key]) => key !== name));
+    const noUsdg = without("TestUSDG");
+    const noLauncher = without("TestTokenLauncher");
+    expect(() => parseDeployments({ ...rhTestnet, contracts: noUsdg })).toThrow(/contracts\.TestUSDG: required on chain 46630/);
+    expect(() => parseDeployments({ ...rhTestnet, contracts: noLauncher })).toThrow(
+      /contracts\.TestTokenLauncher: required on chain 46630/,
+    );
+    // Elysium testnet's dollar is not Robinhood Chain testnet's.
+    expect(() => parseDeployments({ ...rhTestnet, contracts: deployments.contracts })).toThrow(/TestUSDG/);
+  });
+
+  it("reads the committed Robinhood Chain testnet deployments file", () => {
+    const config = loadConfig({ CHAIN_ID: "46630", RPC_URL: "http://127.0.0.1:1", DEPLOYMENTS_DIR: join(import.meta.dirname, "..", "..", "deployments") });
+    expect(config.chainId).toBe(46630);
+    expect(config.deployBlock).toBeGreaterThan(0n);
+    expect(config.databasePath).toBe("./data/46630.sqlite");
+  });
+
   it("refuses a testnet file missing a test contract", () => {
     const without = (name: "TestUSDC" | "TestTokenLauncher") =>
       Object.fromEntries(Object.entries(deployments.contracts).filter(([key]) => key !== name));
@@ -176,9 +203,32 @@ describe("chain selection", () => {
       chainId: 4663,
       deployBlock: 30n,
     });
-    for (const id of ["1", "998", "46630", "abc", "99801.5"]) {
+    for (const id of ["1", "998", "46631", "abc", "99801.5"]) {
       expect(() => loadConfig({ CHAIN_ID: id, RPC_URL: RPC, DEPLOYMENTS_DIR: dir })).toThrow(/CHAIN_ID/);
     }
+  });
+
+  it("paces RPC calls only when RPC_PACE_CALLS is set", () => {
+    expect(loadConfig({ RPC_URL: RPC, DEPLOYMENTS_DIR: dir }).rpcPace).toBeUndefined();
+    expect(loadConfig({ RPC_URL: RPC, DEPLOYMENTS_DIR: dir, RPC_PACE_CALLS: "3", RPC_PACE_MS: "750" }).rpcPace).toEqual({
+      calls: 3,
+      everyMs: 750,
+    });
+    expect(() => loadConfig({ RPC_URL: RPC, DEPLOYMENTS_DIR: dir, RPC_PACE_CALLS: "-1" })).toThrow(/RPC_PACE_CALLS/);
+  });
+
+  it("lets calls through at most `calls` per interval", async () => {
+    const pacer = new Pacer({ calls: 3, everyMs: 100 });
+    const start = Date.now();
+    const at: number[] = [];
+    await Promise.all(Array.from({ length: 7 }, () => pacer.take().then(() => at.push(Date.now() - start))));
+    // Groups of 3, 3 and 1, each at least 100 ms after the one before.
+    expect(at.length).toBe(7);
+    const [, , third = Infinity, fourth = 0, , sixth = Infinity, seventh = 0] = at;
+    expect(third).toBeLessThan(90);
+    expect(fourth).toBeGreaterThanOrEqual(95);
+    expect(sixth).toBeLessThan(190);
+    expect(seventh).toBeGreaterThanOrEqual(195);
   });
 
   it("takes the RPC from RPC_URL, which is required", () => {
@@ -202,6 +252,17 @@ describe("chain selection", () => {
 
     rmSync(join(dir, "99901.json"));
     expect(() => loadConfig({ CHAIN_ID: "99901", RPC_URL: RPC, DEPLOYMENTS_DIR: dir })).toThrow(/99901\.json/);
+    // The message names the file and the reason, never the folder it was looked for in.
+    const missing = (() => {
+      try {
+        loadConfig({ CHAIN_ID: "99901", RPC_URL: RPC, DEPLOYMENTS_DIR: dir });
+      } catch (error) {
+        return (error as Error).message;
+      }
+      return "";
+    })();
+    expect(missing).toBe("cannot read the deployments file 99901.json in DEPLOYMENTS_DIR (ENOENT)");
+    expect(missing).not.toContain(dir);
     writeFileSync(join(dir, "99901.json"), JSON.stringify(deployments));
     expect(() => loadConfig({ CHAIN_ID: "99901", RPC_URL: RPC, DEPLOYMENTS_DIR: dir })).toThrow(
       /is for chain 99801, expected 99901/,
@@ -221,6 +282,14 @@ describe("chain selection", () => {
     expect(mainnet.rpcUrls.default.http).toEqual(["https://rpc.elysium.kinetiq.xyz"]);
     expect(mainnet.nativeCurrency.symbol).toBe("HYPE");
     expect(createClient(mainnet, "http://127.0.0.1:1").chain?.id).toBe(99901);
+
+    const rhTestnet = chainById(46630);
+    expect(rhTestnet).toMatchObject({ id: 46630, name: "Robinhood Chain Testnet", testnet: true });
+    expect(rhTestnet.nativeCurrency.symbol).toBe("ETH");
+    expect(rhTestnet.rpcUrls.default.http).toEqual(["https://rpc.testnet.chain.robinhood.com"]);
+    expect(isRobinhood(46630)).toBe(true);
+    expect(isRobinhood(4663)).toBe(true);
+    expect(isRobinhood(99801)).toBe(false);
 
     const robinhood = chainById(4663);
     expect(robinhood).toMatchObject({ id: 4663, name: "Robinhood Chain", testnet: false });
@@ -450,6 +519,32 @@ describe("database", () => {
     openDatabase(path, { chainId: 99801, deployBlock: 1n, factory: FACTORY }).close();
     expect(() => openDatabase(path, { chainId: 99801, deployBlock: 1n, factory: MARKET })).toThrow(DatabaseMismatchError);
     rmSync(dir, { recursive: true, force: true });
+  });
+
+  it("writes a transaction whole or not at all, nested ones included", () => {
+    const db = openDatabase(":memory:", { chainId: 99801, deployBlock: 1n, factory: FACTORY });
+    const put = (key: string) => db.prepare("INSERT INTO meta (key, value) VALUES (?, '1')").run(key);
+    const keys = () => db.prepare<[], { key: string }>("SELECT key FROM meta WHERE key LIKE 'k%' ORDER BY key").all().map((r) => r.key);
+    db.transaction(() => {
+      put("k1");
+      expect(() =>
+        db.transaction(() => {
+          put("k2");
+          throw new Error("inner");
+        })(),
+      ).toThrow("inner");
+      db.transaction(() => put("k3"))();
+    })();
+    expect(keys()).toEqual(["k1", "k3"]);
+    expect(() =>
+      db.transaction(() => {
+        put("k4");
+        throw new Error("outer");
+      })(),
+    ).toThrow("outer");
+    expect(keys()).toEqual(["k1", "k3"]);
+    db.close();
+    db.close();
   });
 
   it("removes every row above the ancestor on a rollback", () => {

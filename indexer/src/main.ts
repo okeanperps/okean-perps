@@ -3,7 +3,7 @@ import { createApi } from "./api/server.js";
 import { createClient, chainById } from "./chain.js";
 import { ConfigError, loadConfig } from "./config.js";
 import { DatabaseMismatchError, openDatabase } from "./db/db.js";
-import { createLogger } from "./log.js";
+import { createLogger, errorText } from "./log.js";
 import { Indexer } from "./sync/indexer.js";
 
 async function main(): Promise<void> {
@@ -11,7 +11,7 @@ async function main(): Promise<void> {
   const log = createLogger(config.logLevel);
 
   const chain = chainById(config.chainId);
-  const client = createClient(chain, config.rpcUrl);
+  const client = createClient(chain, config.rpcUrl, config.rpcPace);
   const rpcChainId = await client.getChainId();
   if (rpcChainId !== config.chainId) {
     throw new ConfigError(`RPC serves chain ${rpcChainId}, expected ${config.chainId}`);
@@ -49,7 +49,7 @@ async function main(): Promise<void> {
 
 main().catch((error: unknown) => {
   const known = error instanceof ConfigError || error instanceof DatabaseMismatchError;
-  const message = error instanceof Error ? error.message : String(error);
+  const message = errorText(error);
   process.stderr.write(
     `${JSON.stringify({ level: "fatal", time: new Date().toISOString(), service: "indexer", msg: known ? message : `failed to start: ${message}` })}\n`,
   );

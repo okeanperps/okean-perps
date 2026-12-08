@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { getAddress, isAddress, type Address } from "viem";
 import { z } from "zod";
-import { CHAIN_IDS, ELYSIUM_TESTNET_ID, isChainId, type ChainId } from "./chain.js";
+import { CHAIN_IDS, ELYSIUM_TESTNET_ID, isChainId, ROBINHOOD_TESTNET_ID, type ChainId, type RpcPace } from "./chain.js";
 
 const address = z
   .string()
@@ -10,10 +10,14 @@ const address = z
   .transform((value) => getAddress(value));
 
 /**
- * Contracts that exist only on Elysium testnet: required there, optional on every mainnet
- * (Elysium and Robinhood Chain). The indexer reads neither.
+ * Contracts that exist only on a testnet: required there, optional on every mainnet (Elysium and
+ * Robinhood Chain). The indexer reads none of them; a deployments file without them is not the
+ * testnet's.
  */
-const TESTNET_ONLY = ["TestUSDC", "TestTokenLauncher"] as const;
+const TESTNET_ONLY: Partial<Record<number, readonly ("TestUSDC" | "TestUSDG" | "TestTokenLauncher")[]>> = {
+  [ELYSIUM_TESTNET_ID]: ["TestUSDC", "TestTokenLauncher"],
+  [ROBINHOOD_TESTNET_ID]: ["TestUSDG", "TestTokenLauncher"],
+};
 
 /** deployments/<chainId>.json, as written by the contracts deploy scripts. */
 export const deploymentsSchema = z
@@ -24,15 +28,15 @@ export const deploymentsSchema = z
       MarketFactory: address,
       MarketDeployer: address,
       TestUSDC: address.optional(),
+      TestUSDG: address.optional(),
       TestTokenLauncher: address.optional(),
     }),
     external: z.object({ UniswapV3Factory: address }).partial().optional(),
   })
   .superRefine((d, ctx) => {
-    if (d.chainId !== ELYSIUM_TESTNET_ID) return;
-    for (const name of TESTNET_ONLY) {
+    for (const name of TESTNET_ONLY[d.chainId] ?? []) {
       if (d.contracts[name] === undefined) {
-        ctx.addIssue({ code: "custom", path: ["contracts", name], message: `required on chain ${ELYSIUM_TESTNET_ID}` });
+        ctx.addIssue({ code: "custom", path: ["contracts", name], message: `required on chain ${d.chainId}` });
       }
     }
   });
@@ -55,6 +59,8 @@ const envSchema = z.object({
   REORG_DEPTH: z.coerce.number().int().min(1).default(128),
   SNAPSHOT_INTERVAL_S: z.coerce.number().int().min(1).default(60),
   LOG_LEVEL: z.enum(["trace", "debug", "info", "warn", "error"]).default("info"),
+  RPC_PACE_CALLS: z.coerce.number().int().min(0).default(0),
+  RPC_PACE_MS: z.coerce.number().int().min(1).default(1000),
 });
 
 export interface Config {
@@ -70,6 +76,8 @@ export interface Config {
   chainId: ChainId;
   deployBlock: bigint;
   factory: Address;
+  /** At most this many RPC calls per interval; none when RPC_PACE_CALLS is 0. */
+  rpcPace: RpcPace | undefined;
 }
 
 export class ConfigError extends Error {}
@@ -99,16 +107,19 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   const e = parsed.data;
   const chainId = e.CHAIN_ID as ChainId;
 
+  // Messages name the file, never the folder it is in: they end up in logs.
   let raw: unknown;
-  const path = deploymentsPath(e.DEPLOYMENTS_DIR, chainId);
+  const file = `${chainId}.json`;
   try {
-    raw = JSON.parse(readFileSync(resolve(path), "utf8"));
+    raw = JSON.parse(readFileSync(resolve(deploymentsPath(e.DEPLOYMENTS_DIR, chainId)), "utf8"));
   } catch (error) {
-    throw new ConfigError(`cannot read the deployments file (${path}): ${String(error)}`);
+    const code = (error as { code?: unknown }).code;
+    const reason = typeof code === "string" ? code : error instanceof SyntaxError ? "not JSON" : "unreadable";
+    throw new ConfigError(`cannot read the deployments file ${file} in DEPLOYMENTS_DIR (${reason})`);
   }
   const d = parseDeployments(raw);
   if (d.chainId !== chainId) {
-    throw new ConfigError(`deployments file ${path} is for chain ${d.chainId}, expected ${chainId}`);
+    throw new ConfigError(`deployments file ${file} is for chain ${d.chainId}, expected ${chainId}`);
   }
 
   return {
@@ -124,5 +135,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     chainId,
     deployBlock: BigInt(d.deployBlock),
     factory: d.contracts.MarketFactory,
+    rpcPace: e.RPC_PACE_CALLS === 0 ? undefined : { calls: e.RPC_PACE_CALLS, everyMs: e.RPC_PACE_MS },
   };
 }
