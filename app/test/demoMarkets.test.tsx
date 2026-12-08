@@ -335,6 +335,16 @@ describe("the Markets page with demo markets", () => {
     section = screen.getByRole("region", { name: "Demo markets" });
     expect(section.textContent).not.toContain("show here as soon as they open");
   });
+
+  it("calls an empty list empty, not a chain that did not answer", () => {
+    state.demo = [demo("robinhood-demo", {}), demo("elysium-demo", {})];
+    showMarkets();
+    const section = screen.getByRole("region", { name: "Demo markets" });
+    expect(section.textContent).toContain(
+      "No markets yet. Demo markets show here as soon as they open.",
+    );
+    expect(section.textContent).not.toContain("did not answer");
+  });
 });
 
 describe("a demo market's trade page", () => {

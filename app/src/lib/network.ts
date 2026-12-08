@@ -31,6 +31,12 @@ export interface NetworkSettings {
   /** How copy names the deployment pages wait for, e.g. "the testnet deployment". */
   DEPLOYMENT_LABEL: string;
   DEFAULT_RPC_URL: string;
+  /**
+   * How fast the network's RPC takes calls without being refused, or null when it sets no limit
+   * we meet: the page's reads go out at most `calls` at a time, `everyMs` apart. It applies to an
+   * RPC set for the build too, which may be raised once that RPC's own limits are known.
+   */
+  RPC_PACE: { calls: number; everyMs: number } | null;
   /** The coin that pays for gas. */
   GAS_TOKEN: { name: string; symbol: string; decimals: number };
   /** The network's block explorer, as the chain's own documentation publishes it. */
@@ -41,6 +47,14 @@ export interface NetworkSettings {
   /** Where markets find their pools, as the docs name it. */
   DEX_LABEL: string;
 }
+
+/**
+ * Elysium's public RPC answers a batch with HTTP 200 but refuses the calls in it ("Rate Limit
+ * Exceeded", code -32017) once more than a few arrive together, and some at five a second kept up
+ * for minutes. Batches of three, about four calls a second, pass almost always, and the transport
+ * tries the rest again.
+ */
+const ELYSIUM_RPC_PACE = { calls: 3, everyMs: 750 };
 
 const HYPE = { name: "HYPE", symbol: "HYPE", decimals: 18 };
 const ETH = { name: "Ether", symbol: "ETH", decimals: 18 };
@@ -57,6 +71,7 @@ export const NETWORKS: Record<NetworkKey, NetworkSettings> = {
     FAMILY: "Elysium",
     DEPLOYMENT_LABEL: "the testnet deployment",
     DEFAULT_RPC_URL: "https://testnet-rpc.elysium.kinetiq.xyz",
+    RPC_PACE: ELYSIUM_RPC_PACE,
     GAS_TOKEN: HYPE,
     EXPLORER_NAME: "Elysium explorer",
     EXPLORER_URL: "https://elysium.kinetiq.xyz/testnet-explorer",
@@ -74,6 +89,7 @@ export const NETWORKS: Record<NetworkKey, NetworkSettings> = {
     FAMILY: "Elysium",
     DEPLOYMENT_LABEL: "the Elysium deployment",
     DEFAULT_RPC_URL: "https://rpc.elysium.kinetiq.xyz",
+    RPC_PACE: ELYSIUM_RPC_PACE,
     GAS_TOKEN: HYPE,
     EXPLORER_NAME: "Elysium explorer",
     EXPLORER_URL: "https://elysium.kinetiq.xyz/explorer",
@@ -91,6 +107,7 @@ export const NETWORKS: Record<NetworkKey, NetworkSettings> = {
     FAMILY: "Robinhood Chain",
     DEPLOYMENT_LABEL: "the Robinhood Chain deployment",
     DEFAULT_RPC_URL: "https://rpc.mainnet.chain.robinhood.com",
+    RPC_PACE: null,
     GAS_TOKEN: ETH,
     EXPLORER_NAME: "Robinhood Chain explorer",
     EXPLORER_URL: "https://robinhoodchain.blockscout.com",
@@ -109,6 +126,7 @@ export const NETWORKS: Record<NetworkKey, NetworkSettings> = {
     FAMILY: "Robinhood Chain",
     DEPLOYMENT_LABEL: "the Robinhood Chain demo",
     DEFAULT_RPC_URL: "https://rpc.testnet.chain.robinhood.com",
+    RPC_PACE: null,
     GAS_TOKEN: ETH,
     EXPLORER_NAME: "Robinhood Chain explorer",
     EXPLORER_URL: "https://explorer.testnet.chain.robinhood.com",
@@ -126,6 +144,7 @@ export const NETWORKS: Record<NetworkKey, NetworkSettings> = {
     FAMILY: "Elysium",
     DEPLOYMENT_LABEL: "the Elysium demo",
     DEFAULT_RPC_URL: "https://testnet-rpc.elysium.kinetiq.xyz",
+    RPC_PACE: ELYSIUM_RPC_PACE,
     GAS_TOKEN: HYPE,
     EXPLORER_NAME: "Elysium explorer",
     EXPLORER_URL: "https://elysium.kinetiq.xyz/testnet-explorer",

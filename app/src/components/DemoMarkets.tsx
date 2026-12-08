@@ -95,7 +95,7 @@ export function DemoMarkets() {
           ))}
         </ul>
       ) : silent.length === 0 && waiting.length === 0 ? (
-        <p className={ui.empty}>Demo markets show here as soon as they open.</p>
+        <p className={ui.empty}>No markets yet. Demo markets show here as soon as they open.</p>
       ) : null}
       {waiting.map((s) => (
         <p key={s.network} className={ui.hint} role="status">

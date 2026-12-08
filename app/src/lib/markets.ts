@@ -66,8 +66,9 @@ export interface MarketLive {
 export type MarketRow =
   ({ ok: true } & MarketInfo & MarketLive) | { ok: false; address: Address; index: number };
 
-// Launch details never change after creation, so each market's are read once per visit.
-const infoCache = new Map<Address, Promise<MarketInfo>>();
+// Launch details never change after creation, so each market's are read once per visit: per
+// chain, since the demo networks share factory and market addresses with different pools.
+const infoCache = new Map<string, Promise<MarketInfo>>();
 
 async function readInfo(
   client: PublicClient,
@@ -98,7 +99,7 @@ async function readInfo(
 }
 
 function cachedInfo(client: PublicClient, factory: Address, address: Address, index: number) {
-  const key = `${factory}:${address}`.toLowerCase() as Address;
+  const key = `${client.chain?.id ?? "?"}:${factory}:${address}`.toLowerCase();
   let entry = infoCache.get(key);
   if (!entry) {
     entry = readInfo(client, factory, address, index);

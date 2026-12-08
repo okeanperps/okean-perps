@@ -39,7 +39,7 @@ function fakeMarket(overrides: Partial<FakeMarket> = {}): FakeMarket {
 }
 
 /** Answers the calls readMarkets makes, from a list of markets in factory order. */
-function fakeClient(factory: Address, markets: FakeMarket[]) {
+function fakeClient(factory: Address, markets: FakeMarket[], chainId = 99801) {
   const value = <T>(v: T | (() => never)): T =>
     typeof v === "function" ? (v as () => never)() : v;
   const readContract = async ({
@@ -98,7 +98,7 @@ function fakeClient(factory: Address, markets: FakeMarket[]) {
     if (byToken && functionName === "symbol") return value(byToken.symbol);
     throw new Error(`unexpected call ${functionName} on ${address}`);
   };
-  return { readContract } as unknown as PublicClient;
+  return { readContract, chain: { id: chainId } } as unknown as PublicClient;
 }
 
 describe("readMarkets", () => {
@@ -161,6 +161,18 @@ describe("readMarkets", () => {
     const winding = fakeMarket({ windDownOpensAt: 1_900_000_000n });
     const rows = await readMarkets(fakeClient(factory, [fakeMarket(), winding]), factory);
     expect(rows.map((r) => (r.ok ? r.windDownOpensAt : "unread"))).toEqual([1_900_000_000n, null]);
+  });
+
+  // The demo networks share factory and market addresses; their pools differ.
+  it("reads each chain's own launch details for the same factory and market address", async () => {
+    const factory = randomAddress();
+    const address = randomAddress();
+    const onOne = fakeMarket({ address, symbol: "ONE" });
+    const onTwo = fakeMarket({ address, symbol: "TWO" });
+    const [one] = await readMarkets(fakeClient(factory, [onOne], 99801), factory);
+    const [two] = await readMarkets(fakeClient(factory, [onTwo], 46630), factory);
+    expect(one).toMatchObject({ ok: true, pool: onOne.pool, symbol: "ONE", active: true });
+    expect(two).toMatchObject({ ok: true, pool: onTwo.pool, symbol: "TWO", active: true });
   });
 
   it("returns nothing for a factory with no markets", async () => {
