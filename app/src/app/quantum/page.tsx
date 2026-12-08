@@ -9,7 +9,7 @@ import { pageMetadata } from "@/lib/site";
 
 export const metadata: Metadata = pageMetadata(
   "Quantum account",
-  "A trading account for the Okean Perps demo markets whose margin can only leave with a quantum-safe key: a hash-based signature from a master secret made in your browser.",
+  "A trading account for the Okean Perps demo markets whose margin can only leave with a quantum-resistant key: a hash-based signature from a master secret made in your browser.",
   "/quantum/",
 );
 

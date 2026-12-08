@@ -75,7 +75,7 @@ import { TxStatus } from "./TxStatus";
 import ui from "./ui.module.css";
 
 /** The line every part of the site uses for what the account does. */
-export const QUANTUM_LINE = "Your margin can only leave this account with a quantum-safe key.";
+export const QUANTUM_LINE = "Your margin can only leave this account with a quantum-resistant key.";
 
 /** The default daily limit on what the everyday key may deposit into markets, in whole tokens. */
 const DEFAULT_DAILY_CAP = "1000";

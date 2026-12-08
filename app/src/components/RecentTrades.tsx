@@ -16,8 +16,10 @@ export function RecentTrades({ market }: { market: Address }) {
       <h2 id="trades-title">Latest trades</h2>
       {trades.unavailable ? (
         <p className={ui.empty}>
-          Trade history comes from the indexer, which is unavailable right now. Orders, closing and
-          margin on this page read the chain and work as normal.
+          {trades.configured
+            ? "Trade history comes from the indexer, which is unavailable right now."
+            : "Trade history is not on the site yet."}{" "}
+          Orders, closing and margin on this page read the chain and work as normal.
         </p>
       ) : trades.isPending || !trades.data ? (
         <p className={ui.hint} role="status">

@@ -27,9 +27,9 @@ const RPC: Record<NetworkKey, { variable: string; value: string | undefined }> =
   },
 };
 
-// The Elysium indexer (testnet in a testnet build, mainnet in a mainnet build) and Robinhood
-// Chain's: each indexer follows one chain. The demo networks have none: their markets are read
-// from the chain alone.
+// The Elysium indexer (testnet in a testnet build, mainnet in a mainnet build), Robinhood Chain's,
+// and, in a mainnet build, one for each demo network: each indexer follows one chain. All are
+// optional; without one, a network's markets are still read from the chain alone.
 const INDEXER: Partial<Record<NetworkKey, { variable: string; value: string | undefined }>> = {
   "elysium-testnet": {
     variable: "NEXT_PUBLIC_INDEXER_URL",
@@ -39,6 +39,14 @@ const INDEXER: Partial<Record<NetworkKey, { variable: string; value: string | un
   robinhood: {
     variable: "NEXT_PUBLIC_ROBINHOOD_INDEXER_URL",
     value: process.env.NEXT_PUBLIC_ROBINHOOD_INDEXER_URL,
+  },
+  "elysium-demo": {
+    variable: "NEXT_PUBLIC_ELYSIUM_DEMO_INDEXER_URL",
+    value: process.env.NEXT_PUBLIC_ELYSIUM_DEMO_INDEXER_URL,
+  },
+  "robinhood-demo": {
+    variable: "NEXT_PUBLIC_ROBINHOOD_DEMO_INDEXER_URL",
+    value: process.env.NEXT_PUBLIC_ROBINHOOD_DEMO_INDEXER_URL,
   },
 };
 

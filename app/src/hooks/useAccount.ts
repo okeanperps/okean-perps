@@ -78,5 +78,5 @@ export function useAccountHistory(account: Address | undefined) {
     retry: 1,
     refetchInterval: 30_000,
   });
-  return { ...query, unavailable: !configured || query.isError };
+  return { ...query, configured, unavailable: !configured || query.isError };
 }

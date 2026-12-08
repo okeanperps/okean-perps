@@ -13,7 +13,10 @@ import {
 } from "@/lib/indexer";
 import { readPriceUpdates } from "@/lib/priceLog";
 
-/** A market's candles from the indexer; `unavailable` when there is none or it cannot answer. */
+/**
+ * A market's candles from the indexer; `unavailable` when there is none or it cannot answer, and
+ * `configured` false when the build names no indexer for the network.
+ */
 export function useCandles(market: Address | undefined, interval: CandleInterval) {
   const network = useNetwork().KEY;
   const configured = indexerConfigured(network);
@@ -24,7 +27,7 @@ export function useCandles(market: Address | undefined, interval: CandleInterval
     retry: 1,
     refetchInterval: 15_000,
   });
-  return { ...query, unavailable: !configured || query.isError };
+  return { ...query, configured, unavailable: !configured || query.isError };
 }
 
 /** A market's latest trades from the indexer. */
@@ -38,7 +41,7 @@ export function useMarketTrades(market: Address | undefined) {
     retry: 1,
     refetchInterval: 10_000,
   });
-  return { ...query, unavailable: !configured || query.isError };
+  return { ...query, configured, unavailable: !configured || query.isError };
 }
 
 /** The indexer's progress, for showing how fresh its figures are. */
@@ -52,7 +55,7 @@ export function useIndexerHealth() {
     retry: 1,
     refetchInterval: 30_000,
   });
-  return { ...query, unavailable: !configured || query.isError };
+  return { ...query, configured, unavailable: !configured || query.isError };
 }
 
 /** Accepted price updates from the chain, for the chart while the indexer is down. */

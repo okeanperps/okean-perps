@@ -28,8 +28,8 @@ export function DocsQuantum({ deployments }: { deployments: DeploymentsByNetwork
     <>
       <p>
         A quantum account is a contract that holds your margin token for trading on Okean markets.
-        Your margin can only leave this account with a quantum-safe key: a hash-based signature that
-        the account checks on chain. They are open on {names} for now, with tokens of no value.{" "}
+        Your margin can only leave this account with a quantum-resistant key: a hash-based signature
+        that the account checks on chain. They are open on {names} for now, with tokens of no value.{" "}
         <Link href="/quantum/">Open a quantum account</Link>.
       </p>
       <h3 id="quantum-protects">What it protects, and what it does not</h3>

@@ -22,8 +22,10 @@ export function HistoryList({
   if (history.unavailable) {
     return (
       <p className={styles.empty}>
-        History is unavailable right now. Your positions and exits above are read from the chain and
-        work as normal.
+        {history.configured
+          ? "History is unavailable right now."
+          : "History is not on the site yet."}{" "}
+        Your positions and exits above are read from the chain and work as normal.
       </p>
     );
   }

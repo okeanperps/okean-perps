@@ -247,7 +247,7 @@ describe("the docs' Quantum accounts section", () => {
     showDocs();
     const section = document.getElementById("quantum-accounts")!;
     const text = section.textContent ?? "";
-    expect(text).toContain("Your margin can only leave this account with a quantum-safe key");
+    expect(text).toContain("Your margin can only leave this account with a quantum-resistant key");
     expect(text).toContain("It protects the funds held in the account.");
     expect(text).toContain(
       "The chains themselves still use ordinary keys until their networks upgrade, and so do your wallet and everything held outside the account.",
@@ -268,7 +268,7 @@ describe("the docs' Quantum accounts section", () => {
       "The account page offers that move at any time and warns once 900 keys are used.",
     );
     expect(text).toContain("keeps the public part of the tree, never the master secret");
-    expect(text).not.toMatch(/quantum-proof|quantum-safe exchange|audit/i);
+    expect(text).not.toMatch(/quantum-proof|quantum-safe|quantum-resistant exchange|audit/i);
     expect(within(section).getByRole("link", { name: "Open a quantum account" })).toBeTruthy();
   });
 });

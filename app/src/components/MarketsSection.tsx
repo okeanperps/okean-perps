@@ -98,7 +98,9 @@ function LiveMarkets({ factory }: { factory: Address }) {
               )}
               {indexer.unavailable ? (
                 <p>
-                  24 h change and volume come from the indexer, which is unavailable right now.
+                  {indexer.configured
+                    ? "24 h change and volume come from the indexer, which is unavailable right now."
+                    : "24 h change and volume are not on the site yet."}{" "}
                   Everything else is read live from <ChainLabel />.
                 </p>
               ) : (

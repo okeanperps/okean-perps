@@ -15,7 +15,13 @@ const state: {
   account: { isPending: boolean; data?: { position: AccountPosition | null; backer: boolean } };
   preview: { data?: unknown; isError: boolean };
   liquidation: { data?: bigint | null };
-  candles: { unavailable: boolean; isPending: boolean; data?: { candles: Candle[] } };
+  candles: {
+    unavailable: boolean;
+    configured?: boolean;
+    isPending: boolean;
+    data?: { candles: Candle[] };
+  };
+  trades: { unavailable: boolean; configured: boolean };
   updates: { isPending: boolean; isError: boolean; data?: { time: number; price: bigint }[] };
   markets: { isPending: boolean; isError: boolean; data?: unknown[] };
   openAccounts: {
@@ -31,6 +37,7 @@ const state: {
   preview: { isError: false },
   liquidation: {},
   candles: { unavailable: true, isPending: false },
+  trades: { unavailable: true, configured: false },
   updates: { isPending: false, isError: false, data: [] },
   markets: { isPending: false, isError: false, data: [] },
   openAccounts: { isPending: false, unavailable: true },
@@ -76,7 +83,7 @@ vi.mock("@/hooks/useTrade", () => ({
 vi.mock("@/hooks/useIndexer", () => ({
   useCandles: () => state.candles,
   usePriceUpdates: () => state.updates,
-  useMarketTrades: () => ({ unavailable: true }),
+  useMarketTrades: () => state.trades,
 }));
 vi.mock("@/hooks/useAccount", () => ({
   useUsdcAddress: () => ({ data: undefined }),
@@ -162,6 +169,7 @@ beforeEach(() => {
   state.preview = { isError: false };
   state.liquidation = {};
   state.candles = { unavailable: true, isPending: false };
+  state.trades = { unavailable: true, configured: false };
   state.updates = { isPending: false, isError: false, data: [] };
   state.openAccounts = { isPending: false, unavailable: true };
   writes.startWindDown.mockClear();
@@ -296,6 +304,35 @@ describe("trade page", () => {
     show();
     expect(screen.getByText(/latest accepted price updates, read from the chain/)).toBeTruthy();
     expect(screen.getByRole("img", { name: "Accepted price (USDC per token)" })).toBeTruthy();
+  });
+
+  it("says candles and trade history are not on the site yet where there is no indexer", () => {
+    state.candles = { unavailable: true, configured: false, isPending: false };
+    state.trades = { unavailable: true, configured: false };
+    show();
+    expect(
+      screen.getByText(/Candles are not on the site yet\. Below are this market/),
+    ).toBeTruthy();
+    expect(
+      screen.getByText(
+        "Trade history is not on the site yet. Orders, closing and margin on this page read the chain and work as normal.",
+      ),
+    ).toBeTruthy();
+    expect(screen.queryByText(/unavailable right now/)).toBeNull();
+  });
+
+  it("says a configured indexer that does not answer is unavailable right now", () => {
+    state.candles = { unavailable: true, configured: true, isPending: false };
+    state.trades = { unavailable: true, configured: true };
+    show();
+    expect(
+      screen.getByText(/Candles come from the indexer, which is unavailable right now\./),
+    ).toBeTruthy();
+    expect(
+      screen.getByText(
+        "Trade history comes from the indexer, which is unavailable right now. Orders, closing and margin on this page read the chain and work as normal.",
+      ),
+    ).toBeTruthy();
   });
 
   it("offers live markets to pick from without a market in the link", () => {

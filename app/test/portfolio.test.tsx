@@ -23,12 +23,13 @@ vi.mock("next/navigation", () => ({
   useRouter: () => ({ push }),
   usePathname: () => "/portfolio/",
 }));
+const indexer = vi.hoisted(() => ({ configured: true }));
 vi.mock("@/hooks/useWallet", () => ({ useConnection: () => state.connection }));
 vi.mock("@/hooks/useAccount", () => ({
   useAccountState: () => state.account,
   useUsdcAddress: () => ({ data: undefined }),
   useUsdcFunds: () => ({ data: { balance: 5_000n * USDC, allowance: 0n } }),
-  useAccountHistory: () => ({ unavailable: true }),
+  useAccountHistory: () => ({ unavailable: true, configured: indexer.configured }),
 }));
 vi.mock("@/lib/tx", () => ({
   CLOSE_SLIPPAGE_BPS: 100n,
@@ -118,6 +119,18 @@ describe("PortfolioView", () => {
     expect(push).toHaveBeenCalledWith(`/portfolio/?account=${other}`);
   });
 
+  it("says history is not on the site yet where the network has no indexer", () => {
+    indexer.configured = false;
+    try {
+      show({ positions: [position()] });
+      expect(screen.getByText(/History is not on the site yet/)).toBeTruthy();
+      expect(screen.queryByText(/unavailable right now/)).toBeNull();
+      expect(screen.getByText(/positions and exits above are read from the chain/)).toBeTruthy();
+    } finally {
+      indexer.configured = true;
+    }
+  });
+
   it("keeps close and margin actions with the indexer down", async () => {
     show({ positions: [position()] });
     const card = screen.getByRole("listitem");
@@ -129,6 +142,7 @@ describe("PortfolioView", () => {
     expect(within(card).getByRole("button", { name: "Add margin" })).toBeTruthy();
     expect(within(card).getByRole("button", { name: "Withdraw margin" })).toBeTruthy();
     expect(screen.getByText(/History is unavailable right now/)).toBeTruthy();
+    expect(screen.getByText(/positions and exits above are read from the chain/)).toBeTruthy();
 
     fireEvent.click(within(card).getByRole("button", { name: "Close" }));
     const hint = await screen.findByText(

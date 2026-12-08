@@ -64,8 +64,10 @@ export function PriceChart({ market, adapter }: { market: Address; adapter: Addr
       ) : (
         <>
           <p className={ui.hint}>
-            Candles come from the indexer, which is unavailable right now. Below are this
-            market&rsquo;s latest accepted price updates, read from the chain.
+            {candles.configured
+              ? "Candles come from the indexer, which is unavailable right now."
+              : "Candles are not on the site yet."}{" "}
+            Below are this market&rsquo;s latest accepted price updates, read from the chain.
           </p>
           {updates.isPending ? (
             <p className={ui.hint} role="status">

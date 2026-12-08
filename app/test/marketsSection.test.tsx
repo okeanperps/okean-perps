@@ -12,7 +12,11 @@ type Chain = {
   data: MarketRow[] | undefined;
   refetch: () => Promise<unknown>;
 };
-type Indexer = { byAddress: Map<string, IndexedMarket> | undefined; unavailable: boolean };
+type Indexer = {
+  byAddress: Map<string, IndexedMarket> | undefined;
+  unavailable: boolean;
+  configured?: boolean;
+};
 
 const state: { chain: Chain; indexer: Indexer } = {
   chain: { isPending: true, isError: false, data: undefined, refetch: async () => undefined },
@@ -79,7 +83,10 @@ describe("MarketsSection", () => {
   });
 
   it("shows live figures and marks indexer figures n/a when it is down", () => {
-    show({ data: [marketRow({ tier: "standard", priceStatus: "closeOnly" })] });
+    show(
+      { data: [marketRow({ tier: "standard", priceStatus: "closeOnly" })] },
+      { configured: true },
+    );
     const row = screen.getAllByRole("row")[1]!;
     const cells = within(row);
     expect(cells.getByRole("rowheader").textContent).toMatch(/TKN.*Standard.*Close only/);
@@ -88,12 +95,26 @@ describe("MarketsSection", () => {
     expect(row.textContent).toContain("2,000.00");
     expect(cells.getByRole("meter").getAttribute("aria-valuenow")).toBe("25");
     expect(cells.getAllByText("n/a")).toHaveLength(2);
-    expect(screen.getByText(/indexer, which is unavailable/)).toBeTruthy();
+    expect(
+      screen.getByText(
+        "24 h change and volume come from the indexer, which is unavailable right now. Everything else is read live from Elysium testnet.",
+      ),
+    ).toBeTruthy();
     const sort = screen.getByRole("combobox", { name: "Sort by" });
     expect(within(sort).getByRole("option", { name: "Volume 24 h" })).toHaveProperty(
       "disabled",
       true,
     );
+  });
+
+  it("says 24 h figures are not on the site yet where the network has no indexer", () => {
+    show({ data: [marketRow()] }, { configured: false });
+    expect(
+      screen.getByText(
+        "24 h change and volume are not on the site yet. Everything else is read live from Elysium testnet.",
+      ),
+    ).toBeTruthy();
+    expect(screen.queryByText(/unavailable right now/)).toBeNull();
   });
 
   it("adds 24 h change and volume from the indexer", () => {

@@ -21,7 +21,8 @@ export function useChainMarkets(factory: Address) {
 
 /**
  * 24 h figures from the indexer, keyed by lowercase market address. `unavailable` is true when no
- * indexer is configured or it cannot answer; the market list works without it.
+ * indexer is configured or it cannot answer, `configured` false when none is; the market list
+ * works without it.
  */
 export function useIndexedMarkets() {
   const network = useNetwork().KEY;
@@ -37,6 +38,7 @@ export function useIndexedMarkets() {
   });
   return {
     byAddress: query.data,
+    configured,
     unavailable: !configured || query.isError,
   };
 }

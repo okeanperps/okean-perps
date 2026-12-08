@@ -197,7 +197,9 @@ describe("the quantum account page", () => {
     wallet.connection = { status: "disconnected", address: "" };
     show();
     expect(screen.getByText(QUANTUM_LINE)).toBeTruthy();
-    expect(QUANTUM_LINE).toBe("Your margin can only leave this account with a quantum-safe key.");
+    expect(QUANTUM_LINE).toBe(
+      "Your margin can only leave this account with a quantum-resistant key.",
+    );
     expect(screen.getByText(/It becomes the account’s everyday key/)).toBeTruthy();
     expect(
       screen.getByRole("link", { name: "How quantum accounts work" }).getAttribute("href"),
