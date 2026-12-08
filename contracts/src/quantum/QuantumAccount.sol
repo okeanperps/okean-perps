@@ -24,6 +24,9 @@ contract QuantumAccount is IQuantumAccount {
     uint256 public constant CALL_OVERHEAD = 40_000;
     /// Least signed gas for the last leaf's rotate, which needs well under a third of it.
     uint256 public constant ROTATE_GAS = 100_000;
+    /// Most gas a signature may give its call. A larger amount could never fit a block, so
+    /// its message could never land; execute refuses it before the signature is checked.
+    uint256 public constant MAX_CALL_GAS = 10_000_000;
     /// Most bytes of a call's return data execute hands back.
     uint256 public constant MAX_RETURN = 1024;
 
@@ -42,6 +45,9 @@ contract QuantumAccount is IQuantumAccount {
     uint256 internal _dailyCap;
     uint256 internal _spent;
     mapping(address market => bool) internal _allowed;
+    /// Every root and public seed the account has had: rotate never goes back to one.
+    mapping(bytes32 root => bool) internal _usedRoot;
+    mapping(bytes32 pubSeed => bool) internal _usedPubSeed;
 
     /// @dev Run once, for the implementation, which stays unusable: it is marked set up.
     constructor(IMarketFactory marketFactory_) {
@@ -71,6 +77,8 @@ contract QuantumAccount is IQuantumAccount {
         _everydayKey = everydayKey_;
         _pubSeed = pubSeed_;
         _root = root_;
+        _usedPubSeed[pubSeed_] = true;
+        _usedRoot[root_] = true;
         _dailyCap = dailyCap_;
     }
 
@@ -114,6 +122,8 @@ contract QuantumAccount is IQuantumAccount {
         _checkRotate(newPubSeed, newRoot);
         _pubSeed = newPubSeed;
         _root = newRoot;
+        _usedPubSeed[newPubSeed] = true;
+        _usedRoot[newRoot] = true;
         _nextLeaf = 0;
         emit Rotated(newPubSeed, newRoot);
     }
@@ -231,6 +241,16 @@ contract QuantumAccount is IQuantumAccount {
     }
 
     /// @inheritdoc IQuantumAccount
+    function hadRoot(bytes32 root_) external view returns (bool) {
+        return _usedRoot[root_];
+    }
+
+    /// @inheritdoc IQuantumAccount
+    function hadPubSeed(bytes32 pubSeed_) external view returns (bool) {
+        return _usedPubSeed[pubSeed_];
+    }
+
+    /// @inheritdoc IQuantumAccount
     function digest(uint256 leaf, address target, uint256 value, uint256 gas, bytes calldata data)
         external
         view
@@ -263,6 +283,7 @@ contract QuantumAccount is IQuantumAccount {
         if (pqSig.length != QuantumSignature.ENCODED_LENGTH) revert InvalidSignature();
         uint256 given = QuantumSignature.leafOf(pqSig);
         if (given != leaf) revert WrongLeaf(leaf, given);
+        if (gas > MAX_CALL_GAS) revert CallGasTooHigh(gas, MAX_CALL_GAS);
         if (leaf == LAST_LEAF) _checkLastLeafCall(target, value, data, gas);
         bytes32 d = _digest(leaf, target, value, gas, data);
         if (!QuantumSignature.verify(_pubSeed, _root, leaf, d, pqSig)) revert InvalidSignature();
@@ -282,10 +303,10 @@ contract QuantumAccount is IQuantumAccount {
         _checkRotate(newPubSeed, newRoot);
     }
 
-    /// A new tree: a root, not the current one, under a new public seed. Going back to the
-    /// current tree would make its spent leaves valid again.
+    /// A new tree: a non-zero root and a public seed the account has never had. Going back to
+    /// a tree it had would make that tree's spent leaves valid again.
     function _checkRotate(bytes32 newPubSeed, bytes32 newRoot) internal view {
-        if (newRoot == bytes32(0) || newRoot == _root || newPubSeed == _pubSeed) {
+        if (newRoot == bytes32(0) || _usedRoot[newRoot] || _usedPubSeed[newPubSeed]) {
             revert InvalidRotate();
         }
     }

@@ -91,15 +91,14 @@ contract QuantumAccountTest is QuantumBase {
         assertEq(account.spentToday(), 0);
         assertEq(account.marketFactory(), address(factory));
         assertEq(account.marginToken(), address(usdc));
-        assertEq(
-            address(account),
-            qFactory.predictAddress(everydayKey, signer.pubSeed(), signer.root(), CAP)
-        );
+        assertEq(address(account), qFactory.predictAddress(signer.pubSeed(), signer.root()));
+        assertTrue(account.hadRoot(signer.root()));
+        assertTrue(account.hadPubSeed(signer.pubSeed()));
     }
 
     function test_CreateAccountEmitsAndIsIdempotent() public {
         bytes32 r = keccak256("root");
-        address predicted = qFactory.predictAddress(stranger, bytes32(0), r, 1);
+        address predicted = qFactory.predictAddress(bytes32(0), r);
         vm.expectEmit(address(qFactory));
         emit QuantumAccountFactory.AccountCreated(predicted, stranger, bytes32(0), r, 1);
         assertEq(qFactory.createAccount(stranger, bytes32(0), r, 1), predicted);
@@ -109,16 +108,45 @@ contract QuantumAccountTest is QuantumBase {
         assertEq(QuantumAccount(payable(predicted)).dailyCap(), 1);
     }
 
-    function testFuzz_EverySettingChangesTheAddress(uint8 which) public view {
-        address a = qFactory.predictAddress(everydayKey, bytes32("p"), bytes32("r"), 1);
-        which %= 4;
-        address b = qFactory.predictAddress(
-            which == 0 ? stranger : everydayKey,
-            which == 1 ? bytes32("q") : bytes32("p"),
-            which == 2 ? bytes32("s") : bytes32("r"),
-            which == 3 ? 2 : 1
+    /// N1: a tree backs exactly one account. Creating it again with another everyday key or
+    /// cap returns the same account, unchanged, and emits nothing.
+    function testFuzz_OneTreeOneAccount(address otherKey, uint256 otherCap) public {
+        vm.assume(otherKey != everydayKey && otherCap != CAP);
+        vm.recordLogs();
+        vm.prank(stranger);
+        address again = qFactory.createAccount(otherKey, signer.pubSeed(), signer.root(), otherCap);
+        assertEq(again, address(account));
+        assertEq(vm.getRecordedLogs().length, 0);
+        assertEq(account.everydayKey(), everydayKey);
+        assertEq(account.dailyCap(), CAP);
+        assertEq(account.nextLeaf(), 0);
+    }
+
+    /// Only the tree decides the address: the public seed and the root each change it.
+    function testFuzz_TreeDecidesTheAddress(bytes32 p, bytes32 r, bytes32 q) public view {
+        vm.assume(p != q && r != q);
+        address a = qFactory.predictAddress(p, r);
+        assertTrue(a != qFactory.predictAddress(q, r));
+        assertTrue(a != qFactory.predictAddress(p, q));
+    }
+
+    /// Whoever creates a user's account first can only choose its everyday key and cap: the
+    /// key can use no market until the account allows one through execute.
+    function test_FirstCreatorGainsNothing() public {
+        OqaSigner userTree = newSigner("user");
+        address attacker = makeAddr("attacker");
+        QuantumAccount taken = QuantumAccount(
+            payable(qFactory.createAccount(attacker, userTree.pubSeed(), userTree.root(), 1e30))
         );
-        assertTrue(a != b);
+        assertEq(address(taken), qFactory.predictAddress(userTree.pubSeed(), userTree.root()));
+        deal(address(usdc), address(taken), 1000e6);
+        vm.startPrank(attacker);
+        vm.expectRevert(
+            abi.encodeWithSelector(IQuantumAccount.MarketNotAllowed.selector, address(markets[0]))
+        );
+        taken.everyday(address(usdc), abi.encodeCall(IERC20.approve, (address(markets[0]), 1)));
+        vm.stopPrank();
+        assertEq(usdc.balanceOf(address(taken)), 1000e6);
     }
 
     function test_ZeroRootRefused() public {
@@ -197,9 +225,10 @@ contract QuantumAccountTest is QuantumBase {
 
     function test_SignatureForAnotherAccountOrChainRefused() public {
         bytes memory data = abi.encodeCall(IERC20.transfer, (stranger, 1));
-        // A second account on the same tree, with another cap.
+        // The same tree's account under a second factory.
+        QuantumAccountFactory otherFactory = new QuantumAccountFactory(factory);
         QuantumAccount twin = QuantumAccount(
-            payable(qFactory.createAccount(everydayKey, signer.pubSeed(), signer.root(), 1))
+            payable(otherFactory.createAccount(everydayKey, signer.pubSeed(), signer.root(), CAP))
         );
         bytes memory forTwin = signer.sign(0, twin.digest(0, address(usdc), 0, GAS, data));
         vm.expectRevert(IQuantumAccount.InvalidSignature.selector);
@@ -323,6 +352,29 @@ contract QuantumAccountTest is QuantumBase {
         assertEq(account.nextLeaf(), 1);
     }
 
+    /// N2: a signed gas above MAX_CALL_GAS could never fit a block. It is refused with its
+    /// own error before the signature is checked, the leaf unspent, overflow included.
+    function testFuzz_GasAboveTheCeilingRefused(uint256 gas) public {
+        uint256 max = account.MAX_CALL_GAS();
+        gas = bound(gas, max + 1, type(uint256).max);
+        bytes memory pqSig = signedWith(signer, address(usdc), 0, gas, "");
+        vm.expectRevert(abi.encodeWithSelector(IQuantumAccount.CallGasTooHigh.selector, gas, max));
+        account.execute(address(usdc), 0, "", gas, pqSig);
+        assertEq(account.nextLeaf(), 0);
+    }
+
+    /// N2: a message signed with exactly MAX_CALL_GAS lands, and its target gets all of it.
+    function test_CeilingGasLands() public {
+        GasProbe probe = new GasProbe();
+        uint256 max = account.MAX_CALL_GAS();
+        bytes memory data = abi.encodeCall(GasProbe.probe, ());
+        bytes memory pqSig = signedWith(signer, address(probe), 0, max, data);
+        (bool ok,) = account.execute{gas: 11_000_000}(address(probe), 0, data, max, pqSig);
+        assertTrue(ok);
+        assertGe(probe.arrived(), max - 200);
+        assertEq(account.nextLeaf(), 1);
+    }
+
     function testFuzz_SignatureBindsTheGas(uint256 gas) public {
         vm.assume(gas != GAS);
         gas = bound(gas, 0, 5_000_000);
@@ -436,6 +488,47 @@ contract QuantumAccountTest is QuantumBase {
         vm.expectRevert(IQuantumAccount.InvalidRotate.selector);
         vm.prank(address(account));
         account.rotate(seed0, nextRoot);
+    }
+
+    /// N5: the account never goes back to any tree it has had: not its root, not its public
+    /// seed, however many rotations ago.
+    function test_RotateNeverReturnsToAnEarlierTree() public {
+        OqaSigner b = newSigner("b");
+        OqaSigner c = newSigner("c");
+        bytes32 rootA = signer.root();
+        bytes32 seedA = signer.pubSeed();
+        // A -> B -> C, as the account's own signer would.
+        vm.startPrank(address(account));
+        account.rotate(b.pubSeed(), b.root());
+        account.rotate(c.pubSeed(), c.root());
+        assertTrue(account.hadRoot(rootA) && account.hadRoot(b.root()) && account.hadRoot(c.root()));
+        assertTrue(account.hadPubSeed(seedA) && account.hadPubSeed(b.pubSeed()));
+        bytes32 fresh = keccak256("fresh");
+        bytes32[2][4] memory bad =
+            [[seedA, rootA], [b.pubSeed(), b.root()], [fresh, rootA], [seedA, fresh]];
+        for (uint256 i; i < 4; ++i) {
+            vm.expectRevert(IQuantumAccount.InvalidRotate.selector);
+            account.rotate(bad[i][0], bad[i][1]);
+        }
+        vm.stopPrank();
+        assertEq(account.root(), c.root());
+    }
+
+    /// N5 at the last leaf: a rotate back to an earlier tree is refused before the signature,
+    /// with the leaf unspent.
+    function test_LastLeafRefusesAnEarlierTree() public {
+        OqaSigner b = newSigner("b");
+        bytes32 rootA = signer.root();
+        bytes32 seedA = signer.pubSeed();
+        (bytes32 seedB, bytes32 rootB) = (b.pubSeed(), b.root());
+        vm.prank(address(account));
+        account.rotate(seedB, rootB);
+        setNextLeaf(1023);
+        bytes memory back = abi.encodeCall(QuantumAccount.rotate, (seedA, rootA));
+        bytes memory pqSig = b.sign(1023, account.digest(1023, address(account), 0, GAS, back));
+        vm.expectRevert(IQuantumAccount.InvalidRotate.selector);
+        account.execute(address(account), 0, back, GAS, pqSig);
+        assertEq(account.nextLeaf(), 1023);
     }
 
     /// The last leaf makes only a plain rotate that cannot fail. Everything else is refused
@@ -728,9 +821,12 @@ contract QuantumAccountTest is QuantumBase {
     /// factory is one of these.
     function test_Surface() public view {
         string[] memory accountFns = _methods("QuantumAccount");
-        string[21] memory allowed = [
+        string[24] memory allowed = [
             "CALL_OVERHEAD()",
+            "MAX_CALL_GAS()",
             "MAX_RETURN()",
+            "hadPubSeed(bytes32)",
+            "hadRoot(bytes32)",
             "ROTATE_GAS()",
             "allowMarket(address)",
             "disallowMarket(address)",
@@ -751,10 +847,10 @@ contract QuantumAccountTest is QuantumBase {
             "setEverydayKey(address)",
             "spentToday()"
         ];
-        assertEq(accountFns.length, 21);
+        assertEq(accountFns.length, 24);
         for (uint256 i; i < accountFns.length; ++i) {
             bool found;
-            for (uint256 k; k < 21; ++k) {
+            for (uint256 k; k < 24; ++k) {
                 if (keccak256(bytes(accountFns[i])) == keccak256(bytes(allowed[k]))) found = true;
             }
             assertTrue(found, accountFns[i]);
@@ -764,7 +860,7 @@ contract QuantumAccountTest is QuantumBase {
         assertEq(factoryFns[0], "createAccount(address,bytes32,bytes32,uint256)");
         assertEq(factoryFns[1], "implementation()");
         assertEq(factoryFns[2], "marketFactory()");
-        assertEq(factoryFns[3], "predictAddress(address,bytes32,bytes32,uint256)");
+        assertEq(factoryFns[3], "predictAddress(bytes32,bytes32)");
     }
 
     function _methods(string memory name) internal view returns (string[] memory) {

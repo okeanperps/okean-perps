@@ -29,6 +29,7 @@ interface IQuantumAccount {
     error NotEnoughGas();
     error RotateFailed();
     error InvalidRotate();
+    error CallGasTooHigh(uint256 gas, uint256 max);
     error MarketNotAllowed(address market);
     error OnlySelf(address caller);
     error NotEverydayKey(address caller);
@@ -54,7 +55,8 @@ interface IQuantumAccount {
     ///         bytes32[10] authPath). Anyone may submit it. Before the call, the transaction must
     ///         have at least gas * 64 / 63 + CALL_OVERHEAD left, or it reverts with NotEnoughGas
     ///         and the same signature can be sent again with more; so no submitter can starve
-    ///         the call. Once the call is made the key is spent, whether the call succeeds or
+    ///         the call. A gas above MAX_CALL_GAS is refused with CallGasTooHigh before the
+    ///         signature is checked. Once the call is made the key is spent, whether the call succeeds or
     ///         not. Leaf 1023 may only make a plain rotate on the account itself (no value,
     ///         exactly the rotate calldata, arguments rotate accepts, gas of at least
     ///         ROTATE_GAS); anything else is refused before the signature is checked.
@@ -77,7 +79,7 @@ interface IQuantumAccount {
     function everyday(address target, bytes calldata data) external returns (bytes memory result);
 
     /// @notice Installs a new tree and starts again at leaf 0. Only through execute. Refuses a
-    ///         zero root, the current root and the current public seed.
+    ///         zero root, and any root or public seed the account has ever had.
     function rotate(bytes32 newPubSeed, bytes32 newRoot) external;
 
     /// @notice Replaces the everyday key; zero leaves none. Only through execute.
@@ -95,6 +97,12 @@ interface IQuantumAccount {
 
     /// @notice Whether the everyday key may use `market`.
     function isMarketAllowed(address market) external view returns (bool);
+
+    /// @notice Whether the account has ever had `root`, the current one included.
+    function hadRoot(bytes32 root) external view returns (bool);
+
+    /// @notice Whether the account has ever had `pubSeed`, the current one included.
+    function hadPubSeed(bytes32 pubSeed) external view returns (bool);
 
     /// @notice The leaf the next signature must use.
     function nextLeaf() external view returns (uint256);
