@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { generatePrivateKey, privateKeyToAddress } from "viem/accounts";
 import { describe, expect, it } from "vitest";
 import { parseDeployments } from "@/lib/deployments";
@@ -86,6 +88,33 @@ describe("parseDeployments", () => {
       parseDeployments({ ...file, contracts: { ...file.contracts, Deployer: randomAddress() } }),
     ).toThrow(/Deployer/);
     expect(() => parseDeployments({ ...file, keeper: randomAddress() })).toThrow(/keeper/);
+  });
+
+  it("accepts an optional quantum account factory and checksums it", () => {
+    const file = validFile();
+    expect(parseDeployments(file).contracts.QuantumAccountFactory).toBeUndefined();
+    const factory = randomAddress();
+    const parsed = parseDeployments({
+      ...file,
+      contracts: { ...file.contracts, QuantumAccountFactory: factory.toLowerCase() },
+    });
+    expect(parsed.contracts.QuantumAccountFactory).toBe(factory);
+    expect(() =>
+      parseDeployments({
+        ...file,
+        contracts: { ...file.contracts, QuantumAccountFactory: "0x12" },
+      }),
+    ).toThrow(/QuantumAccountFactory/);
+  });
+
+  it.each([
+    ["99801", "elysium-testnet"],
+    ["46630", "robinhood-demo"],
+  ] as const)("accepts the repository's deployments/%s.json", (chainId, network) => {
+    const json: unknown = JSON.parse(
+      readFileSync(resolve(import.meta.dirname, `../../deployments/${chainId}.json`), "utf8"),
+    );
+    expect(parseDeployments(json, network).chainId).toBe(Number(chainId));
   });
 
   it("rejects a negative deploy block", () => {

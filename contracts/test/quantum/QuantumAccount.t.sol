@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity 0.8.28;
 
+import {Vm} from "forge-std/Vm.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {IMarketFactory} from "../../src/factory/IMarketFactory.sol";
 import {IPerpMarket} from "../../src/market/IPerpMarket.sol";
@@ -99,6 +100,9 @@ contract QuantumAccountTest is QuantumBase {
     function test_CreateAccountEmitsAndIsIdempotent() public {
         bytes32 r = keccak256("root");
         address predicted = qFactory.predictAddress(bytes32(0), r);
+        // The new account records its starting cap, then the factory every setting.
+        vm.expectEmit(predicted);
+        emit IQuantumAccount.DailyCapChanged(1);
         vm.expectEmit(address(qFactory));
         emit QuantumAccountFactory.AccountCreated(predicted, stranger, bytes32(0), r, 1);
         assertEq(qFactory.createAccount(stranger, bytes32(0), r, 1), predicted);
@@ -415,8 +419,15 @@ contract QuantumAccountTest is QuantumBase {
     }
 
     function test_SetEverydayKeyAndCap() public {
+        vm.recordLogs();
         exec(address(account), 0, abi.encodeCall(QuantumAccount.setEverydayKey, (stranger)));
         assertEq(account.everydayKey(), stranger);
+        // The new key is an indexed topic, so it can be looked up by address.
+        Vm.Log[] memory logs = vm.getRecordedLogs();
+        assertEq(logs[0].emitter, address(account));
+        assertEq(logs[0].topics.length, 2);
+        assertEq(logs[0].topics[0], IQuantumAccount.EverydayKeyChanged.selector);
+        assertEq(logs[0].topics[1], bytes32(uint256(uint160(stranger))));
         exec(address(account), 0, abi.encodeCall(QuantumAccount.setDailyCap, (5)));
         assertEq(account.dailyCap(), 5);
         vm.expectRevert(

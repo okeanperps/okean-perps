@@ -73,13 +73,17 @@ contract QuantumAccount is IQuantumAccount {
         if (_initialized) revert AlreadyInitialized();
         if (root_ == bytes32(0)) revert ZeroRoot();
         _initialized = true;
+        // Zero is allowed: an account with no everyday access.
+        // slither-disable-start missing-zero-check
         // forge-lint: disable-next-line(missing-events-access-control)
         _everydayKey = everydayKey_;
+        // slither-disable-end missing-zero-check
         _pubSeed = pubSeed_;
         _root = root_;
         _usedPubSeed[pubSeed_] = true;
         _usedRoot[root_] = true;
         _dailyCap = dailyCap_;
+        emit DailyCapChanged(dailyCap_);
     }
 
     receive() external payable {}
@@ -132,6 +136,7 @@ contract QuantumAccount is IQuantumAccount {
     /// @dev Zero is allowed: it removes everyday access.
     // forge-lint: disable-next-line(missing-zero-check)
     function setEverydayKey(address newEverydayKey) external onlySelf {
+        // slither-disable-next-line missing-zero-check
         _everydayKey = newEverydayKey;
         emit EverydayKeyChanged(newEverydayKey);
     }
@@ -198,14 +203,22 @@ contract QuantumAccount is IQuantumAccount {
             }
         }
         bool ok;
+        // The target is an allowed market of the configured factory or the margin token, and the
+        // selector and calldata length were checked above.
+        // slither-disable-next-line low-level-calls
         (ok, result) = target.call(data);
         if (!ok) {
+            // Passes the call's revert data on unchanged.
+            // slither-disable-next-line assembly
             assembly ("memory-safe") {
                 revert(add(result, 32), mload(result))
             }
         }
+        // The event reports a call that succeeded, so it follows the call.
+        // slither-disable-start reentrancy-events
         // forge-lint: disable-next-line(reentrancy-events)
         emit EverydayCall(target, selector, counted);
+        // slither-disable-end reentrancy-events
     }
 
     // ------------------------------------------------------------------ views
@@ -231,8 +244,12 @@ contract QuantumAccount is IQuantumAccount {
     }
 
     function spentToday() public view returns (uint256) {
+        // Compares UTC day numbers, not timestamps: a validator's leeway moves the reset by
+        // seconds at most, and the equality only tells whether _spent belongs to today.
+        // slither-disable-start incorrect-equality,timestamp
         // forge-lint: disable-next-line(block-timestamp)
         return _spentDay == _today() ? _spent : 0;
+        // slither-disable-end incorrect-equality,timestamp
     }
 
     /// @inheritdoc IQuantumAccount
@@ -336,6 +353,8 @@ contract QuantumAccount is IQuantumAccount {
         internal
         returns (bool ok)
     {
+        // A call that copies no return data, which Solidity's call always does in full.
+        // slither-disable-next-line assembly
         assembly ("memory-safe") {
             ok := call(callGas, target, value, add(callData, 32), mload(callData), 0, 0)
         }
@@ -343,6 +362,8 @@ contract QuantumAccount is IQuantumAccount {
 
     /// The last call's return data, cut to MAX_RETURN bytes, so a target cannot make execute
     /// run out of gas after the call by returning a flood of data.
+    // Reads the size and copies a bounded part, which Solidity cannot do without copying all.
+    // slither-disable-start assembly
     function _returnData() internal pure returns (bytes memory result) {
         uint256 length;
         assembly ("memory-safe") {
@@ -354,6 +375,7 @@ contract QuantumAccount is IQuantumAccount {
             returndatacopy(add(result, 32), 0, length)
         }
     }
+    // slither-disable-end assembly
 
     function _requireAllowed(address market) internal view {
         if (!_allowed[market]) revert MarketNotAllowed(market);

@@ -53,6 +53,8 @@ export function deploymentsSchema(network: NetworkKey) {
           TestUSDC: address.optional(),
           TestUSDG: address.optional(),
           TestTokenLauncher: address.optional(),
+          /** The quantum account factory, on the chains that have one (the testnets for now). */
+          QuantumAccountFactory: address.optional(),
         })
         .strict(),
       external: z

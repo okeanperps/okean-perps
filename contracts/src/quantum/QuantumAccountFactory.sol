@@ -43,11 +43,13 @@ contract QuantumAccountFactory {
         bytes32 salt = _salt(pubSeed, root);
         account = Clones.predictDeterministicAddress(address(implementation), salt);
         if (account.code.length != 0) return account;
-        Clones.cloneDeterministic(address(implementation), salt);
+        account = Clones.cloneDeterministic(address(implementation), salt);
         QuantumAccount(payable(account)).initialize(everydayKey, pubSeed, root, dailyCap);
         // The only calls before it are to the new clone, whose code is ours.
+        // slither-disable-start reentrancy-events
         // forge-lint: disable-next-line(reentrancy-events)
         emit AccountCreated(account, everydayKey, pubSeed, root, dailyCap);
+        // slither-disable-end reentrancy-events
     }
 
     /// @notice The address of the account for the tree (`pubSeed`, `root`).

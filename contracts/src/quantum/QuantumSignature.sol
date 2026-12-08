@@ -67,6 +67,9 @@ library QuantumSignature {
         uint256 fTag = F_TAG;
         uint256 leafTag = LEAF_TAG;
         uint256 nodeTag = NODE_TAG;
+        // Hashes in scratch buffers: the 67 chains and 10 tree levels cost too much gas through
+        // abi.encodePacked, which allocates on every step.
+        // slither-disable-next-line assembly
         assembly ("memory-safe") {
             // Two buffers past the free memory pointer, never allocated: f for chain steps and
             // nodes (107 bytes), pk for the leaf (2186 bytes).

@@ -43,7 +43,7 @@ interface IQuantumAccount {
     /// The everyday key called `selector` on `target`; `counted` went against the daily cap.
     event EverydayCall(address indexed target, bytes4 selector, uint256 counted);
     event Rotated(bytes32 pubSeed, bytes32 root);
-    event EverydayKeyChanged(address everydayKey);
+    event EverydayKeyChanged(address indexed everydayKey);
     event DailyCapChanged(uint256 dailyCap);
     event MarketAllowed(address indexed market);
     event MarketDisallowed(address indexed market);
@@ -98,11 +98,11 @@ interface IQuantumAccount {
     /// @notice Whether the everyday key may use `market`.
     function isMarketAllowed(address market) external view returns (bool);
 
-    /// @notice Whether the account has ever had `root`, the current one included.
-    function hadRoot(bytes32 root) external view returns (bool);
+    /// @notice Whether the account has ever had `root_`, the current one included.
+    function hadRoot(bytes32 root_) external view returns (bool);
 
-    /// @notice Whether the account has ever had `pubSeed`, the current one included.
-    function hadPubSeed(bytes32 pubSeed) external view returns (bool);
+    /// @notice Whether the account has ever had `pubSeed_`, the current one included.
+    function hadPubSeed(bytes32 pubSeed_) external view returns (bool);
 
     /// @notice The leaf the next signature must use.
     function nextLeaf() external view returns (uint256);
