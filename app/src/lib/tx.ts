@@ -2,7 +2,14 @@
  * Writes from the connected wallet. Every write is simulated first, so a transaction that would
  * revert is explained before the wallet is asked to sign.
  */
-import { maxUint256, type Address, type Hash, type PublicClient } from "viem";
+import {
+  encodeFunctionData,
+  maxUint256,
+  type Address,
+  type Hash,
+  type Hex,
+  type PublicClient,
+} from "viem";
 import {
   marketFactoryAbi,
   perpMarketAbi,
@@ -10,6 +17,9 @@ import {
   testUsdcAbi,
 } from "@/generated/abis";
 import { currentMarginToken, MARGIN_DECIMALS, supportedMarginToken } from "./marginToken";
+import { writeWithGasRoom } from "./gasRoom";
+import { quantumAccountAbi } from "./quantumAbi";
+import { tradingThrough } from "./quantumAccount";
 import { selectedNetwork } from "./selectedNetwork";
 import { loadWallet } from "./walletLoader";
 
@@ -45,10 +55,38 @@ function writeChain(): number {
   return selectedNetwork().CHAIN_ID;
 }
 
+/** The account's functions, plus the market's and token's errors so a refused inner call decodes. */
+const everydayAbi = [...quantumAccountAbi, ...marketAbi.filter((item) => item.type === "error")];
+
+/**
+ * Sends `data` to `target` through quantum account `account`, signed by the wallet as its everyday
+ * key. The account allows only Okean market calls and the margin token's approval of a market.
+ */
+async function everyday(account: Address, target: Address, data: Hex): Promise<Hash> {
+  const wallet = await loadWallet();
+  const { request } = await wallet.core.simulateContract(wallet.config, {
+    chainId: writeChain(),
+    address: account,
+    abi: everydayAbi,
+    functionName: "everyday",
+    args: [target, data],
+  });
+  return writeWithGasRoom(wallet, request);
+}
+
 /** Most a close may fill worse than its simulated price, in basis points. */
 export const CLOSE_SLIPPAGE_BPS = 100n;
 
 export async function approveUsdc(usdc: Address, spender: Address, amount: bigint): Promise<Hash> {
+  const through = tradingThrough();
+  if (through !== null) {
+    const data = encodeFunctionData({
+      abi: testUsdcAbi,
+      functionName: "approve",
+      args: [spender, amount],
+    });
+    return everyday(through, usdc, data);
+  }
   const { config, core } = await loadWallet();
   const { request } = await core.simulateContract(config, {
     chainId: writeChain(),
@@ -61,6 +99,15 @@ export async function approveUsdc(usdc: Address, spender: Address, amount: bigin
 }
 
 export async function depositMargin(market: Address, amount: bigint): Promise<Hash> {
+  const through = tradingThrough();
+  if (through !== null) {
+    const data = encodeFunctionData({
+      abi: marketAbi,
+      functionName: "depositMargin",
+      args: [amount],
+    });
+    return everyday(through, market, data);
+  }
   const { config, core } = await loadWallet();
   const { request } = await core.simulateContract(config, {
     chainId: writeChain(),
@@ -73,6 +120,15 @@ export async function depositMargin(market: Address, amount: bigint): Promise<Ha
 }
 
 export async function withdrawMargin(market: Address, amount: bigint): Promise<Hash> {
+  const through = tradingThrough();
+  if (through !== null) {
+    const data = encodeFunctionData({
+      abi: marketAbi,
+      functionName: "withdrawMargin",
+      args: [amount],
+    });
+    return everyday(through, market, data);
+  }
   const { config, core } = await loadWallet();
   const { request } = await core.simulateContract(config, {
     chainId: writeChain(),
@@ -85,6 +141,11 @@ export async function withdrawMargin(market: Address, amount: bigint): Promise<H
 }
 
 export async function closePosition(market: Address, limitPrice: bigint): Promise<Hash> {
+  const through = tradingThrough();
+  if (through !== null) {
+    const data = encodeFunctionData({ abi: marketAbi, functionName: "close", args: [limitPrice] });
+    return everyday(through, market, data);
+  }
   const { config, core } = await loadWallet();
   const { request } = await core.simulateContract(config, {
     chainId: writeChain(),
@@ -194,6 +255,15 @@ export async function closeExpired(market: Address, account: Address): Promise<H
 
 /** Opens, adds to, reduces or flips a position by `sizeDelta` (signed, 18 decimals). */
 export async function openTrade(market: Address, sizeDelta: bigint, limit: bigint): Promise<Hash> {
+  const through = tradingThrough();
+  if (through !== null) {
+    const data = encodeFunctionData({
+      abi: marketAbi,
+      functionName: "trade",
+      args: [sizeDelta, limit],
+    });
+    return everyday(through, market, data);
+  }
   const { config, core } = await loadWallet();
   const { request } = await core.simulateContract(config, {
     chainId: writeChain(),

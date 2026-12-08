@@ -7,6 +7,7 @@ import { useUsdcAddress } from "@/hooks/useAccount";
 import { useChainMarkets } from "@/hooks/useMarkets";
 import { useNow } from "@/hooks/useNow";
 import { useTradeAccount, useTradeMarket } from "@/hooks/useTrade";
+import { useMarketAllowed, useTradingThrough, useWalletQuantumAccount } from "@/hooks/useQuantum";
 import { useConnection } from "@/hooks/useWallet";
 import { formatPrice, shortAddress } from "@/lib/format";
 import { LaunchablePoolsSlot } from "./LaunchablePoolsSlot";
@@ -27,6 +28,7 @@ import { useNetwork } from "@/hooks/useNetwork";
 import type { MarketRow } from "@/lib/markets";
 import { DEMO_NETWORK_KEYS, demoLink } from "@/lib/network";
 import { DemoMarkets } from "./DemoMarkets";
+import { AllowMarket, TradeFrom } from "./TradeFrom";
 
 /**
  * The markets page: one market to trade with `?market=`, or the list to pick from without it. A preview build has
@@ -205,7 +207,16 @@ function MarketPicker({ factory }: { factory: Address }) {
 
 function TradeMarketView({ factory, market }: { factory: Address; market: Address }) {
   const connection = useConnection();
-  const account = connection.status === "connected" ? connection.address : undefined;
+  const wallet = connection.status === "connected" ? connection.address : undefined;
+  // On a test network the wallet may trade through its quantum account instead.
+  const quantum = useWalletQuantumAccount(useNetwork().IS_TESTNET ? wallet : undefined);
+  const through = useTradingThrough();
+  const onAccount = wallet !== undefined && through !== null && through === quantum;
+  const account = onAccount ? through : wallet;
+  // The everyday key trades only markets the account allows; until then the step to allow it
+  // takes the order form's place.
+  const allowed = useMarketAllowed(onAccount ? through : null, market);
+  const needsAllow = onAccount && allowed.data === false;
   const state = useTradeMarket(factory, market);
   const mine = useTradeAccount(state.data, account);
   const usdc = useUsdcAddress(factory);
@@ -295,13 +306,17 @@ function TradeMarketView({ factory, market }: { factory: Address; market: Addres
           <RecentTrades market={m.info.address} />
         </div>
         <div className={styles.side}>
-          <OrderPanel
-            market={m}
-            account={account}
-            position={position}
-            backer={mine.data?.backer ?? false}
-            usdc={usdc.data}
-          />
+          <TradeFrom quantum={quantum} />
+          {needsAllow && through !== null && <AllowMarket account={through} market={market} />}
+          {!needsAllow && (
+            <OrderPanel
+              market={m}
+              account={account}
+              position={position}
+              backer={mine.data?.backer ?? false}
+              usdc={usdc.data}
+            />
+          )}
           <section aria-labelledby="position-title" className={styles.panel}>
             <h2 id="position-title">Your position</h2>
             {!account ? (

@@ -20,6 +20,7 @@ vi.mock("next/navigation", () => ({
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import DocsPage from "@/app/docs/page";
+import QuantumPage from "@/app/quantum/page";
 import HomePage from "@/app/page";
 import LaunchPage from "@/app/launch/page";
 import PortfolioPage from "@/app/portfolio/page";
@@ -169,6 +170,7 @@ describe("mainnet build", () => {
     ["portfolio", () => <PortfolioPage />],
     ["launch", () => <LaunchPage />],
     ["docs", () => <DocsPage />],
+    ["quantum account", () => <QuantumPage />],
   ])("shows no testnet copy on the %s page, and never mentions audits", async (_name, page) => {
     show(page());
     await screen.findByRole("button", { name: "Connect wallet" });

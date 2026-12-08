@@ -59,7 +59,8 @@ Contract addresses come from `deployments/99801.json` (testnet), and from
 The build reads each and the app checks it against the schema in `src/lib/deployments.ts`,
 including its chain ID; a malformed file fails the build. `TestUSDC`, `TestTokenLauncher`,
 `UniswapV3SwapRouter` and `WrappedHYPE` are required on testnet only: the mainnet files list just
-`MarketFactory`, `MarketDeployer` and `UniswapV3Factory`.
+`MarketFactory`, `MarketDeployer` and `UniswapV3Factory`. A test network's file may also list
+`QuantumAccountFactory`; a mainnet file that does fails the build.
 
 Without a network's file the app builds that network as a preview: every page shows its full
 layout with empty states saying what will appear once the deployment is live, reads nothing from
@@ -86,6 +87,52 @@ its trade and vault pages read and write on that testnet, for that page only, an
 wallet to switch to it. The network switch never offers the testnets, and the Markets and trade
 pages name them by their chain and "demo" only. The docs' Demo markets section gives each
 testnet's chain ID, RPC and contracts, the faucet and how to launch a test token.
+
+### Quantum accounts
+
+On the test networks (the demo networks of a mainnet build, Elysium testnet in a testnet build)
+`/quantum` opens a quantum account: a contract that holds the margin token for trading, from which
+margin can only leave with a hash-based signature (OQA1 rev 4). Without a network's
+`QuantumAccountFactory` the page says it opens once deployed. A mainnet build's page without
+`?chain=` lists the demo networks.
+
+Signing, the pending store, the key tree cache and the lock across tabs come from the TypeScript
+SDK's quantum helpers, copied into `src/lib/oqa1` until the app depends on the published package,
+and checked against the shared `oqa1-vectors.json` (`test/fixtures`).
+
+- **Creating:** the browser makes a 32-byte master secret, derives this chain's first key tree from
+  it and builds its 1,024 one-time keys, with a progress bar. The secret is shown once, with a
+  backup file to download, and is never sent or kept. The connected wallet becomes the everyday
+  key, and the visitor sets the daily deposit limit.
+- **Trading:** on a market's page, "Trade from: Quantum account" sends the order form's and the
+  position card's writes through the account's `everyday(target, data)`, signed by the wallet.
+  A market the account does not allow yet shows "Allow this market" instead of the order form: an
+  `allowMarket` call signed with the secret.
+- **Withdrawing:** the visitor loads the secret or the backup file; the SDK reads the account's
+  `nextLeaf`, reserves that key for the margin token's transfer to the wallet, checks it (the
+  transfer is run alone from the account, without any signature), then signs, stores and sends it.
+- **Gas:** calls made through `everyday` are sent with a quarter more gas than estimated, as the
+  call inside gets only 63/64 of what is left. A signed call carries its own inner gas.
+
+What the browser keeps, all public: the account's address and the everyday key and daily limit it
+was asked to be made with, each tree's public part, and each key's reserved call and signed message
+until it lands, in IndexedDB. The SDK's helpers hold a lock shared by the browser's tabs
+(`navigator.locks`) while they read the next key, sign, store and send; a browser without it, or
+without IndexedDB, signs nothing. While the account's next key has a stored message, only that
+exact message is sent again; a call reserved and not signed (the page closed before signing) is
+only finished, with the secret. A signed call counts as done only when the account's `Executed` log
+reports the call inside succeeded. The page shows the last key used and asks visitors to sign from
+one browser at a time. The last key is kept for moving the account to a new tree: the account page offers
+that move at any time through the SDK's `rotateQuantumAccount`, warns from key 900, and at the last
+key offers nothing else. The new tree comes from the same master secret. The account's address
+follows from its first tree's public seed and root alone (`predictAddress(pubSeed, root)`) and is
+shown only once the account exists. Whoever creates the account first sets its everyday key and
+daily limit: if they differ from what was asked, the page offers only a signed `setEverydayKey` and
+`setDailyCap` to set it as asked, or a signed withdrawal of everything, and trading from it stays
+closed until it matches.
+
+The account's ABI is written out in `src/lib/quantumAbi.ts` until the account contracts are built in
+`contracts/`, when the generated ABI replaces it.
 
 ### Pools that can become markets
 
@@ -150,6 +197,7 @@ and accessibility scores of at least 90.
 | `/vault`       | Every market's vault; `?market=0x…` shows one with its capital, insurance, share value, deposit and withdrawal                                                                                |
 | `/portfolio`   | An account's positions, margin and vault shares in every market; `?account=0x…` views any address read only                                                                                   |
 | `/launch`      | Find a token's margin-token pool (`?token=` or `?pool=`), register it, wait for a tier and launch a market                                                                                    |
+| `/quantum`     | Test networks only: create a quantum account, deposit to it, and withdraw from it with its master secret (`?chain=` on a mainnet build)                                                       |
 | `/test-tokens` | Testnet only: the test USDC faucet and the one-click test token launcher                                                                                                                      |
 
 Every page opens in the light theme; the switch in the header moves to dark and the choice is kept

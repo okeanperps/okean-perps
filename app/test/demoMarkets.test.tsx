@@ -249,7 +249,7 @@ describe("the Markets page with demo markets", () => {
       within(section)
         .queryAllByRole("link")
         .map((l) => l.textContent),
-    ).toEqual(["How demo markets work"]);
+    ).toEqual(["How demo markets work", "Trade them from a quantum account"]);
     // No empty box for the network's own markets, and no section for them until one exists.
     expect(screen.queryByText(/No markets yet/)).toBeNull();
     expect(screen.queryByRole("region", { name: /Markets on/ })).toBeNull();

@@ -2,7 +2,7 @@
 
 import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useState } from "react";
-import type { Hash } from "viem";
+import type { Hash, TransactionReceipt } from "viem";
 import { describeError } from "@/lib/errors";
 import { selectedNetwork } from "@/lib/selectedNetwork";
 import { loadWallet } from "@/lib/walletLoader";
@@ -12,6 +12,11 @@ export interface TxStep {
   label: string;
   /** Simulates and sends the transaction, returning its hash. */
   send: () => Promise<Hash>;
+  /**
+   * Checks what the transaction did once it is in a block, throwing if it did not do what the
+   * step is for: a call that succeeds can still report that the call inside it failed.
+   */
+  check?: (receipt: TransactionReceipt) => void;
 }
 
 export type TxState =
@@ -40,6 +45,7 @@ export function useTransaction() {
           if (receipt.status !== "success") {
             throw new Error(`${step.label} did not go through on chain.`);
           }
+          step.check?.(receipt as TransactionReceipt);
         }
         setState({ status: "done" });
         return true;

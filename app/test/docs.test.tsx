@@ -55,6 +55,7 @@ const SECTION_TITLES = [
   "The two tiers",
   "Wind-down",
   "Networks and contracts",
+  "Quantum accounts",
   "Risks",
 ];
 
@@ -238,5 +239,36 @@ describe("docs page", () => {
       { timeout: 10_000 },
     );
     expect(document.body.textContent).not.toMatch(/\baudit|\breview/i);
+  });
+});
+
+describe("the docs' Quantum accounts section", () => {
+  it("says plainly what the account protects and what it does not, with no stronger claim", () => {
+    showDocs();
+    const section = document.getElementById("quantum-accounts")!;
+    const text = section.textContent ?? "";
+    expect(text).toContain("Your margin can only leave this account with a quantum-safe key");
+    expect(text).toContain("It protects the funds held in the account.");
+    expect(text).toContain(
+      "The chains themselves still use ordinary keys until their networks upgrade, and so do your wallet and everything held outside the account.",
+    );
+    expect(text).toContain("never sent anywhere and never stored on a server");
+    expect(text).toContain("there is no way to replace it");
+    expect(text).not.toMatch(/discard|burn/i);
+    expect(text).toContain("It counts new deposits only.");
+    expect(text).toContain("It starts again at midnight UTC");
+    expect(text).toContain(
+      "Margin and liquidity already deposited can still be lost through trades made with the everyday key",
+    );
+    expect(text).toContain("sign from one browser at a time");
+    // The secret the user holds is the master secret, and the account can move to a new tree.
+    expect(text).not.toMatch(/secret seed/i);
+    expect(text).toContain("The master secret is 32 random bytes");
+    expect(text).toContain(
+      "The account page offers that move at any time and warns once 900 keys are used.",
+    );
+    expect(text).toContain("keeps the public part of the tree, never the master secret");
+    expect(text).not.toMatch(/quantum-proof|quantum-safe exchange|audit/i);
+    expect(within(section).getByRole("link", { name: "Open a quantum account" })).toBeTruthy();
   });
 });

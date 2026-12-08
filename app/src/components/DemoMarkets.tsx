@@ -81,7 +81,8 @@ export function DemoMarkets() {
         <h2 id="demo-markets-title">Demo markets</h2>
         <p className={ui.hint}>
           Trade with free test tokens. No real funds.{" "}
-          <Link href="/docs/#demo-markets">How demo markets work</Link>
+          <Link href="/docs/#demo-markets">How demo markets work</Link>.{" "}
+          <Link href="/quantum/">Trade them from a quantum account</Link>
         </p>
       </div>
       {pending ? (

@@ -4,3 +4,7 @@ src/generated/
 next-env.d.ts
 package-lock.json
 .lighthouseci/
+# The shared quantum account test vectors, byte for byte as the SDK writes them.
+test/fixtures/oqa1-vectors.json
+# The SDK's quantum helpers, copied as the SDK formats them.
+src/lib/oqa1/

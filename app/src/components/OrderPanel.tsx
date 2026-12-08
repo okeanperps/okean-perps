@@ -25,6 +25,7 @@ import { TxStatus } from "./TxStatus";
 import styles from "./TradeView.module.css";
 import ui from "./ui.module.css";
 import { useMarginSymbol } from "@/hooks/useMarginToken";
+import { useTradingThrough } from "@/hooks/useQuantum";
 
 type Side = "long" | "short";
 const SLIPPAGES = [50n, 100n, 200n] as const;
@@ -53,6 +54,8 @@ export function OrderPanel({
   usdc: Address | undefined;
 }) {
   const m = useMarginSymbol();
+  // Through a quantum account the margin comes from the account, not the wallet.
+  const from = useTradingThrough() === null ? "Wallet" : "Quantum account";
   const ids = { size: useId(), leverage: useId(), margin: useId(), hint: useId() };
   const [side, setSide] = useState<Side>("long");
   const [sizeText, setSizeText] = useState("");
@@ -254,7 +257,7 @@ export function OrderPanel({
         />
         <p id={ids.hint} className={ui.hint}>
           {position ? `In this market now: ${formatUsdc(position.margin)} ${m}. ` : ""}
-          {funds.data ? `Wallet balance: ${formatUsdc(funds.data.balance)} ${m}.` : ""}
+          {funds.data ? `${from} balance: ${formatUsdc(funds.data.balance)} ${m}.` : ""}
           {needsApproval && ` You will first allow the market to take this amount of ${m}.`}
         </p>
         {marginError && (

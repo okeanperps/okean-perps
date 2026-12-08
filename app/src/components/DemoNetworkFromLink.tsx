@@ -6,12 +6,12 @@ import { useConnection, useWalletActions } from "@/hooks/useWallet";
 import { demoNetworkFor, NETWORKS, type NetworkKey } from "@/lib/network";
 import { setPageDemoNetwork } from "@/lib/selectedNetwork";
 
-/** Pages a demo market's link opens: its trade page and its vault. */
-const DEMO_PAGES = ["/markets", "/vault"];
+/** Pages a demo network's link opens: a demo market's trade page and vault, and quantum accounts. */
+const DEMO_PAGES = ["/markets", "/vault", "/quantum"];
 
 /**
- * Reads a demo market's network from the page's link (`?chain=`, on its trade and vault pages)
- * and makes the page show it, for that page only. A connected wallet is asked once to switch to
+ * Reads a demo network from the page's link (`?chain=`, on a demo market's trade and vault pages
+ * and the quantum account page) and makes the page show it, for that page only. A connected wallet is asked once to switch to
  * that chain; if it declines, the banner below the header offers the switch again.
  */
 export function DemoNetworkFromLink() {

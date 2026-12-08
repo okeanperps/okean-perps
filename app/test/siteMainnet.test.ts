@@ -88,6 +88,7 @@ describe("search on mainnet", () => {
       "https://www.okeanperps.com/vault/",
       "https://www.okeanperps.com/portfolio/",
       "https://www.okeanperps.com/docs/",
+      "https://www.okeanperps.com/quantum/",
     ]);
     const urls = sitemap()
       .map((entry) => entry.url)

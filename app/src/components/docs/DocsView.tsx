@@ -13,6 +13,7 @@ import { PRIVY_APP_ID } from "@/lib/privy";
 import { Stable } from "../Stable";
 import { DocsNetworks } from "./DocsAddresses";
 import { DocsDemoMarkets } from "./DocsDemoMarkets";
+import { DocsQuantum, QUANTUM_NETWORK_KEYS } from "./DocsQuantum";
 import { DocsTierTable } from "./DocsTierTable";
 import { DocsToc } from "./DocsToc";
 import styles from "./docs.module.css";
@@ -410,6 +411,15 @@ export function docsSections(
             id: "demo-markets",
             title: "Demo markets",
             body: <DocsDemoMarkets deployments={deployments} />,
+          },
+        ]
+      : []),
+    ...(QUANTUM_NETWORK_KEYS.length > 0
+      ? [
+          {
+            id: "quantum-accounts",
+            title: "Quantum accounts",
+            body: <DocsQuantum deployments={deployments} />,
           },
         ]
       : []),

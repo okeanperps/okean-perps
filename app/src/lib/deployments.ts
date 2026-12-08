@@ -77,6 +77,14 @@ export function deploymentsSchema(network: NetworkKey) {
           });
         }
       }
+      // Quantum accounts are open on the test networks only, for now.
+      if (!IS_TESTNET && file.contracts.QuantumAccountFactory !== undefined) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["contracts", "QuantumAccountFactory"],
+          message: "QuantumAccountFactory is for testnets only",
+        });
+      }
     });
 }
 

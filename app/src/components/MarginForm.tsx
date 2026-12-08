@@ -10,6 +10,7 @@ import { approveUsdc, depositMargin, withdrawMargin } from "@/lib/tx";
 import { TxStatus } from "./TxStatus";
 import styles from "./ui.module.css";
 import { useMarginSymbol } from "@/hooks/useMarginToken";
+import { useTradingThrough } from "@/hooks/useQuantum";
 
 /** Add margin from the wallet, or withdraw free margin back to it. */
 export function MarginForm({
@@ -26,6 +27,8 @@ export function MarginForm({
   withdrawable: bigint;
 }) {
   const m = useMarginSymbol();
+  // Through a quantum account the margin comes from the account, not the wallet.
+  const from = useTradingThrough() === null ? "Wallet" : "Quantum account";
   const inputId = useId();
   const hintId = useId();
   const [text, setText] = useState("");
@@ -88,7 +91,7 @@ export function MarginForm({
         <p id={hintId} className={styles.hint}>
           {mode === "add"
             ? funds.data
-              ? `Wallet balance: ${formatUsdc(funds.data.balance)} ${m}.`
+              ? `${from} balance: ${formatUsdc(funds.data.balance)} ${m}.`
               : `Reading your ${m} balance…`
             : `Free to withdraw: ${formatUsdc(withdrawable)} ${m}.`}
           {needsApproval && ` You will first allow the market to take this amount of ${m}.`}
