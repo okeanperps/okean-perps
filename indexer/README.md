@@ -45,7 +45,9 @@ nothing is copied by hand. The indexer checks that the RPC and the deployments f
 | `RPC_PACE_CALLS`, `RPC_PACE_MS` | `0`, `1000` | At most `RPC_PACE_CALLS` RPC calls every `RPC_PACE_MS`, for a public RPC that refuses faster callers (Elysium's: `3` every `750`). `0` sends calls as fast as they come. |
 
 Logs are JSON lines on stdout, each with an ISO-8601 UTC timestamp. `GET /v1/health` shows how far
-it has indexed; the other routes answer `503 not_ready` until it has reached the chain head once.
+it has indexed; the other routes answer `503 not_ready` until it has reached the chain head once:
+after a poll that started within `LOG_RANGE_MAX` blocks of the head, not at the end of a long
+catch-up, whose head the chain has left behind by then.
 
 Block numbers are each chain's own, as its RPC reports them in logs and headers. On Robinhood
 Chain a contract's `block.number` is the parent chain's; the indexer never reads it, and
@@ -71,7 +73,9 @@ local time.
   only the reads for old blocks are skipped; every event is still indexed. A node's answer that
   the block's state is gone ("missing trie node", "historical state … not available", "state …
   is not available") skips that block's snapshot however recent the block is; any other failure
-  is retried for blocks within `REORG_DEPTH` of the head.
+  is retried for blocks within `REORG_DEPTH` of the head. Once a node has answered so, the
+  indexer stops asking it for the state of blocks more than `REORG_DEPTH` below the head, so a
+  catch-up does not spend calls on reads the node would refuse.
 - Contract constants, such as a market's `WITHDRAWAL_WINDOW`, are read at the latest block,
   never at a historical one: they cannot change, and every node serves the latest state.
 

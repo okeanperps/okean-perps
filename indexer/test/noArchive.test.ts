@@ -23,6 +23,12 @@ const FACTORY = "0x00000000000000000000000000000000000000f1" as Address;
 const MARKET = "0x9032e08f1b9c49effe9ebc394ae16ad71a4fb21d" as Address;
 const ADAPTER = "0x00000000000000000000000000000000000000b1" as Address;
 const POOL = "0x00000000000000000000000000000000000000c1" as Address;
+const MARKET_2 = "0x00000000000000000000000000000000000000a2" as Address;
+const ADAPTER_2 = "0x00000000000000000000000000000000000000b2" as Address;
+const POOL_2 = "0x00000000000000000000000000000000000000c2" as Address;
+const MARKET_3 = "0x00000000000000000000000000000000000000a3" as Address;
+const ADAPTER_3 = "0x00000000000000000000000000000000000000b3" as Address;
+const POOL_3 = "0x00000000000000000000000000000000000000c3" as Address;
 const CREATOR = "0x00000000000000000000000000000000000000d1" as Address;
 const TOKEN = "0x00000000000000000000000000000000000000e1" as Address;
 
@@ -59,16 +65,17 @@ function header(n: bigint) {
   };
 }
 
-const marketCreated = (() => {
+/** The factory's MarketCreated log for `market`, launched at block `at`. */
+function created(market: Address, adapter: Address, pool: Address, at: bigint) {
   const topics = encodeEventTopics({
     abi: marketFactoryAbi,
     eventName: "MarketCreated",
-    args: { market: MARKET, pool: POOL, creator: CREATOR },
+    args: { market, pool, creator: CREATOR },
   });
   const event = marketFactoryAbi.find((item) => item.type === "event" && item.name === "MarketCreated");
   if (event?.type !== "event") throw new Error("MarketCreated is missing from the factory ABI");
   const unindexed = event.inputs.filter((input) => !input.indexed);
-  const values: Record<string, unknown> = { adapter: ADAPTER, token: TOKEN, tier: 0, maxOpenInterest: 5n, stake: 7n };
+  const values: Record<string, unknown> = { adapter, token: TOKEN, tier: 0, maxOpenInterest: 5n, stake: 7n };
   return {
     address: FACTORY,
     topics,
@@ -76,14 +83,16 @@ const marketCreated = (() => {
       unindexed,
       unindexed.map((input) => values[input.name ?? ""]),
     ),
-    blockNumber: numberToHex(CREATED_AT),
-    blockHash: blockHash(CREATED_AT),
-    transactionHash: keccak256(toHex("create")),
+    blockNumber: numberToHex(at),
+    blockHash: blockHash(at),
+    transactionHash: keccak256(toHex(`create ${market}`)),
     transactionIndex: "0x0",
     logIndex: "0x0",
     removed: false,
   };
-})();
+}
+
+const marketCreated = created(MARKET, ADAPTER, POOL, CREATED_AT);
 
 interface RpcError {
   code: number;
@@ -111,7 +120,13 @@ afterEach(async () => {
  * serves eth_call at the latest block only: at any numbered block it answers with `oldState`, as
  * a node that keeps no old state does.
  */
-async function mockChain(oldState: RpcError): Promise<MockChain> {
+async function mockChain(
+  oldState: RpcError,
+  launches = [marketCreated],
+  heads: bigint[] = [HEAD],
+): Promise<MockChain> {
+  let headReads = 0;
+  const top = heads.reduce((a, b) => (a > b ? a : b));
   const calls: [string, string][] = [];
   const answer = (request: { id: number; method: string; params: unknown[] }) => {
     const ok = (result: unknown) => ({ jsonrpc: "2.0", id: request.id, result });
@@ -120,16 +135,18 @@ async function mockChain(oldState: RpcError): Promise<MockChain> {
       case "eth_chainId":
         return ok(numberToHex(ROBINHOOD_TESTNET_ID));
       case "eth_blockNumber":
-        return ok(numberToHex(HEAD));
+        // The chain moves on: each read of the head gives the next one in `heads`, then stays.
+        return ok(numberToHex(heads[Math.min(headReads++, heads.length - 1)] ?? HEAD));
       case "eth_getBlockByNumber": {
         const n = BigInt(request.params[0] as string);
-        return ok(n <= HEAD ? header(n) : null);
+        return ok(n <= top ? header(n) : null);
       }
       case "eth_getLogs": {
         const filter = request.params[0] as { address?: string | string[]; fromBlock: Hex; toBlock: Hex };
         const addresses = [filter.address ?? []].flat().map((a) => a.toLowerCase());
-        const covers = BigInt(filter.fromBlock) <= CREATED_AT && CREATED_AT <= BigInt(filter.toBlock);
-        return ok(covers && addresses.includes(FACTORY) ? [marketCreated] : []);
+        const inRange = (log: { blockNumber: Hex }) =>
+          BigInt(filter.fromBlock) <= BigInt(log.blockNumber) && BigInt(log.blockNumber) <= BigInt(filter.toBlock);
+        return ok(addresses.includes(FACTORY) ? launches.filter(inRange) : []);
       }
       case "eth_call": {
         const [call, block] = request.params as [{ data: Hex }, string];
@@ -164,7 +181,7 @@ async function mockChain(oldState: RpcError): Promise<MockChain> {
   return { url: `http://127.0.0.1:${port}`, calls };
 }
 
-function indexerFor(url: string): { indexer: Indexer; db: Db } {
+function indexerFor(url: string, reorgDepth = 128, logRangeMax = 100): { indexer: Indexer; db: Db } {
   const opened = openDatabase(":memory:", { chainId: ROBINHOOD_TESTNET_ID, deployBlock: DEPLOY_BLOCK, factory: FACTORY });
   db = opened;
   const client = createClient(chainById(ROBINHOOD_TESTNET_ID), url);
@@ -174,8 +191,8 @@ function indexerFor(url: string): { indexer: Indexer; db: Db } {
     {
       factory: FACTORY,
       deployBlock: DEPLOY_BLOCK,
-      logRangeMax: 100,
-      reorgDepth: 128,
+      logRangeMax,
+      reorgDepth,
       snapshotIntervalS: 60,
       pollIntervalMs: 10,
     },
@@ -204,6 +221,50 @@ describe("an RPC without old state", () => {
       true,
     );
     expect(db.prepare("SELECT COUNT(*) AS n FROM market_snapshots").get()).toEqual({ n: 0 });
+  });
+
+  it("stops asking for old state once the RPC has said it keeps none, but still reads near the head", async () => {
+    // Launches at 15 and 16 (more than REORG_DEPTH 2 below the head, 20) and at 19 (within it).
+    const launches = [
+      marketCreated,
+      created(MARKET_2, ADAPTER_2, POOL_2, 16n),
+      created(MARKET_3, ADAPTER_3, POOL_3, 19n),
+    ];
+    const chain = await mockChain({ code: -32000, message: HISTORICAL_STATE }, launches);
+    const { indexer, db } = indexerFor(chain.url, 2);
+
+    await indexer.tick();
+
+    expect(getCursor(db)).toBe(HEAD);
+    expect(db.prepare("SELECT COUNT(*) AS n FROM markets").get()).toEqual({ n: 3 });
+    const stateReadsAt = (block: bigint) =>
+      chain.calls.filter(([name, at]) => name !== "WITHDRAWAL_WINDOW" && at === numberToHex(block)).length;
+    // Asked once at 15 and refused; never asked at 16; still asked at 19, near the head.
+    expect(stateReadsAt(15n)).toBeGreaterThan(0);
+    expect(stateReadsAt(16n)).toBe(0);
+    expect(stateReadsAt(19n)).toBeGreaterThan(0);
+  });
+
+  it("is caught up only after a poll that starts near the head, not at the end of a long catch-up", async () => {
+    // The first poll sees head 20 from the deploy block, 11 blocks behind with ranges of 3; by the
+    // time it gets there the chain is at 30.
+    const chain = await mockChain({ code: -32000, message: HISTORICAL_STATE }, [marketCreated], [20n, 30n]);
+    const { indexer, db } = indexerFor(chain.url, 128, 3);
+    const caughtUp = () => db.prepare("SELECT value FROM meta WHERE key = 'caught_up'").get();
+
+    await indexer.tick();
+    expect(getCursor(db)).toBe(20n);
+    expect(caughtUp()).toBeUndefined();
+    // Health shows the real head, not the one the poll started with.
+    expect(indexer.status()).toEqual({ state: "syncing", headBlock: 30n });
+
+    await indexer.tick(); // 20 to 30: still started 10 behind
+    expect(getCursor(db)).toBe(30n);
+    expect(caughtUp()).toBeUndefined();
+
+    await indexer.tick(); // starts at the head
+    expect(caughtUp()).toEqual({ value: "1" });
+    expect(indexer.status()).toEqual({ state: "live", headBlock: 30n });
   });
 
   it("still retries a recent block whose reads fail for another reason", async () => {

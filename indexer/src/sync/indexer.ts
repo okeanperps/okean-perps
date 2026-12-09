@@ -47,6 +47,14 @@ export class Indexer {
   private head: bigint | null = null;
   private halted = false;
   private lastSnapshot = 0;
+  /**
+   * Set once the RPC has answered that it keeps no state as old as a block it was asked about.
+   * From then on, blocks more than REORG_DEPTH below the head get no state reads: the node would
+   * refuse them, and each refusal costs calls that a paced or rate-limited RPC can ill afford.
+   * Events are indexed all the same, and the head's state is still read every
+   * SNAPSHOT_INTERVAL_S.
+   */
+  private noOldState = false;
   private stopped = false;
   private abort = new AbortController();
   private running: Promise<void> | null = null;
@@ -110,12 +118,17 @@ export class Indexer {
     if (cursor > before) cursor = await this.checkCursor(cursor, head);
     if (this.halted) return;
 
+    // A poll that starts far behind ends at the head it saw when it started, which the chain has
+    // left behind by then: only a poll that starts within one log range of the head reaches it.
+    const startedNear = head - cursor <= BigInt(this.options.logRangeMax);
     while (cursor < head && !this.stopped) {
       const to = cursor + BigInt(this.range) < head ? cursor + BigInt(this.range) : head;
       cursor = await this.indexRange(cursor + 1n, to, cursor);
     }
+    // After a long catch-up, the health route shows the real head again straight away.
+    if (!startedNear && !this.stopped) this.head = await this.client.getBlockNumber({ cacheTime: 0 });
     if (cursor >= head && cursor > before) {
-      if (getMeta(this.db, "caught_up") !== "1") {
+      if (startedNear && getMeta(this.db, "caught_up") !== "1") {
         setMeta(this.db, "caught_up", "1");
         this.log.info({ block: cursor.toString() }, "caught up with the chain");
       }
@@ -295,6 +308,9 @@ export class Indexer {
     touchedAccounts: Map<string, Set<string>>,
     newMarkets: (readonly [string, string])[],
   ): Promise<{ markets: MarketSnapshotRow[]; accounts: AccountSnapshotRow[] }> {
+    const head = this.head ?? blockNumber;
+    const depth = head - blockNumber;
+    if (this.noOldState && depth > BigInt(this.options.reorgDepth)) return { markets: [], accounts: [] };
     const adapters = new Map<string, string>(newMarkets);
     for (const row of this.db
       .prepare<[], { address: string; adapter: string }>("SELECT address, adapter FROM markets")
@@ -319,8 +335,16 @@ export class Indexer {
       );
       return { markets, accounts };
     } catch (error) {
-      const head = this.head ?? blockNumber;
-      if (!isNoOldStateError(error) && head - blockNumber <= BigInt(this.options.reorgDepth)) throw error;
+      const old = isNoOldStateError(error);
+      if (!old && depth <= BigInt(this.options.reorgDepth)) throw error;
+      if (old && !this.noOldState) {
+        this.noOldState = true;
+        this.log.warn(
+          { block: blockNumber.toString(), depth: depth.toString(), reorgDepth: this.options.reorgDepth },
+          "the RPC keeps no state this old: state is read only near the head from now on",
+        );
+        return { markets: [], accounts: [] };
+      }
       this.log.warn(
         { block: blockNumber.toString(), err: error instanceof Error ? error.message : String(error) },
         "state not readable at this block: snapshot skipped",
