@@ -5,6 +5,7 @@ import { marketFactoryAbi, perpMarketAbi, priceAdapterAbi } from "../generated/a
 import type { Logger } from "../log.js";
 import { buildBatch, type DecodedLog } from "./decode.js";
 import {
+  isNoOldStateError,
   readAccountSnapshot,
   readMarketSnapshot,
   readWithdrawalWindow,
@@ -256,7 +257,7 @@ export class Indexer {
         adapterMarket,
       );
       for (const market of batch.markets) {
-        market.withdrawal_window = await readWithdrawalWindow(this.client, market.address as Address, number);
+        market.withdrawal_window = await readWithdrawalWindow(this.client, market.address as Address);
       }
       const { markets, accounts } = await this.readState(number, time, batch.touchedMarkets, batch.touchedAccounts, [
         ...batch.markets.map((m) => [m.address, m.adapter] as const),
@@ -284,7 +285,8 @@ export class Indexer {
 
   /**
    * Reads market and account state at `blockNumber`. A node that no longer serves state that
-   * old (not an archive node) only costs the snapshot, never the events.
+   * old (not an archive node) only costs the snapshot, never the events: its answer is
+   * recognised at any depth, and any other failure skips the snapshot only below the reorg depth.
    */
   private async readState(
     blockNumber: bigint,
@@ -318,7 +320,7 @@ export class Indexer {
       return { markets, accounts };
     } catch (error) {
       const head = this.head ?? blockNumber;
-      if (head - blockNumber <= BigInt(this.options.reorgDepth)) throw error;
+      if (!isNoOldStateError(error) && head - blockNumber <= BigInt(this.options.reorgDepth)) throw error;
       this.log.warn(
         { block: blockNumber.toString(), err: error instanceof Error ? error.message : String(error) },
         "state not readable at this block: snapshot skipped",

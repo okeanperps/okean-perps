@@ -157,12 +157,42 @@ export async function readAccountSnapshot(
   };
 }
 
-export async function readWithdrawalWindow(client: PublicClient, market: Address, blockNumber: bigint): Promise<number> {
+/**
+ * The market's WITHDRAWAL_WINDOW. It is a constant in the contract's code, so it is read at the
+ * latest block, which every node serves, never at a historical one.
+ */
+export async function readWithdrawalWindow(client: PublicClient, market: Address): Promise<number> {
   const window = await client.readContract({
     address: market,
     abi: perpMarketAbi,
     functionName: "WITHDRAWAL_WINDOW",
-    blockNumber,
+    blockTag: "latest",
   });
   return Number(window);
+}
+
+/**
+ * What nodes that keep only recent state (not archive nodes) answer for a read at an older
+ * block, as viem reports it: the node's own message is in the error's details.
+ */
+const NO_OLD_STATE = [
+  /missing trie node/i,
+  /historical state\b.*\bnot available/i,
+  /historical state\b.*\bunavailable/i,
+  /\bstate\b.*\bis not available/i,
+];
+
+/** Whether `error` says the node does not keep the state of the block the read asked for. */
+export function isNoOldStateError(error: unknown): boolean {
+  const seen = new Set<unknown>();
+  let current: unknown = error;
+  while (typeof current === "object" && current !== null && !seen.has(current)) {
+    seen.add(current);
+    const e = current as { message?: unknown; details?: unknown; shortMessage?: unknown; cause?: unknown };
+    for (const text of [e.details, e.shortMessage, e.message]) {
+      if (typeof text === "string" && NO_OLD_STATE.some((pattern) => pattern.test(text))) return true;
+    }
+    current = e.cause;
+  }
+  return false;
 }

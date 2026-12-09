@@ -68,7 +68,12 @@ local time.
   finds the newest block both agree on, deletes everything above it and indexes again.
 - Market state (open interest, vault, insurance, price) is read from the contracts at each block
   that changed it, and again every `SNAPSHOT_INTERVAL_S`. On an RPC that does not keep old state,
-  only the reads for old blocks are skipped; every event is still indexed.
+  only the reads for old blocks are skipped; every event is still indexed. A node's answer that
+  the block's state is gone ("missing trie node", "historical state … not available", "state …
+  is not available") skips that block's snapshot however recent the block is; any other failure
+  is retried for blocks within `REORG_DEPTH` of the head.
+- Contract constants, such as a market's `WITHDRAWAL_WINDOW`, are read at the latest block,
+  never at a historical one: they cannot change, and every node serves the latest state.
 
 To rebuild the index from the deploy block, stop the indexer and delete the database file.
 
