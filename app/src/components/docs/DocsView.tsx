@@ -475,13 +475,15 @@ export function DocsView({
   const sections = docsSections(network, factory, deployments);
   return (
     <div className={styles.layout}>
-      <DocsToc
-        sections={[
-          ...sections.map(({ id, title }) => ({ id, title })),
-          // The guides on their own pages, after this page's sections.
-          { id: "python-guide", title: "Using Okean Perps from Python", href: "/docs/python/" },
-        ]}
-      />
+      <DocsToc sections={sections.map(({ id, title }) => ({ id, title }))}>
+        {/* The guides on their own pages, after this page's sections. A plain link rendered here
+            on the server, so the contents need no extra code in the browser. */}
+        <li>
+          <a href="/docs/python/" className={styles.tocLink}>
+            Using Okean Perps from Python
+          </a>
+        </li>
+      </DocsToc>
       <article className={styles.article} aria-labelledby="docs-title">
         <header className={styles.intro}>
           <h1 id="docs-title">Docs</h1>
