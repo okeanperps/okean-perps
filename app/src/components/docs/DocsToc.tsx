@@ -1,13 +1,21 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { AppLink as Link } from "@/components/AppLink";
 import styles from "./docs.module.css";
+
+/** One entry of the contents: a section of this page, or, with `href`, another docs page. */
+export interface DocsTocEntry {
+  id: string;
+  title: string;
+  href?: string;
+}
 
 /**
  * The docs' contents. On wide screens it stays in view beside the text and marks the section
  * being read; on narrow ones it folds behind a button above the text.
  */
-export function DocsToc({ sections }: { sections: ReadonlyArray<{ id: string; title: string }> }) {
+export function DocsToc({ sections }: { sections: ReadonlyArray<DocsTocEntry> }) {
   const [open, setOpen] = useState(false);
   const [current, setCurrent] = useState<string | null>(null);
 
@@ -53,14 +61,20 @@ export function DocsToc({ sections }: { sections: ReadonlyArray<{ id: string; ti
       <ol id="docs-contents" className={styles.tocList} data-open={open}>
         {sections.map((s) => (
           <li key={s.id}>
-            <a
-              href={`#${s.id}`}
-              className={styles.tocLink}
-              aria-current={current === s.id ? "location" : undefined}
-              onClick={() => setOpen(false)}
-            >
-              {s.title}
-            </a>
+            {s.href ? (
+              <Link href={s.href} className={styles.tocLink}>
+                {s.title}
+              </Link>
+            ) : (
+              <a
+                href={`#${s.id}`}
+                className={styles.tocLink}
+                aria-current={current === s.id ? "location" : undefined}
+                onClick={() => setOpen(false)}
+              >
+                {s.title}
+              </a>
+            )}
           </li>
         ))}
       </ol>

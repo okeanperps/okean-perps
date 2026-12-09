@@ -39,6 +39,7 @@ export const PUBLIC_PAGES = [
   "/vault/",
   "/portfolio/",
   "/docs/",
+  "/docs/python/",
   "/quantum/",
 ] as const;
 export type PublicPage = (typeof PUBLIC_PAGES)[number];

@@ -92,8 +92,13 @@ describe("docs page", () => {
     expect(headings).toEqual(SECTION_TITLES);
 
     const contents = screen.getByRole("navigation", { name: "Docs contents" });
-    const links = within(contents).getAllByRole("link");
-    expect(links.map((l) => l.textContent)).toEqual(SECTION_TITLES);
+    const all = within(contents).getAllByRole("link");
+    // This page's sections, then the guides on their own pages.
+    expect(all.map((l) => l.textContent)).toEqual([
+      ...SECTION_TITLES,
+      "Using Okean Perps from Python",
+    ]);
+    const links = all.slice(0, SECTION_TITLES.length);
     for (const link of links) {
       const id = link.getAttribute("href")!.slice(1);
       expect(document.getElementById(id)?.tagName).toBe("SECTION");

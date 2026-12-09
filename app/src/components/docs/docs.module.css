@@ -309,3 +309,23 @@
     background: none;
   }
 }
+
+/* A block of example code: kept as written, scrolled sideways on narrow screens. */
+.codeBlock {
+  margin: 0;
+  padding: 0.9rem 1rem;
+  overflow-x: auto;
+  border: 1px solid var(--line);
+  border-radius: 0.5rem;
+  background: var(--bg-sunken);
+  font-family: var(--font-mono);
+  font-size: 0.85rem;
+  line-height: 1.55;
+  tab-size: 4;
+}
+
+.section .codeBlock code {
+  padding: 0;
+  background: none;
+  font-size: inherit;
+}
