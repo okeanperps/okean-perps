@@ -162,7 +162,8 @@ describe("the demo networks", () => {
     expect(robinhood.external.WrappedETH).toMatch(/^0x/);
     expect(parseDeployments(file(99801), "elysium-demo").contracts.TestUSDC).toMatch(/^0x/);
     // Each testnet's own test keys are required.
-    const { TestUSDG: _dropped, ...rest } = file(46630).contracts;
+    const rest = { ...file(46630).contracts };
+    delete rest.TestUSDG;
     expect(() => parseDeployments({ ...file(46630), contracts: rest }, "robinhood-demo")).toThrow(
       /TestUSDG/,
     );
