@@ -129,8 +129,11 @@ contract MarketMathTest is Test {
         public
         pure
     {
-        vm.assume(cap > 0);
-        vm.assume(to > from && to2 >= to);
+        // Every cap > 0 and every from < to <= to2, with no input rejected.
+        cap = uint64(bound(cap, 1, type(uint64).max));
+        to = uint64(bound(to, 1, type(uint64).max));
+        from = uint64(bound(from, 0, to - 1));
+        to2 = uint64(bound(to2, to, type(uint64).max));
         uint256 fee = MarketMath.skewFee(from, to, cap, 50);
         uint256 exactNum = 50 * (uint256(to) * to - uint256(from) * from);
         uint256 den = 2 * uint256(cap) * BPS;
@@ -144,7 +147,11 @@ contract MarketMathTest is Test {
         public
         pure
     {
-        vm.assume(cap > 0 && a < b && b < c);
+        // Every cap > 0 and every a < b < c, with no input rejected.
+        cap = uint64(bound(cap, 1, type(uint64).max));
+        b = uint64(bound(b, 1, type(uint64).max - 1));
+        a = uint64(bound(a, 0, b - 1));
+        c = uint64(bound(c, b + 1, type(uint64).max));
         uint256 whole = MarketMath.skewFee(a, c, cap, 50);
         uint256 split = MarketMath.skewFee(a, b, cap, 50) + MarketMath.skewFee(b, c, cap, 50);
         assertGe(split, whole);

@@ -126,8 +126,11 @@ contract TickPriceTest is Test {
         assertLt(h.sqrtRatioAtTick(tick), h.sqrtRatioAtTick(tick + 1));
     }
 
-    function testFuzz_SqrtRatioRejectsEveryTickOutsideRange(int24 tick) public {
-        vm.assume(tick < TickPrice.MIN_TICK || tick > TickPrice.MAX_TICK);
+    function testFuzz_SqrtRatioRejectsEveryTickOutsideRange(int24 tick, bool above) public {
+        // Every int24 tick outside the range, on either side, with no input rejected.
+        tick = above
+            ? int24(bound(tick, int256(TickPrice.MAX_TICK) + 1, type(int24).max))
+            : int24(bound(tick, type(int24).min, int256(TickPrice.MIN_TICK) - 1));
         vm.expectRevert(abi.encodeWithSelector(TickPrice.TickOutOfRange.selector, tick));
         h.sqrtRatioAtTick(tick);
     }
