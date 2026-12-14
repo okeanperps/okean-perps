@@ -26,3 +26,18 @@ export async function readTokenSymbols(
   });
   return found;
 }
+
+/**
+ * The query that reads `tokens`' symbols on `network`, shared by every list that names markets by
+ * their token, so each set of tokens is read once. A token's symbol does not change.
+ */
+export function tokenSymbolsQuery(network: NetworkKey, tokens: readonly Address[]) {
+  const sorted = [...new Set(tokens.map((t) => t.toLowerCase() as Address))].sort();
+  return {
+    queryKey: ["chain", network, "tokenSymbols", sorted.join(",")],
+    queryFn: () => readTokenSymbols(network, sorted),
+    enabled: sorted.length > 0,
+    staleTime: Infinity,
+    retry: 1,
+  };
+}

@@ -13,27 +13,32 @@ const pepe = marketRow({ symbol: "PEPE" });
 const rdemo = marketRow({ symbol: "RDEMO1" });
 const edemo = marketRow({ symbol: "EDEMO1" });
 
-// Each network's factory, and the markets the chain lists for it: names come from there.
-const FACTORY: Record<string, `0x${string}`> = {
-  "elysium-testnet": randomAddress(),
-  "robinhood-demo": randomAddress(),
-  "elysium-demo": randomAddress(),
-  robinhood: randomAddress(),
-  elysium: randomAddress(),
+// The chain answers each token's symbol(); a token missing here cannot be read.
+const SYMBOLS = new Map(
+  [pepe, rdemo, edemo].map((m) => [m.token.toLowerCase(), m.symbol as string]),
+);
+const symbolReads: string[] = [];
+vi.mock("@/lib/client", () => ({
+  clientFor: (network: string) => ({
+    readContract: async ({ address }: { address: string }) => {
+      symbolReads.push(network);
+      const symbol = SYMBOLS.get(address.toLowerCase());
+      if (!symbol) throw new Error("no symbol");
+      return symbol;
+    },
+  }),
+}));
+
+/** `/v1/markets` as each indexer answers it: every market with its token. */
+const MARKETS = {
+  markets: [pepe, rdemo, edemo].map((m) => ({ address: m.address, token: m.token })),
+  indexedBlock: 31,
+  indexedTime: 0,
 };
-const ROWS = new Map<string, unknown[]>([
-  [FACTORY["elysium-testnet"]!, [pepe]],
-  [FACTORY["robinhood-demo"]!, [rdemo]],
-  [FACTORY["elysium-demo"]!, [edemo]],
-]);
-vi.mock("@/lib/contracts", async (original) => ({
-  ...(await original<object>()),
-  factoryFor: (key: string) => FACTORY[key] ?? null,
-}));
-vi.mock("@/lib/markets", async (original) => ({
-  ...(await original<object>()),
-  readMarkets: async (_client: unknown, factory: string) => ROWS.get(factory) ?? [],
-}));
+const isMarkets = (url: string) => url.includes("/v1/markets");
+/** The activity requests among `calls`, leaving out the market lists the names come from. */
+const activityUrls = (calls: ReadonlyArray<ReadonlyArray<unknown>>) =>
+  calls.map(([url]) => String(url)).filter((url) => url.includes("/v1/activity"));
 
 /** One answer of `/v1/activity`, as the API gives it. */
 function page(activity: ActivityItem[], next: string | null = null): ActivityPage {
@@ -91,7 +96,9 @@ const liquidation: ActivityItem = {
 async function loadFeed(url: string, answer: () => Response | Promise<Response>) {
   vi.stubEnv("NEXT_PUBLIC_INDEXER_URL", url);
   vi.resetModules();
-  const fetchMock = vi.fn(async (_url: string) => answer());
+  const fetchMock = vi.fn(async (url: string) =>
+    isMarkets(url) ? new Response(JSON.stringify(MARKETS)) : answer(),
+  );
   vi.stubGlobal("fetch", fetchMock);
   const { marginTokenRead: read } = await import("./fixtures");
   read("USDC");
@@ -112,6 +119,7 @@ function wrap(children: ReactNode) {
 const json = (body: unknown) => () => new Response(JSON.stringify(body));
 
 beforeEach(() => {
+  symbolReads.length = 0;
   marginTokenRead("USDC");
   focusManager.setFocused(undefined);
 });
@@ -152,7 +160,9 @@ describe("happening now", () => {
     expect(link.getAttribute("href")).toBe(`https://elysium.kinetiq.xyz/testnet-explorer/tx/${TX}`);
     // The figures are the testnet's, and say so.
     expect(screen.getByText("Testnet figures")).toBeTruthy();
-    expect(fetchMock.mock.calls[0]?.[0]).toBe("http://indexer.example.com/v1/activity?limit=12");
+    expect(activityUrls(fetchMock.mock.calls)[0]).toBe(
+      "http://indexer.example.com/v1/activity?limit=12",
+    );
   });
 
   it("names a market it does not know yet by its token address", async () => {
@@ -226,15 +236,15 @@ describe("happening now", () => {
     const { ACTIVITY_POLL_MS } = await import("@/hooks/useActivity");
     expect(ACTIVITY_POLL_MS).toBe(15_000);
     render(wrap(<ActivityFeed sources={sources()} place="markets" />));
-    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(activityUrls(fetchMock.mock.calls)).toHaveLength(1));
 
     await act(() => vi.advanceTimersByTimeAsync(15_000));
-    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(activityUrls(fetchMock.mock.calls)).toHaveLength(2));
 
     // Hidden: no polls, however long it stays hidden.
     act(() => focusManager.setFocused(false));
     await act(() => vi.advanceTimersByTimeAsync(60_000));
-    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(activityUrls(fetchMock.mock.calls)).toHaveLength(2);
   });
 
   it("asks each network's own indexer", async () => {
@@ -289,7 +299,8 @@ describe("happening now on mainnet, before its own indexer", () => {
     vi.resetModules();
     const fetchMock = vi.fn(async (url: string) => {
       const host = Object.keys(answers).find((base) => url.startsWith(base));
-      return host ? answers[host]!() : new Response("{}", { status: 404 });
+      if (!host) return new Response("{}", { status: 404 });
+      return isMarkets(url) ? new Response(JSON.stringify(MARKETS)) : answers[host]!();
     });
     vi.stubGlobal("fetch", fetchMock);
     const { marginTokenRead: read } = await import("./fixtures");
@@ -355,10 +366,45 @@ describe("happening now on mainnet, before its own indexer", () => {
     expect(link(items[1]!)).toBe(`https://elysium.kinetiq.xyz/testnet-explorer/tx/${TX}`);
 
     expect(screen.getByText("Demo markets · test tokens")).toBeTruthy();
-    expect(fetchMock.mock.calls.map(([url]) => url).sort()).toEqual([
+    expect(activityUrls(fetchMock.mock.calls).sort()).toEqual([
       `${EL}/v1/activity?limit=12`,
       `${RH}/v1/activity?limit=12`,
     ]);
+  });
+
+  it("names Elysium demo launches and trades by their token's symbol, like Robinhood Chain's", async () => {
+    const elLaunch: ActivityItem = {
+      ...launch,
+      market: edemo.address,
+      token: edemo.token,
+      time: NOW - 30,
+      block: 60,
+    };
+    // A market the indexer does not list yet, on a token whose symbol cannot be read.
+    const unreadable = randomAddress();
+    const elUnknown: ActivityItem = { ...elTrade, market: unreadable, time: NOW - 400, block: 40 };
+    const { ActivityFeed, sources } = await loadMainnet(
+      { robinhoodDemo: RH, elysiumDemo: EL },
+      { [RH]: json(page([rhTrade])), [EL]: json(page([elLaunch, elTrade, elUnknown])) },
+    );
+    render(wrap(<ActivityFeed sources={sources()} place="markets" />));
+    const list = await screen.findByRole("list", { name: /latest launches/i });
+    await waitFor(() =>
+      expect(
+        within(list)
+          .getByText(/New market/)
+          .closest("li")?.textContent,
+      ).toContain("EDEMO1"),
+    );
+    const items = within(list).getAllByRole("listitem");
+    expect(items.map((item) => item.querySelector("span")?.textContent)).toEqual([
+      "BuyRDEMO1",
+      "New marketEDEMO1",
+      "SellEDEMO1",
+      `Sell${unreadable.slice(0, 6)}…${unreadable.slice(-4)}`,
+    ]);
+    // Each chain's tokens are read on that chain.
+    expect(new Set(symbolReads)).toEqual(new Set(["robinhood-demo", "elysium-demo"]));
   });
 
   it("shows the demo network that answers when the other is down", async () => {
@@ -407,6 +453,6 @@ describe("happening now on mainnet, before its own indexer", () => {
     expect(item.textContent).toContain("50.00 USDG");
     expect(screen.queryByText("Demo markets · test tokens")).toBeNull();
     expect(screen.queryByText(/figures/)).toBeNull();
-    expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([`${MAIN}/v1/activity?limit=12`]);
+    expect(activityUrls(fetchMock.mock.calls)).toEqual([`${MAIN}/v1/activity?limit=12`]);
   });
 });

@@ -4,7 +4,7 @@ import { useQueries, useQuery } from "@tanstack/react-query";
 import type { Address } from "viem";
 import { getEarnings, getMarketEarnings, indexerConfigured, type Earnings } from "@/lib/indexer";
 import type { NetworkKey } from "@/lib/network";
-import { readTokenSymbols } from "@/lib/tokenSymbols";
+import { tokenSymbolsQuery } from "@/lib/tokenSymbols";
 import { useNetwork } from "./useNetwork";
 
 export interface NetworkEarnings {
@@ -51,13 +51,5 @@ export function useMarketEarnings(market: Address | undefined) {
  * set of tokens: a token's symbol does not change.
  */
 export function useTokenSymbols(network: NetworkKey, tokens: readonly Address[]) {
-  const sorted = [...new Set(tokens.map((t) => t.toLowerCase() as Address))].sort();
-  const query = useQuery({
-    queryKey: ["chain", network, "tokenSymbols", sorted.join(",")],
-    queryFn: () => readTokenSymbols(network, sorted),
-    enabled: sorted.length > 0,
-    staleTime: Infinity,
-    retry: 1,
-  });
-  return query.data ?? new Map<string, string>();
+  return useQuery(tokenSymbolsQuery(network, tokens)).data ?? new Map<string, string>();
 }

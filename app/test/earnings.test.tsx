@@ -1,7 +1,10 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import type { ReactNode } from "react";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { marginSymbols } from "../scripts/margin-symbols.mjs";
 import type { Earnings, EarningsFigures, MarketEarnings } from "@/lib/indexer";
 import { marginTokenRead, marketRow, randomAddress } from "./fixtures";
 
@@ -36,11 +39,15 @@ const SYMBOLS = new Map(
   [pepe, wif, rdemo, edemo].map((m) => [m.token.toLowerCase(), m.symbol as string]),
 );
 const symbolReads: string[] = [];
-vi.mock("@/lib/tokenSymbols", () => ({
-  readTokenSymbols: async (network: string, tokens: readonly string[]) => {
-    symbolReads.push(network);
-    return new Map(tokens.flatMap((t) => (SYMBOLS.has(t) ? [[t, SYMBOLS.get(t)!]] : [])));
-  },
+vi.mock("@/lib/client", () => ({
+  clientFor: (network: string) => ({
+    readContract: async ({ address }: { address: string }) => {
+      symbolReads.push(network);
+      const symbol = SYMBOLS.get(address.toLowerCase());
+      if (!symbol) throw new Error("no symbol");
+      return symbol;
+    },
+  }),
 }));
 vi.mock("next/navigation", () => ({ usePathname: () => "/earnings/" }));
 
@@ -296,6 +303,7 @@ describe("creator earnings on mainnet, before its own indexer", () => {
   async function loadMainnet(
     urls: { main?: string; robinhoodDemo?: string; elysiumDemo?: string },
     answers: Record<string, () => Response>,
+    { liveMargin = true }: { liveMargin?: boolean } = {},
   ) {
     vi.stubEnv("NEXT_PUBLIC_NETWORK", "mainnet");
     vi.stubEnv("NEXT_PUBLIC_INDEXER_URL", "");
@@ -309,9 +317,12 @@ describe("creator earnings on mainnet, before its own indexer", () => {
     });
     vi.stubGlobal("fetch", fetchMock);
     const { marginTokenRead: read } = await import("./fixtures");
-    read("tUSDG", "robinhood-demo");
-    read("tUSDC", "elysium-demo");
-    read("USDG", "robinhood");
+    (await import("@/lib/marginToken")).resetMarginTokens();
+    if (liveMargin) {
+      read("tUSDG", "robinhood-demo");
+      read("tUSDC", "elysium-demo");
+      read("USDG", "robinhood");
+    }
     return {
       ...(await import("@/components/EarningsSlot")),
       ...(await import("@/components/EarningsView")),
@@ -369,6 +380,38 @@ describe("creator earnings on mainnet, before its own indexer", () => {
     ]);
     // Names come from the listed tokens' symbols on each demo chain, nothing more.
     expect([...new Set(symbolReads)].sort()).toEqual(["elysium-demo", "robinhood-demo"]);
+  });
+
+  it("shows each demo network's own test token from the build, before any live read", async () => {
+    // What the build gives the page for a mainnet build: the deployments files' test tokens.
+    const deployments = Object.fromEntries(
+      ["4663", "99901", "46630", "99801"].map((id) => [
+        id,
+        JSON.parse(
+          readFileSync(resolve(import.meta.dirname, `../../deployments/${id}.json`), "utf8"),
+        ),
+      ]),
+    );
+    vi.stubEnv("OKEAN_MARGIN_SYMBOLS", JSON.stringify(marginSymbols(deployments, {})));
+    const { EarningsLive } = await loadMainnet(
+      { robinhoodDemo: RH, elysiumDemo: EL },
+      { [RH]: json(rhBody), [EL]: json(elBody) },
+      { liveMargin: false },
+    );
+    render(wrap(<EarningsLive main={null} demos={DEMOS} />));
+    const rh = await screen.findByRole("region", { name: "Robinhood Chain demo" });
+    const el = await screen.findByRole("region", { name: "Elysium demo" });
+    for (const [block, unit] of [
+      [rh, "tUSDG"],
+      [el, "tUSDC"],
+    ] as const) {
+      expect(within(block).getByText(`Demo figures · ${unit}`)).toBeTruthy();
+      expect(within(block).getByText(`Creator earned (${unit})`)).toBeTruthy();
+      expect(within(block).getByText(`Vault earned (${unit})`)).toBeTruthy();
+      expect(block.textContent).toMatch(new RegExp(`All trading fees: [\\d,.]+ ${unit}\\.`));
+      expect(within(block).getByRole("table").textContent).toContain(`amounts in ${unit}`);
+    }
+    expect(document.body.textContent).not.toMatch(/stablecoin/i);
   });
 
   it("shows the demo network that answers, and a line for the one that does not", async () => {

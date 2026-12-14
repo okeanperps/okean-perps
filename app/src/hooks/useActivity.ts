@@ -1,11 +1,10 @@
 "use client";
 
 import { useQueries } from "@tanstack/react-query";
-import { clientFor } from "@/lib/client";
-import { factoryFor } from "@/lib/contracts";
-import { ACTIVITY_LIMIT, getActivity, type ActivityItem } from "@/lib/indexer";
-import { readMarkets } from "@/lib/markets";
+import type { Address } from "viem";
+import { ACTIVITY_LIMIT, getActivity, getIndexedMarkets, type ActivityItem } from "@/lib/indexer";
 import type { NetworkKey } from "@/lib/network";
+import { tokenSymbolsQuery } from "@/lib/tokenSymbols";
 import type { ActivitySources } from "./activitySources";
 
 export const ACTIVITY_POLL_MS = 15_000;
@@ -46,31 +45,39 @@ export function useActivity(sources: ActivitySources) {
 }
 
 /**
- * Token symbols for each of `networks`, by lowercase market and token address, from the same
- * market reads the market lists make. Missing until they arrive, or for a market launched since.
+ * Names for feed items on each of `networks`: the symbol of the market's token, the same read the
+ * earnings page makes. A launch names its token; for a trade or liquidation the token comes from
+ * the network's indexer, which lists every market with its token. Null until the symbol is read,
+ * and when it cannot be.
  */
-export function useMarketSymbols(networks: readonly NetworkKey[]) {
-  const withFactory = networks.flatMap((network) => {
-    const factory = factoryFor(network);
-    return factory ? [{ network, factory }] : [];
-  });
-  const results = useQueries({
-    queries: withFactory.map(({ network, factory }) => ({
-      queryKey: ["chain", network, "markets", factory],
-      queryFn: () => readMarkets(clientFor(network), factory),
-      refetchInterval: 15_000,
-      refetchIntervalInBackground: false,
+export function useItemNames(networks: readonly NetworkKey[], items: readonly NetworkActivity[]) {
+  const markets = useQueries({
+    queries: networks.map((network) => ({
+      queryKey: ["indexer", network, "markets"],
+      queryFn: ({ signal }: { signal: AbortSignal }) => getIndexedMarkets(signal, network),
+      staleTime: 60_000,
+      retry: 1,
     })),
   });
-  const symbols = new Map<NetworkKey, Map<string, string>>();
-  withFactory.forEach(({ network }, i) => {
-    const map = new Map<string, string>();
-    for (const m of results[i]?.data ?? []) {
-      if (!m.ok || m.symbol === null) continue;
-      map.set(m.address.toLowerCase(), m.symbol);
-      map.set(m.token.toLowerCase(), m.symbol);
-    }
-    symbols.set(network, map);
+  const tokenOf = (item: NetworkActivity): Address | undefined => {
+    if (item.kind === "launch") return item.token;
+    const listed = markets[networks.indexOf(item.network)]?.data?.markets;
+    return listed?.find((m) => m.address.toLowerCase() === item.market.toLowerCase())?.token;
+  };
+  const symbols = useQueries({
+    queries: networks.map((network) =>
+      tokenSymbolsQuery(
+        network,
+        items.flatMap((item) => {
+          const token = item.network === network ? tokenOf(item) : undefined;
+          return token ? [token] : [];
+        }),
+      ),
+    ),
   });
-  return (network: NetworkKey) => symbols.get(network) ?? new Map<string, string>();
+  return (item: NetworkActivity): { token: Address | undefined; symbol: string | null } => {
+    const token = tokenOf(item);
+    const found = symbols[networks.indexOf(item.network)]?.data;
+    return { token, symbol: (token && found?.get(token.toLowerCase())) ?? null };
+  };
 }

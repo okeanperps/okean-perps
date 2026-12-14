@@ -1,7 +1,7 @@
 "use client";
 
 import type { ActivitySources } from "@/hooks/activitySources";
-import { useActivity, useMarketSymbols, type NetworkActivity } from "@/hooks/useActivity";
+import { useActivity, useItemNames, type NetworkActivity } from "@/hooks/useActivity";
 import { useMarginSymbol } from "@/hooks/useMarginToken";
 import { useNow } from "@/hooks/useNow";
 import { formatAgo, formatSize, formatUsdc, shortAddress } from "@/lib/format";
@@ -87,18 +87,15 @@ export function ActivityFeed({
   place: ActivityPlace;
 }) {
   const activity = useActivity(sources);
-  const symbols = useMarketSymbols(sources.networks);
+  const names = useItemNames(sources.networks, activity.items);
   const now = useNow(5_000);
 
   if (activity.unavailable && place === "home") return null;
 
+  // The token's symbol; its short address only when the symbol cannot be read.
   const nameOf = (item: NetworkActivity) => {
-    const known = symbols(item.network);
-    return (
-      known.get(item.market.toLowerCase()) ??
-      (item.kind === "launch" ? known.get(item.token.toLowerCase()) : undefined) ??
-      shortAddress(item.kind === "launch" ? item.token : item.market)
-    );
+    const { token, symbol } = names(item);
+    return symbol ?? shortAddress(token ?? item.market);
   };
 
   return (

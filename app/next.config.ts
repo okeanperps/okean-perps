@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import type { NextConfig } from "next";
+import { marginSymbols } from "./scripts/margin-symbols.mjs";
 
 // The build (NEXT_PUBLIC_NETWORK, testnet by default) picks its chains' deployments files: Elysium
 // testnet's for a testnet build; Robinhood Chain's and Elysium's for a mainnet build, with the demo
@@ -18,8 +19,8 @@ if (build === "mainnet" && process.env.DEPLOYMENTS_FILE) {
 }
 const chainIds: readonly number[] = BUILD_CHAIN_IDS[build];
 
-function readDeployments(): string {
-  const files: Record<number, unknown> = {};
+function readDeployments(): Record<number, { contracts?: Record<string, unknown> }> {
+  const files: Record<number, { contracts?: Record<string, unknown> }> = {};
   for (const chainId of chainIds) {
     const path = resolve(
       (build === "testnet" && process.env.DEPLOYMENTS_FILE) ||
@@ -34,23 +35,24 @@ function readDeployments(): string {
       });
     }
   }
-  return Object.keys(files).length > 0 ? JSON.stringify(files) : "";
+  return files;
 }
+const deployments = readDeployments();
 
 // The stablecoin pools on each chain's accepted Uniswap v3 factory, and the stablecoin's symbol,
 // read by scripts/launch-pools.mjs before every build (`npm run build` runs it first). The pool
 // list goes only to the code that shows it; the symbols, a few bytes, let pages be prerendered
 // naming the stablecoin. Without the file, as in `next dev`, neither is known at build.
-function readLaunchPools(): { pools: string; symbols: string } {
+function readLaunchPools(): { pools: string; symbols: Record<string, unknown> } {
   const path = resolve(import.meta.dirname, "src/generated/launch-pools.json");
-  if (!existsSync(path)) return { pools: "", symbols: "" };
+  if (!existsSync(path)) return { pools: "", symbols: {} };
   const lists: Record<string, { stablecoinSymbol?: unknown }> = JSON.parse(
     readFileSync(path, "utf8"),
   );
   const symbols = Object.fromEntries(
     Object.entries(lists).map(([chainId, list]) => [chainId, list.stablecoinSymbol]),
   );
-  return { pools: JSON.stringify(lists), symbols: JSON.stringify(symbols) };
+  return { pools: JSON.stringify(lists), symbols };
 }
 const launchPools = readLaunchPools();
 
@@ -62,9 +64,10 @@ const nextConfig: NextConfig = {
   poweredByHeader: false,
   images: { unoptimized: true },
   env: {
-    OKEAN_DEPLOYMENTS: readDeployments(),
+    OKEAN_DEPLOYMENTS: Object.keys(deployments).length > 0 ? JSON.stringify(deployments) : "",
     OKEAN_LAUNCH_POOLS: launchPools.pools,
-    OKEAN_MARGIN_SYMBOLS: launchPools.symbols,
+    // The chain's own read where the build made one, else the test token its deployments list.
+    OKEAN_MARGIN_SYMBOLS: JSON.stringify(marginSymbols(deployments, launchPools.symbols)),
   },
 };
 
