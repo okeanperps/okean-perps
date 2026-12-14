@@ -30,6 +30,7 @@ import { DEMO_NETWORK_KEYS, demoLink } from "@/lib/network";
 import { DemoMarkets } from "./DemoMarkets";
 import { AllowMarket, TradeFrom } from "./TradeFrom";
 import { ActivityStrip } from "./ActivityStrip";
+import { useActivitySources } from "@/hooks/activitySources";
 import { MarketEarningsCard } from "./EarningsCard";
 
 /**
@@ -140,6 +141,8 @@ function MarketPicker({ factory }: { factory: Address }) {
   const stable = useMarginSymbol();
   const network = useNetwork();
   const markets = useChainMarkets(factory);
+  // Without its own indexer, the network shows the demo networks' activity, with their markets.
+  const demoActivity = useActivitySources().demo;
   const live = (markets.data ?? []).filter((m) => m.ok && m.active);
   const failed = markets.isError && (
     <div className={ui.empty} role="alert">
@@ -161,7 +164,7 @@ function MarketPicker({ factory }: { factory: Address }) {
           <h1>Markets</h1>
           <p className={ui.hint}>Pick a market to trade.</p>
         </header>
-        <ActivityStrip factory={factory} place="markets" />
+        {!demoActivity && <ActivityStrip place="markets" />}
         {!network.IS_DEMO &&
           (markets.isError && !markets.data
             ? failed
@@ -173,7 +176,7 @@ function MarketPicker({ factory }: { factory: Address }) {
                   <MarketCards live={live} />
                 </section>
               ))}
-        <DemoMarkets />
+        <DemoMarkets activity={demoActivity && <ActivityStrip place="markets" />} />
         {!network.IS_DEMO && (
           <LaunchablePoolsSlot factory={factory} liveMarkets={markets.data && live.length} />
         )}
@@ -187,7 +190,7 @@ function MarketPicker({ factory }: { factory: Address }) {
         <h1>Markets</h1>
         <p className={ui.hint}>Pick a market to trade.</p>
       </header>
-      <ActivityStrip factory={factory} place="markets" />
+      <ActivityStrip place="markets" />
       {markets.isPending ? (
         <p className={ui.empty} role="status">
           Reading markets from <ChainLabel />

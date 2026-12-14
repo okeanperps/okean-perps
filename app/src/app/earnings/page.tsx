@@ -5,9 +5,13 @@ import styles from "@/components/EarningsView.module.css";
 import { PerNetwork } from "@/components/perNetwork";
 import { factoryFor } from "@/lib/contracts";
 import { DOCS_TERMS as T, percent } from "@/lib/docsTerms";
+import { DEMO_NETWORK_KEYS } from "@/lib/network";
 import { pageMetadata } from "@/lib/site";
 
 const split = T.feeSplitBps;
+
+/** The demo networks with a deployment, whose earnings follow the network's own. */
+const DEMO_DEPLOYED = DEMO_NETWORK_KEYS.filter((key) => factoryFor(key) !== null);
 
 export const metadata: Metadata = pageMetadata(
   "Creator earnings",
@@ -34,7 +38,11 @@ export default function EarningsPage() {
         </p>
       </header>
       <div className={styles.live}>
-        <PerNetwork render={(network) => <EarningsSlot factory={factoryFor(network.KEY)} />} />
+        <PerNetwork
+          render={(network) => (
+            <EarningsSlot factory={factoryFor(network.KEY)} demoNetworks={DEMO_DEPLOYED} />
+          )}
+        />
       </div>
     </div>
   );

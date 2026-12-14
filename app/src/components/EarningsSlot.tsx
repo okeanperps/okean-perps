@@ -4,7 +4,8 @@ import dynamic from "next/dynamic";
 import type { Address } from "viem";
 import { useNetwork } from "@/hooks/useNetwork";
 import { indexerConfigured } from "@/lib/indexer";
-import { ChainLabel, DeploymentLabel } from "./NetworkName";
+import type { NetworkKey } from "@/lib/network";
+import { DeploymentLabel } from "./NetworkName";
 import { PreviewEmpty } from "./PreviewEmpty";
 import ui from "./ui.module.css";
 
@@ -13,24 +14,33 @@ const EarningsLive = dynamic(() => import("./EarningsView").then((m) => m.Earnin
   ssr: false,
   loading: () => (
     <p className={ui.empty} role="status">
-      Reading earnings on <ChainLabel />
-      &hellip;
+      Reading earnings&hellip;
     </p>
   ),
 });
 
-/** The earnings figures for the selected network, or a line saying why there are none. */
-export function EarningsSlot({ factory }: { factory: Address | null }) {
+/**
+ * The earnings figures: the selected network's when it has an indexer, and the deployed demo
+ * networks' (`demoNetworks`) that have one. A line instead when none has.
+ */
+export function EarningsSlot({
+  factory,
+  demoNetworks = [],
+}: {
+  factory: Address | null;
+  demoNetworks?: readonly NetworkKey[];
+}) {
   const network = useNetwork().KEY;
-  if (factory === null) {
-    return (
+  const main = factory !== null && indexerConfigured(network) ? network : null;
+  const demos = demoNetworks.filter((key) => key !== network && indexerConfigured(key));
+  if (main === null && demos.length === 0) {
+    return factory === null ? (
       <PreviewEmpty>
         Earnings show here once markets open on <DeploymentLabel />.
       </PreviewEmpty>
+    ) : (
+      <p className={ui.empty}>Earnings are not available yet.</p>
     );
   }
-  if (!indexerConfigured(network)) {
-    return <p className={ui.empty}>Earnings are not available yet.</p>;
-  }
-  return <EarningsLive factory={factory} />;
+  return <EarningsLive main={main} demos={demos} />;
 }

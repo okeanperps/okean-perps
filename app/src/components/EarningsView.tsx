@@ -1,68 +1,101 @@
 "use client";
 
-import type { Address } from "viem";
-import { useMarketSymbols } from "@/hooks/useActivity";
-import { useEarnings } from "@/hooks/useEarnings";
+import { useEarnings, useTokenSymbols, type NetworkEarnings } from "@/hooks/useEarnings";
 import { useMarginSymbol } from "@/hooks/useMarginToken";
-import { useNetwork } from "@/hooks/useNetwork";
 import { formatUsdc } from "@/lib/format";
-import { ChainLabel } from "./NetworkName";
+import { NETWORKS, type NetworkKey } from "@/lib/network";
 import { EarningsStats, totalFees } from "./EarningsCard";
 import { EarningsTable } from "./EarningsTable";
 import { FiguresPill } from "./FiguresPill";
+import { Pill } from "./Pill";
 import styles from "./EarningsView.module.css";
 import ui from "./ui.module.css";
 
-/** The selected network's fee earnings: totals across markets, then each market. */
-export function EarningsLive({ factory }: { factory: Address }) {
-  const earnings = useEarnings();
-  const names = useMarketSymbols(factory);
-  const margin = useMarginSymbol();
-  const network = useNetwork();
+/** How a demo network's figures are labelled: demo, in its test token. */
+export function demoFiguresLabel(margin: string) {
+  return `Demo figures · ${margin}`;
+}
 
-  if (earnings.unavailable) {
+/** One network's earnings: its totals, then each of its markets. Never summed with another's. */
+function NetworkBlock({ state, demo }: { state: NetworkEarnings; demo: boolean }) {
+  const { network, data } = state;
+  const names = useTokenSymbols(network, data?.markets.map((m) => m.token) ?? []);
+  const settings = NETWORKS[network];
+  const margin = useMarginSymbol(network);
+  const label = demo ? <Pill tone="accent">{demoFiguresLabel(margin)}</Pill> : <FiguresPill />;
+  const title = `${demo ? "" : "All markets on "}${settings.CHAIN_LABEL}`;
+  const id = `earnings-${network}`;
+
+  if (state.isError) {
     return (
-      <p className={ui.empty}>
-        {earnings.configured
-          ? "Earnings come from the indexer, which is unavailable right now."
-          : "Earnings are not available yet."}
+      <p className={ui.hint} role="status">
+        Earnings on {settings.CHAIN_LABEL} are unavailable right now; they show as soon as its
+        indexer answers.
       </p>
     );
   }
-  if (earnings.isPending || !earnings.data) {
+  if (!data) {
     return (
-      <p className={ui.empty} role="status">
-        Reading earnings on <ChainLabel />
-        &hellip;
+      <p className={ui.hint} role="status">
+        Reading earnings on {settings.CHAIN_LABEL}&hellip;
       </p>
     );
   }
-  const { totals, markets } = earnings.data;
+  return (
+    <section aria-labelledby={id} className={ui.card}>
+      <div className={styles.sectionHead}>
+        <h3 id={id}>{title}</h3>
+        {label}
+      </div>
+      <EarningsStats figures={data.totals} margin={margin} />
+      <p className={ui.hint}>
+        All trading fees: {formatUsdc(totalFees(data.totals))} {margin}.
+      </p>
+      {data.markets.length === 0 ? (
+        <p className={ui.empty}>No market has taken a trading fee yet.</p>
+      ) : (
+        <EarningsTable rows={data.markets} names={names} margin={margin} network={network} />
+      )}
+    </section>
+  );
+}
+
+/**
+ * Fee earnings from each network's own indexer: `main`, the selected network, when it has one;
+ * then the demo networks, under their own heading. Each network's totals stay its own.
+ */
+export function EarningsLive({
+  main,
+  demos,
+}: {
+  main: NetworkKey | null;
+  demos: readonly NetworkKey[];
+}) {
+  const networks = main ? [main, ...demos] : [...demos];
+  const states = useEarnings(networks);
+
+  if (states.every((s) => s.isError)) {
+    return <p className={ui.empty}>Earnings are not available yet.</p>;
+  }
+  const mainState = main ? states[0] : undefined;
+  const demoStates = main ? states.slice(1) : states;
   return (
     <>
-      <section aria-labelledby="totals-title" className={ui.card}>
-        <div className={styles.sectionHead}>
-          <h2 id="totals-title">
-            All markets on <ChainLabel />
-          </h2>
-          <FiguresPill />
-        </div>
-        <EarningsStats figures={totals} margin={margin} />
-        <p className={ui.hint}>
-          All trading fees: {formatUsdc(totalFees(totals))} {margin}.
-        </p>
-      </section>
-      <section aria-labelledby="per-market-title" className={ui.section}>
-        <div className={styles.sectionHead}>
-          <h2 id="per-market-title">Per market</h2>
-          <FiguresPill />
-        </div>
-        {markets.length === 0 ? (
-          <p className={ui.empty}>No market has taken a trading fee yet.</p>
-        ) : (
-          <EarningsTable rows={markets} names={names} margin={margin} network={network.KEY} />
-        )}
-      </section>
+      {mainState && <NetworkBlock state={mainState} demo={false} />}
+      {demoStates.length > 0 && (
+        <section aria-labelledby="demo-earnings-title" className={ui.section}>
+          <div className={styles.sectionHead}>
+            <h2 id="demo-earnings-title">Demo markets</h2>
+          </div>
+          <p className={ui.hint}>
+            Earned in free test tokens on the demo networks: no real funds. Each network&rsquo;s
+            figures are its own and are not added to any other&rsquo;s.
+          </p>
+          {demoStates.map((state) => (
+            <NetworkBlock key={state.network} state={state} demo />
+          ))}
+        </section>
+      )}
     </>
   );
 }

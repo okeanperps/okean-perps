@@ -7,9 +7,41 @@ import { marginTokenRead, marketRow, randomAddress } from "./fixtures";
 
 const pepe = marketRow({ symbol: "PEPE" });
 const wif = marketRow({ symbol: "WIF" });
-const chain = { data: [pepe, wif] as unknown[] };
+const rdemo = marketRow({ symbol: "RDEMO1" });
+const edemo = marketRow({ symbol: "EDEMO1" });
 
-vi.mock("@/hooks/useMarkets", () => ({ useChainMarkets: () => chain }));
+// Each network's factory, and the markets the chain lists for it: names come from there.
+const FACTORY: Record<string, `0x${string}`> = {
+  "elysium-testnet": randomAddress(),
+  "robinhood-demo": randomAddress(),
+  "elysium-demo": randomAddress(),
+  robinhood: randomAddress(),
+};
+const ROWS = new Map<string, unknown[]>([
+  [FACTORY["elysium-testnet"]!, [pepe, wif]],
+  [FACTORY["robinhood"]!, [pepe, wif]],
+  [FACTORY["robinhood-demo"]!, [rdemo]],
+  [FACTORY["elysium-demo"]!, [edemo]],
+]);
+vi.mock("@/lib/contracts", async (original) => ({
+  ...(await original<object>()),
+  factoryFor: (key: string) => FACTORY[key] ?? null,
+}));
+vi.mock("@/lib/markets", async (original) => ({
+  ...(await original<object>()),
+  readMarkets: async (_client: unknown, factory: string) => ROWS.get(factory) ?? [],
+}));
+// The page names each market by its token's symbol, read from the token on its own chain.
+const SYMBOLS = new Map(
+  [pepe, wif, rdemo, edemo].map((m) => [m.token.toLowerCase(), m.symbol as string]),
+);
+const symbolReads: string[] = [];
+vi.mock("@/lib/tokenSymbols", () => ({
+  readTokenSymbols: async (network: string, tokens: readonly string[]) => {
+    symbolReads.push(network);
+    return new Map(tokens.flatMap((t) => (SYMBOLS.has(t) ? [[t, SYMBOLS.get(t)!]] : [])));
+  },
+}));
 vi.mock("next/navigation", () => ({ usePathname: () => "/earnings/" }));
 
 /** How far the indexer has read, on every answer. */
@@ -84,7 +116,7 @@ describe("creator earnings page", () => {
       markets: [market(pepe), market(wif, { toCreator: "2000000", toVault: "10000000" })],
     };
     const { EarningsLive, fetchMock } = await load("http://indexer.example.com", body);
-    render(wrap(<EarningsLive factory={randomAddress()} />));
+    render(wrap(<EarningsLive main="elysium-testnet" demos={[]} />));
 
     const totals = await screen.findByRole("region", { name: /all markets on/i });
     expect(totals.textContent).toContain("Creator earned (USDC)3.00");
@@ -93,10 +125,12 @@ describe("creator earnings page", () => {
     expect(totals.textContent).toContain("Unclaimed0.60");
     // All four parts of every fee: 15 + 2 + 2 + 3.
     expect(totals.textContent).toContain("All trading fees: 22.00 USDC.");
-    expect(screen.getAllByText("Testnet figures")).toHaveLength(2);
+    expect(screen.getAllByText("Testnet figures")).toHaveLength(1);
     expect(fetchMock.mock.calls[0]?.[0]).toBe("http://indexer.example.com/v1/earnings");
 
     // Largest creator earnings first, each linking to its market.
+    // Names follow once the tokens' symbols are read.
+    await screen.findByRole("link", { name: "PEPE" });
     expect(order()).toEqual(["WIF", "PEPE"]);
     const link = screen.getByRole("link", { name: "PEPE" });
     expect(link.getAttribute("href")).toMatch(new RegExp(`/markets/?\\?market=${pepe.address}$`));
@@ -112,11 +146,13 @@ describe("creator earnings page", () => {
       ],
     };
     const { EarningsLive } = await load("http://indexer.example.com", body);
-    render(wrap(<EarningsLive factory={randomAddress()} />));
+    render(wrap(<EarningsLive main="elysium-testnet" demos={[]} />));
     await screen.findByRole("table");
 
     const header = (name: RegExp) => screen.getByRole("button", { name });
     fireEvent.click(header(/^Vault earned/));
+    // Names follow once the tokens' symbols are read.
+    await screen.findByRole("link", { name: "PEPE" });
     expect(order()).toEqual(["WIF", "PEPE"]);
     expect(
       header(/^Vault earned/)
@@ -149,9 +185,11 @@ describe("creator earnings page", () => {
       markets: [market(pepe, { toCreator: small }), market(wif, { toCreator: large })],
     };
     const { EarningsLive, sortEarnings } = await load("http://indexer.example.com", body);
-    render(wrap(<EarningsLive factory={randomAddress()} />));
+    render(wrap(<EarningsLive main="elysium-testnet" demos={[]} />));
     const totals = await screen.findByRole("region", { name: /all markets on/i });
     expect(totals.textContent).toContain("246,913,578,024,691,357,802,469.14");
+    // Names follow once the tokens' symbols are read.
+    await screen.findByRole("link", { name: "PEPE" });
     expect(order()).toEqual(["WIF", "PEPE"]);
     expect(screen.getByRole("table").textContent).toContain("123,456,789,012,345,678,901,234.57");
     expect(sortEarnings(body.markets, "toCreator", false).map((m) => m.market)).toEqual([
@@ -173,7 +211,7 @@ describe("creator earnings page", () => {
       }),
       markets: [],
     });
-    render(wrap(<EarningsLive factory={randomAddress()} />));
+    render(wrap(<EarningsLive main="elysium-testnet" demos={[]} />));
     expect(await screen.findByText("No market has taken a trading fee yet.")).toBeTruthy();
     expect(screen.queryByRole("table")).toBeNull();
   });
@@ -245,5 +283,145 @@ describe("the earnings page on the site", () => {
     const { PUBLIC_PAGES } = await import("@/lib/site");
     expect(NAV_LINKS).toContainEqual({ href: "/earnings/", label: "Earnings" });
     expect(PUBLIC_PAGES).toContain("/earnings/");
+  });
+});
+
+describe("creator earnings on mainnet, before its own indexer", () => {
+  const RH = "http://robinhood-demo.example.com";
+  const EL = "http://elysium-demo.example.com";
+  const MAIN = "http://robinhood.example.com";
+  const DEMOS = ["robinhood-demo", "elysium-demo"] as const;
+
+  /** A mainnet build with the given indexers ("" for none); each answers through `answers`. */
+  async function loadMainnet(
+    urls: { main?: string; robinhoodDemo?: string; elysiumDemo?: string },
+    answers: Record<string, () => Response>,
+  ) {
+    vi.stubEnv("NEXT_PUBLIC_NETWORK", "mainnet");
+    vi.stubEnv("NEXT_PUBLIC_INDEXER_URL", "");
+    vi.stubEnv("NEXT_PUBLIC_ROBINHOOD_INDEXER_URL", urls.main ?? "");
+    vi.stubEnv("NEXT_PUBLIC_ROBINHOOD_DEMO_INDEXER_URL", urls.robinhoodDemo ?? "");
+    vi.stubEnv("NEXT_PUBLIC_ELYSIUM_DEMO_INDEXER_URL", urls.elysiumDemo ?? "");
+    vi.resetModules();
+    const fetchMock = vi.fn(async (url: string) => {
+      const host = Object.keys(answers).find((base) => url.startsWith(base));
+      return host ? answers[host]!() : new Response("{}", { status: 404 });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    const { marginTokenRead: read } = await import("./fixtures");
+    read("tUSDG", "robinhood-demo");
+    read("tUSDC", "elysium-demo");
+    read("USDG", "robinhood");
+    return {
+      ...(await import("@/components/EarningsSlot")),
+      ...(await import("@/components/EarningsView")),
+      fetchMock,
+    };
+  }
+
+  const json = (body: unknown) => () => new Response(JSON.stringify(body));
+  const down = () => new Response("{}", { status: 503 });
+  const rhBody: Earnings = {
+    ...META,
+    totals: figures({ toCreator: "7000000" }),
+    markets: [market(rdemo, { toCreator: "7000000" })],
+  };
+  const elBody: Earnings = {
+    ...META,
+    totals: figures({ toCreator: "3000000" }),
+    markets: [market(edemo, { toCreator: "3000000" })],
+  };
+
+  beforeEach(() => {
+    symbolReads.length = 0;
+  });
+
+  it("lists each demo network's markets on its own, labelled demo figures in its test token", async () => {
+    const { EarningsSlot, demoFiguresLabel, fetchMock } = await loadMainnet(
+      { robinhoodDemo: RH, elysiumDemo: EL },
+      { [RH]: json(rhBody), [EL]: json(elBody) },
+    );
+    render(wrap(<EarningsSlot factory={FACTORY.robinhood!} demoNetworks={DEMOS} />));
+
+    const rh = await screen.findByRole("region", { name: "Robinhood Chain demo" });
+    const el = await screen.findByRole("region", { name: "Elysium demo" });
+    expect(screen.getByRole("heading", { level: 2, name: "Demo markets" })).toBeTruthy();
+    expect(demoFiguresLabel("tUSDG")).toBe("Demo figures · tUSDG");
+    expect(within(rh).getByText("Demo figures · tUSDG")).toBeTruthy();
+    expect(within(el).getByText("Demo figures · tUSDC")).toBeTruthy();
+    expect(within(rh).getByRole("link", { name: "RDEMO1" }).getAttribute("href")).toContain(
+      "chain=46630",
+    );
+    expect(within(el).getByRole("link", { name: "EDEMO1" }).getAttribute("href")).toContain(
+      "chain=99801",
+    );
+
+    // Each network's totals are its own: 7.00 and 3.00, never a combined 10.00.
+    expect(rh.textContent).toContain("Creator earned (tUSDG)7.00");
+    expect(el.textContent).toContain("Creator earned (tUSDC)3.00");
+    expect(document.body.textContent).not.toContain("10.00");
+    // Mainnet has no indexer: no mainnet section, and no "not available" line.
+    expect(screen.queryByRole("region", { name: /All markets on Robinhood Chain/ })).toBeNull();
+    expect(screen.queryByText("Earnings are not available yet.")).toBeNull();
+    expect(fetchMock.mock.calls.map(([url]) => url).sort()).toEqual([
+      `${EL}/v1/earnings`,
+      `${RH}/v1/earnings`,
+    ]);
+    // Names come from the listed tokens' symbols on each demo chain, nothing more.
+    expect([...new Set(symbolReads)].sort()).toEqual(["elysium-demo", "robinhood-demo"]);
+  });
+
+  it("shows the demo network that answers, and a line for the one that does not", async () => {
+    const { EarningsLive } = await loadMainnet(
+      { robinhoodDemo: RH, elysiumDemo: EL },
+      { [RH]: down, [EL]: json(elBody) },
+    );
+    render(wrap(<EarningsLive main={null} demos={DEMOS} />));
+    expect(await screen.findByRole("region", { name: "Elysium demo" })).toBeTruthy();
+    expect(
+      await screen.findByText(
+        /Earnings on Robinhood Chain demo are unavailable right now/,
+        undefined,
+        {
+          timeout: 4_000,
+        },
+      ),
+    ).toBeTruthy();
+  });
+
+  it("with both demo indexers down, says earnings are not available yet", async () => {
+    const { EarningsLive } = await loadMainnet(
+      { robinhoodDemo: RH, elysiumDemo: EL },
+      { [RH]: down, [EL]: down },
+    );
+    render(wrap(<EarningsLive main={null} demos={DEMOS} />));
+    expect(
+      await screen.findByText("Earnings are not available yet.", undefined, { timeout: 4_000 }),
+    ).toBeTruthy();
+    expect(screen.queryByRole("heading", { name: "Demo markets" })).toBeNull();
+  });
+
+  it("with no indexer anywhere, says earnings are not available yet and asks no one", async () => {
+    const { EarningsSlot, fetchMock } = await loadMainnet({}, {});
+    render(wrap(<EarningsSlot factory={FACTORY.robinhood!} demoNetworks={DEMOS} />));
+    expect(screen.getByText("Earnings are not available yet.")).toBeTruthy();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("once mainnet has its own indexer, shows it first and unlabelled, the demo markets below", async () => {
+    const mainBody: Earnings = { ...META, totals: figures(), markets: [market(pepe)] };
+    const { EarningsLive } = await loadMainnet(
+      { main: MAIN, robinhoodDemo: RH, elysiumDemo: EL },
+      { [MAIN]: json(mainBody), [RH]: json(rhBody), [EL]: json(elBody) },
+    );
+    render(wrap(<EarningsLive main="robinhood" demos={DEMOS} />));
+    const main = await screen.findByRole("region", { name: "All markets on Robinhood Chain" });
+    const demoSection = await screen.findByRole("region", { name: "Demo markets" });
+    expect(main.textContent).toContain("Creator earned (USDG)1.00");
+    expect(main.textContent).not.toMatch(/figures/);
+    expect(
+      main.compareDocumentPosition(demoSection) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(await within(demoSection).findByText("Demo figures · tUSDG")).toBeTruthy();
   });
 });

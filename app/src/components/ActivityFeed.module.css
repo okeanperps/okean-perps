@@ -2,8 +2,8 @@
 .feed {
   display: grid;
   gap: 0.6rem;
-  /* Room for one row of items, so nothing below moves when they arrive. */
-  min-height: 6.5rem;
+  /* Room for the heading and one row of items, so nothing below moves when they arrive. */
+  min-height: 8rem;
   align-content: start;
 }
 

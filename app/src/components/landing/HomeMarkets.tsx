@@ -30,7 +30,7 @@ export function HomeMarkets({ factory }: { factory: Address | null }) {
   if (factory === null) return <MarketsPreview />;
   return (
     <>
-      <ActivityStrip factory={factory} place="home" />
+      <ActivityStrip place="home" />
       <MarketsSection factory={factory} />
     </>
   );

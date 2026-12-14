@@ -1,17 +1,19 @@
 "use client";
 
-import type { Address } from "viem";
-import { useActivity, useMarketSymbols } from "@/hooks/useActivity";
+import type { ActivitySources } from "@/hooks/activitySources";
+import { useActivity, useMarketSymbols, type NetworkActivity } from "@/hooks/useActivity";
 import { useMarginSymbol } from "@/hooks/useMarginToken";
-import { useNetwork } from "@/hooks/useNetwork";
 import { useNow } from "@/hooks/useNow";
 import { formatAgo, formatSize, formatUsdc, shortAddress } from "@/lib/format";
-import type { ActivityItem } from "@/lib/indexer";
-import { explorerTxUrl } from "@/lib/network";
+import { explorerTxUrl, NETWORKS } from "@/lib/network";
 import { FiguresPill } from "./FiguresPill";
+import { Pill } from "./Pill";
 import styles from "./ActivityFeed.module.css";
 
 export type ActivityPlace = "home" | "markets";
+
+/** How the feed labels figures from the demo networks, after the Demo markets section's wording. */
+export const DEMO_ACTIVITY_LABEL = "Demo markets · test tokens";
 
 const TIER_LABEL = { guarded: "Guarded", standard: "Standard" } as const;
 
@@ -22,15 +24,16 @@ function abs(value: bigint) {
 function Item({
   item,
   name,
-  margin,
   now,
+  showChain,
 }: {
-  item: ActivityItem;
+  item: NetworkActivity;
   name: string;
-  margin: string;
   now: bigint;
+  showChain: boolean;
 }) {
-  const network = useNetwork();
+  const network = NETWORKS[item.network];
+  const margin = useMarginSymbol(item.network);
   let kind: string;
   let detail: string;
   if (item.kind === "launch") {
@@ -55,7 +58,10 @@ function Item({
       </span>
       <span className={styles.amount}>{detail}</span>
       <span className={styles.meta}>
-        <time dateTime={new Date(item.time * 1000).toISOString()}>{formatAgo(item.time, now)}</time>
+        <time dateTime={new Date(item.time * 1000).toISOString()}>
+          {formatAgo(item.time, now)}
+          {showChain && <> &middot; {network.FAMILY}</>}
+        </time>
         <a
           href={explorerTxUrl(network, item.txHash)}
           target="_blank"
@@ -70,51 +76,55 @@ function Item({
 }
 
 /**
- * "Happening now": the latest launches, trades and liquidations on the selected network, from its
- * own indexer. On the home page it shows nothing when there is no indexer to read; on the markets
- * page it says so in a line.
+ * "Happening now": the latest launches, trades and liquidations from `sources`, each from its own
+ * indexer. With no indexer answering, the home page shows nothing and the markets page a line.
  */
-export function ActivityFeed({ factory, place }: { factory: Address; place: ActivityPlace }) {
-  const activity = useActivity();
-  const symbols = useMarketSymbols(factory);
-  const margin = useMarginSymbol();
+export function ActivityFeed({
+  sources,
+  place,
+}: {
+  sources: ActivitySources;
+  place: ActivityPlace;
+}) {
+  const activity = useActivity(sources);
+  const symbols = useMarketSymbols(sources.networks);
   const now = useNow(5_000);
 
   if (activity.unavailable && place === "home") return null;
 
-  const nameOf = (item: ActivityItem) =>
-    symbols.get(item.market.toLowerCase()) ??
-    (item.kind === "launch" ? symbols.get(item.token.toLowerCase()) : undefined) ??
-    shortAddress(item.kind === "launch" ? item.token : item.market);
+  const nameOf = (item: NetworkActivity) => {
+    const known = symbols(item.network);
+    return (
+      known.get(item.market.toLowerCase()) ??
+      (item.kind === "launch" ? known.get(item.token.toLowerCase()) : undefined) ??
+      shortAddress(item.kind === "launch" ? item.token : item.market)
+    );
+  };
 
   return (
     <section aria-labelledby="activity-title" className={styles.feed}>
       <div className={styles.head}>
         <span className={styles.live} aria-hidden="true" />
         <h2 id="activity-title">Happening now</h2>
-        <FiguresPill />
+        {sources.demo ? <Pill tone="accent">{DEMO_ACTIVITY_LABEL}</Pill> : <FiguresPill />}
       </div>
       {activity.unavailable ? (
-        <p className={styles.note}>
-          {activity.configured
-            ? "Live activity comes from the indexer, which is unavailable right now."
-            : "Live activity is not available yet."}
-        </p>
-      ) : activity.isPending || !activity.data ? (
+        <p className={styles.note}>Live activity is not available yet.</p>
+      ) : activity.isPending ? (
         <p className={styles.note} role="status">
           Reading the latest activity&hellip;
         </p>
-      ) : activity.data.activity.length === 0 ? (
+      ) : activity.items.length === 0 ? (
         <p className={styles.note}>No launches, trades or liquidations yet.</p>
       ) : (
         <ul className={styles.list} aria-label="Latest launches, trades and liquidations">
-          {activity.data.activity.map((item) => (
+          {activity.items.map((item) => (
             <Item
-              key={`${item.txHash}-${item.logIndex}`}
+              key={`${item.network}-${item.txHash}-${item.logIndex}`}
               item={item}
               name={nameOf(item)}
-              margin={margin}
               now={now}
+              showChain={sources.networks.length > 1}
             />
           ))}
         </ul>

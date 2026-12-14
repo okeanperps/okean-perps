@@ -1,9 +1,7 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import type { Address } from "viem";
-import { useNetwork } from "@/hooks/useNetwork";
-import { indexerConfigured } from "@/lib/indexer";
+import { useActivitySources } from "@/hooks/activitySources";
 import type { ActivityPlace } from "./ActivityFeed";
 import styles from "./ActivityFeed.module.css";
 
@@ -28,15 +26,16 @@ const ActivityFeed = dynamic(() => import("./ActivityFeed").then((m) => m.Activi
 });
 
 /**
- * The "Happening now" strip for the selected network. Without an indexer for it, the home page
- * shows nothing and the markets page a line saying so; the feed's code is not loaded either way.
+ * The "Happening now" strip: the selected network's activity, or the demo networks' when it has
+ * no indexer. With no indexer at all, the home page shows nothing and the markets page a line
+ * saying so; the feed's code is not loaded either way.
  */
-export function ActivityStrip({ factory, place }: { factory: Address; place: ActivityPlace }) {
-  const network = useNetwork().KEY;
-  if (!indexerConfigured(network)) {
+export function ActivityStrip({ place }: { place: ActivityPlace }) {
+  const sources = useActivitySources();
+  if (sources.networks.length === 0) {
     return place === "home" ? null : (
       <p className={styles.note}>Live activity is not available yet.</p>
     );
   }
-  return <ActivityFeed factory={factory} place={place} />;
+  return <ActivityFeed sources={sources} place={place} />;
 }

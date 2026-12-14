@@ -26,6 +26,7 @@ const state = vi.hoisted(() => ({
   demo: [] as unknown[],
   market: { isPending: true, isError: false, data: undefined as unknown, refetch: () => {} },
   switchToSelected: vi.fn(async () => undefined),
+  activity: { networks: [] as string[], demo: false },
 }));
 
 vi.mock("next/navigation", () => ({
@@ -38,6 +39,13 @@ vi.mock("@/hooks/useWallet", () => ({
   useWalletActions: () => ({ switchToSelected: state.switchToSelected }),
 }));
 vi.mock("@/hooks/useMarkets", () => ({ useChainMarkets: () => state.markets }));
+vi.mock("@/hooks/activitySources", () => ({ useActivitySources: () => state.activity }));
+// The feed itself is tested on its own; here only where the page puts it matters.
+vi.mock("@/components/ActivityFeed", () => ({
+  ActivityFeed: ({ sources }: { sources: { demo: boolean } }) => (
+    <section aria-label="Happening now">{sources.demo ? "Demo markets · test tokens" : ""}</section>
+  ),
+}));
 vi.mock("@/hooks/useDemoMarkets", () => ({ useDemoMarkets: () => state.demo }));
 vi.mock("@/hooks/useLaunchablePools", () => ({
   useLaunchablePools: () => ({
@@ -129,6 +137,7 @@ beforeEach(() => {
   state.connection = { status: "disconnected" };
   state.markets = { isPending: false, isError: false, data: [] };
   state.demo = [];
+  state.activity = { networks: [], demo: false };
   state.switchToSelected.mockClear();
   localStorage.clear();
 });
@@ -291,6 +300,35 @@ describe("the Markets page with demo markets", () => {
     expect(
       real.compareDocumentPosition(demoSection) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
+  });
+
+  it("puts the demo networks' activity in the Demo markets section when mainnet has no indexer", async () => {
+    state.demo = [demo("robinhood-demo", { pools: [pool("RDEMO1")] })];
+    state.activity = { networks: ["robinhood-demo", "elysium-demo"], demo: true };
+    showMarkets();
+    const feed = (await screen.findByText("Demo markets · test tokens")).closest("section")!;
+    const demoSection = screen.getByRole("region", { name: "Demo markets" });
+    // Inside the Demo markets section, under its heading and above the markets.
+    expect(demoSection.contains(feed)).toBe(true);
+    const cards = within(demoSection).getByRole("list");
+    expect(feed.compareDocumentPosition(cards) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.queryByText("Live activity is not available yet.")).toBeNull();
+  });
+
+  it("puts mainnet's own activity under the heading, above the demo markets", async () => {
+    state.demo = [demo("robinhood-demo", { pools: [pool("RDEMO1")] })];
+    state.activity = { networks: ["robinhood"], demo: false };
+    showMarkets();
+    const feed = await screen.findByRole("region", { name: "Happening now" });
+    const demoSection = screen.getByRole("region", { name: "Demo markets" });
+    expect(
+      feed.compareDocumentPosition(demoSection) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  });
+
+  it("says live activity is not available yet when no indexer is configured", () => {
+    showMarkets();
+    expect(screen.getByText("Live activity is not available yet.")).toBeTruthy();
   });
 
   it("says when a demo network does not answer, and still shows the other", () => {

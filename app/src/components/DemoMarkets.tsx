@@ -1,6 +1,7 @@
 "use client";
 
 import { AppLink as Link } from "@/components/AppLink";
+import type { ReactNode } from "react";
 import { useDemoMarkets, type DemoNetworkState } from "@/hooks/useDemoMarkets";
 import { useMarginSymbolOrNull } from "@/hooks/useMarginToken";
 import { formatPrice, shortAddress } from "@/lib/format";
@@ -61,11 +62,12 @@ function NetworkCards({ state }: { state: DemoNetworkState }) {
 /**
  * The demo markets on the Markets page: every market on the demo networks' factories, read from
  * the chain like any other, and the seeded pools whose markets have not opened yet. Test tokens
- * only, so the section says so first.
+ * only, so the section says so first. `activity`, the demo networks' live activity when the page
+ * shows it, goes under the heading, above the markets.
  */
-export function DemoMarkets() {
+export function DemoMarkets({ activity = null }: { activity?: ReactNode }) {
   const states = useDemoMarkets();
-  if (states.length === 0) return null;
+  if (states.length === 0) return <>{activity}</>;
   const pending = states.every((s) => s.isPending);
   const shown = states.some(
     (s) => (s.markets ?? []).some((m) => m.ok && m.active) || (s.pools ?? []).length > 0,
@@ -85,6 +87,7 @@ export function DemoMarkets() {
           <Link href="/quantum/">Trade them from a quantum account</Link>
         </p>
       </div>
+      {activity}
       {pending ? (
         <p className={ui.empty} role="status">
           Reading the demo markets&hellip;
