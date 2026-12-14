@@ -200,7 +200,35 @@ interface LpPosition {
   withdrawn: Usdc;                  // lifetime
   pendingWithdrawal: { shares: Shares; availableAt: Time; expiresAt: Time } | null;
 }
+
+// One item of the activity feed. Unlike EventRef, it names the transaction `txHash`.
+interface ActivityBase { market: Address; block: number; time: Time; txHash: Hash; logIndex: number }
+type Activity =
+  | (ActivityBase & { kind: "launch"; token: Address; pool: Address; tier: "guarded" | "standard"; creator: Address })
+  | (ActivityBase & { kind: "trade"; account: Address; sizeDelta: Size; price: Price; notional: Usdc })
+  | (ActivityBase & {
+      kind: "liquidation";
+      account: Address;
+      liquidator: Address;
+      sizeClosed: Size;
+      price: Price;
+      fee: Usdc;
+      bounty: Usdc;
+      insuranceBounty: Usdc;
+    });
+
+// Trading fees as TradingFeeDistributed splits them, summed; claims from CreatorFeesClaimed.
+interface FeeSplit { toVault: Usdc; toInsurance: Usdc; toTreasury: Usdc; toCreator: Usdc }
+interface Earnings extends FeeSplit {
+  creatorClaimed: Usdc;
+  creatorUnclaimed: Usdc;           // toCreator - creatorClaimed
+  last24h: FeeSplit;                // the 24 hours up to indexedTime
+}
+interface MarketEarnings extends Earnings { market: Address; token: Address; creator: Address }
 ```
+
+A liquidation's own fill is in the activity feed once, as the `liquidation`; an expiry close
+(`Trade` with `kind: "expiry"`) is not a trade there.
 
 A liquidation is one `Liquidation`, one `Trade` with `kind: "liquidation"` (its fill, counted
 once in volume) and one `liquidation` entry in the account's history. `expiresAt` is
@@ -229,6 +257,9 @@ then on every earlier provider holds `"0"` shares and has no pending withdrawal.
 | `GET /v1/markets/:market/vault/history?interval=&from=&to=` | `{ interval, points: VaultPoint[] } & Meta`, oldest first. `interval`: `1h` (default), `1d`; window as for candles. |
 | `GET /v1/markets/:market/vault/flows?type=&limit=&cursor=` | `{ flows: VaultFlow[], nextCursor } & Meta` |
 | `GET /v1/liquidations?limit=&cursor=` | `{ liquidations: Liquidation[], nextCursor } & Meta`, all markets. |
+| `GET /v1/activity?limit=&before=` | `{ activity: Activity[], next } & Meta`, all markets, newest first. `limit`: default 50, at most 100. `before`: the `next` of the previous page; `next` is `null` on the last one. |
+| `GET /v1/earnings` | `{ markets: MarketEarnings[], totals: Earnings } & Meta`: every market, the creator's share (`toCreator`) largest first; `totals` sums them. |
+| `GET /v1/markets/:market/earnings` | `{ earnings: MarketEarnings } & Meta`; 404 `not_found` for an unknown market. |
 | `GET /v1/pools` | `{ pools: Pool[] } & Meta`, newest first. |
 | `GET /v1/pools/:pool` | `{ pool: Pool } & Meta` |
 | `GET /v1/accounts/:account/positions` | `{ positions: Position[] } & Meta`, open positions only. |

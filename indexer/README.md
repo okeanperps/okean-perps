@@ -3,8 +3,20 @@
 Reads every event the Okean Perps contracts emit on one chain (Elysium testnet 99801, Elysium
 mainnet 99901, Robinhood Chain mainnet 4663 or Robinhood Chain testnet 46630), from the block they were deployed at, and serves
 it over a read-only HTTP API: markets and their stats, trades, price candles, liquidations,
-funding, positions, account history and the vaults. The routes and
-types are in [API.md](API.md).
+funding, positions, account history, the vaults, a live activity feed across every market and
+each market's fee earnings. The routes and types are in [API.md](API.md).
+
+Routes, all `GET`:
+
+- `/v1/health`
+- `/v1/activity`: launches, trades and liquidations across every market, newest first
+- `/v1/earnings`, `/v1/markets/:market/earnings`: trading fees to the vault, insurance, treasury
+  and creator, all time and over the last 24 hours, and the creator's claimed and unclaimed fees
+- `/v1/markets`, `/v1/markets/:market`, and its `trades`, `candles`, `liquidations`, `funding`,
+  `vault/history` and `vault/flows`
+- `/v1/liquidations`
+- `/v1/pools`, `/v1/pools/:pool`
+- `/v1/accounts/:account/positions`, `/history` and `/vault`
 
 It holds no keys and no funds and never sends a transaction. Anyone can run their own copy.
 

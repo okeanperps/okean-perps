@@ -295,6 +295,55 @@ describe("indexer against a local chain", () => {
     expect(await h.status(`/v1/markets/${market}/candles?interval=2m`)).toBe(400);
   });
 
+  it("serves the activity feed and the fee earnings the chain shows", async () => {
+    const { activity, next } = await h.get("/v1/activity");
+    expect(next).toBeNull();
+    // Two launches, four trades and one liquidation, whose fill is listed once, as the liquidation.
+    expect(activity.map((a: Json) => a.kind)).toEqual([
+      "liquidation",
+      "trade",
+      "trade",
+      "trade",
+      "trade",
+      "launch",
+      "launch",
+    ]);
+    const { liquidations } = await h.get("/v1/liquidations");
+    expect(activity[0]).toMatchObject({
+      market: market.toLowerCase(),
+      account: alice.address.toLowerCase(),
+      txHash: liquidations[0].tx,
+      fee: liquidations[0].fee,
+      bounty: liquidations[0].bounty,
+    });
+    const paged = await h.get("/v1/activity?limit=4");
+    const rest = await h.get(`/v1/activity?limit=4&before=${paged.next}`);
+    expect([...paged.activity, ...rest.activity]).toEqual(activity);
+
+    const owed = await chain.read<bigint>(market, marketAbi, "creatorFeesOwed");
+    expect(owed).toBeGreaterThan(0n);
+    const before = (await h.get(`/v1/markets/${market}/earnings`)).earnings;
+    expect(before).toMatchObject({ creator: creator.address.toLowerCase(), creatorClaimed: "0" });
+    expect(before.creatorUnclaimed).toBe(owed.toString());
+    expect(before.toCreator).toBe(owed.toString());
+    expect(before.last24h.toCreator).toBe(owed.toString());
+    expect(before.toTreasury).toBe((await chain.read<bigint>(market, marketAbi, "treasuryOwed")).toString());
+
+    // Anyone may pay the creator what it is owed.
+    await chain.send(keeper, market, marketAbi, "claimCreatorFees");
+    await h.sync();
+    const after = (await h.get(`/v1/markets/${market}/earnings`)).earnings;
+    expect(after).toMatchObject({ toCreator: owed.toString(), creatorClaimed: owed.toString(), creatorUnclaimed: "0" });
+    expect(await chain.read<bigint>(market, marketAbi, "creatorFeesOwed")).toBe(0n);
+
+    const all = await h.get("/v1/earnings");
+    expect(all.markets.map((m: Json) => m.market)).toContain(market.toLowerCase());
+    expect(all.markets[0].market).toBe(market.toLowerCase());
+    expect(all.totals.toCreator).toBe(
+      all.markets.reduce((sum: bigint, m: Json) => sum + BigInt(m.toCreator), 0n).toString(),
+    );
+  });
+
   it("follows a liquidity withdrawal and the vault's history", async () => {
     await chain.send(lp, market, marketAbi, "requestWithdrawal", [1000n * USDC]);
     await chain.wait(DAY + 1);

@@ -6,6 +6,11 @@ import type { IndexerStatus } from "../sync/indexer.js";
 import { address, ApiError, decodeCursor, integer, limit } from "./format.js";
 import {
   ACCOUNT_EVENT_TYPES,
+  ACTIVITY_DEFAULT_LIMIT,
+  ACTIVITY_MAX_LIMIT,
+  activity,
+  earnings,
+  marketEarnings,
   CANDLE_INTERVALS,
   candles,
   funding,
@@ -159,6 +164,22 @@ export function createApi(options: ApiOptions): Hono {
     const type = oneOf(c.req.query("type"), "type", VAULT_FLOW_TYPES);
     const result = vaultFlows(db, market, type, decodeCursor(c.req.query("cursor")), limit(c.req.query("limit")));
     return c.json({ ...result, ...meta(db) });
+  });
+
+  app.get("/v1/activity", (c) => {
+    const size = integer(c.req.query("limit"), "limit", 1, ACTIVITY_MAX_LIMIT) ?? ACTIVITY_DEFAULT_LIMIT;
+    const result = activity(db, decodeCursor(c.req.query("before")), size);
+    return c.json({ ...result, ...meta(db) });
+  });
+
+  app.get("/v1/earnings", (c) => {
+    const m = meta(db);
+    return c.json({ ...earnings(db, m.indexedTime), ...m });
+  });
+
+  app.get("/v1/markets/:market/earnings", (c) => {
+    const m = meta(db);
+    return c.json({ earnings: marketEarnings(db, address(c.req.param("market"), "market"), m.indexedTime), ...m });
   });
 
   app.get("/v1/liquidations", (c) => {

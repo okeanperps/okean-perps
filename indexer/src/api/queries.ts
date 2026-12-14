@@ -613,3 +613,167 @@ export function lpPositions(db: Db, account: string) {
     };
   });
 }
+
+/** /v1/activity paging: smaller pages than the other lists, as a live feed polls often. */
+export const ACTIVITY_DEFAULT_LIMIT = 50;
+export const ACTIVITY_MAX_LIMIT = 100;
+
+type ActivityItem = Position & { view: Record<string, unknown> };
+
+function activityBase(kind: string, row: { market: string; block: number; time: number; tx: string; log_index: number }) {
+  return { kind, market: row.market, block: row.block, time: row.time, txHash: row.tx, logIndex: row.log_index };
+}
+
+/**
+ * The newest launches, trades and liquidations across every market, newest first. A
+ * liquidation's own fill is listed once, as the liquidation; expiry closes are not trades here.
+ */
+export function activity(db: Db, cursor: Position | undefined, size: number) {
+  const b = before(cursor);
+  const take = [...b.params, size + 1];
+  const launches = db
+    .prepare<unknown[], MarketRow>(
+      `SELECT * FROM markets WHERE 1 = 1${b.sql} ORDER BY block DESC, log_index DESC LIMIT ?`,
+    )
+    .all(...take)
+    .map(
+      (row): ActivityItem => ({
+        block: row.block,
+        log_index: row.log_index,
+        view: {
+          ...activityBase("launch", { ...row, market: row.address }),
+          token: row.token,
+          pool: row.pool,
+          tier: tierName(row.tier),
+          creator: row.creator,
+        },
+      }),
+    );
+  const trades = db
+    .prepare<unknown[], TradeRow>(
+      `SELECT * FROM trades WHERE kind = 'trade'${b.sql} ORDER BY block DESC, log_index DESC LIMIT ?`,
+    )
+    .all(...take)
+    .map(
+      (row): ActivityItem => ({
+        block: row.block,
+        log_index: row.log_index,
+        view: {
+          ...activityBase("trade", row),
+          account: row.account,
+          sizeDelta: row.size_delta,
+          price: row.fill_price,
+          notional: row.notional,
+        },
+      }),
+    );
+  const liquidated = db
+    .prepare<unknown[], EventRow>(
+      `SELECT * FROM events WHERE name = 'Liquidated'${b.sql} ORDER BY block DESC, log_index DESC LIMIT ?`,
+    )
+    .all(...take)
+    .map((row): ActivityItem => {
+      const d = data(row);
+      return {
+        block: row.block,
+        log_index: row.log_index,
+        view: {
+          ...activityBase("liquidation", row),
+          account: String(d.account),
+          liquidator: String(d.liquidator),
+          sizeClosed: String(d.sizeClosed),
+          price: String(d.price),
+          fee: String(d.fee),
+          bounty: String(d.bounty),
+          insuranceBounty: String(d.insuranceBounty),
+        },
+      };
+    });
+  // Each source is newest first; the newest size + 1 of all three, by (block, log index), which
+  // no two rows share.
+  const merged = [...launches, ...trades, ...liquidated]
+    .sort((x, y) => y.block - x.block || y.log_index - x.log_index)
+    .slice(0, size + 1);
+  const p = page(merged, size);
+  return { activity: p.items.map((item) => item.view), next: p.nextCursor };
+}
+
+const FEE_PARTS = ["toVault", "toInsurance", "toTreasury", "toCreator"] as const;
+type FeeParts = Record<(typeof FEE_PARTS)[number], bigint>;
+
+interface Earnings extends FeeParts {
+  creatorClaimed: bigint;
+  last24h: FeeParts;
+}
+
+function noFees(): FeeParts {
+  return { toVault: 0n, toInsurance: 0n, toTreasury: 0n, toCreator: 0n };
+}
+
+function earningsView(e: Earnings) {
+  const parts = (f: FeeParts) => Object.fromEntries(FEE_PARTS.map((k) => [k, f[k].toString()]));
+  return {
+    ...parts(e),
+    creatorClaimed: e.creatorClaimed.toString(),
+    creatorUnclaimed: (e.toCreator - e.creatorClaimed).toString(),
+    last24h: parts(e.last24h),
+  };
+}
+
+/**
+ * Trading fees per market, from TradingFeeDistributed (all time and the 24 hours to `now`) and
+ * CreatorFeesClaimed, in margin-token units, with the sum over every market. Sorted by the
+ * creator's share, largest first. Only `market` when given.
+ */
+function feeEarnings(db: Db, now: number, market?: string) {
+  const markets = db
+    .prepare<unknown[], MarketRow>(
+      `SELECT * FROM markets${market === undefined ? "" : " WHERE address = ?"} ORDER BY block DESC, log_index DESC`,
+    )
+    .all(...(market === undefined ? [] : [market]));
+  const by = new Map<string, Earnings>(markets.map((m) => [m.address, { ...noFees(), creatorClaimed: 0n, last24h: noFees() }]));
+  const rows = db
+    .prepare<unknown[], EventRow>(
+      `SELECT * FROM events WHERE name IN ('TradingFeeDistributed', 'CreatorFeesClaimed')${
+        market === undefined ? "" : " AND market = ?"
+      }`,
+    )
+    .all(...(market === undefined ? [] : [market]));
+  for (const row of rows) {
+    const e = by.get(row.market);
+    if (e === undefined) continue;
+    const d = data(row);
+    if (row.name === "CreatorFeesClaimed") {
+      e.creatorClaimed += field(d, "amount");
+      continue;
+    }
+    for (const k of FEE_PARTS) {
+      e[k] += field(d, k);
+      if (row.time > now - DAY) e.last24h[k] += field(d, k);
+    }
+  }
+  const list = markets
+    .map((m) => ({ row: m, e: by.get(m.address) as Earnings }))
+    .sort((x, y) => (y.e.toCreator > x.e.toCreator ? 1 : y.e.toCreator < x.e.toCreator ? -1 : 0));
+  const total: Earnings = { ...noFees(), creatorClaimed: 0n, last24h: noFees() };
+  for (const { e } of list) {
+    for (const k of FEE_PARTS) {
+      total[k] += e[k];
+      total.last24h[k] += e.last24h[k];
+    }
+    total.creatorClaimed += e.creatorClaimed;
+  }
+  return {
+    markets: list.map(({ row, e }) => ({ market: row.address, token: row.token, creator: row.creator, ...earningsView(e) })),
+    totals: earningsView(total),
+  };
+}
+
+export function earnings(db: Db, now: number) {
+  return feeEarnings(db, now);
+}
+
+export function marketEarnings(db: Db, market: string, now: number) {
+  getMarketRow(db, market);
+  return feeEarnings(db, now, market).markets[0];
+}
