@@ -15,8 +15,8 @@ const chain = { data: [pepe] as unknown[] };
 vi.mock("@/hooks/useMarkets", () => ({ useChainMarkets: () => chain }));
 
 /** One answer of `/v1/activity`, as the API gives it. */
-function page(items: ActivityItem[], next: string | null = null): ActivityPage {
-  return { items, next };
+function page(activity: ActivityItem[], next: string | null = null): ActivityPage {
+  return { activity, next, indexedBlock: 31, indexedTime: NOW };
 }
 
 const launch: ActivityItem = {
@@ -62,6 +62,8 @@ const liquidation: ActivityItem = {
   sizeClosed: String(-4n * WAD),
   price: String(WAD),
   fee: "1500000",
+  bounty: "750000",
+  insuranceBounty: "0",
 };
 
 /** Loads the feed against an indexer at `url` ("" for none) answering `answer`. */

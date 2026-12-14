@@ -104,11 +104,11 @@ export function ActivityFeed({ factory, place }: { factory: Address; place: Acti
         <p className={styles.note} role="status">
           Reading the latest activity&hellip;
         </p>
-      ) : activity.data.items.length === 0 ? (
+      ) : activity.data.activity.length === 0 ? (
         <p className={styles.note}>No launches, trades or liquidations yet.</p>
       ) : (
         <ul className={styles.list} aria-label="Latest launches, trades and liquidations">
-          {activity.data.items.map((item) => (
+          {activity.data.activity.map((item) => (
             <Item
               key={`${item.txHash}-${item.logIndex}`}
               item={item}

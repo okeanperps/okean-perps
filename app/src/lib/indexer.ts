@@ -323,14 +323,16 @@ export interface LiquidationActivity extends ActivityBase {
   /** Signed like the position it closed. */
   sizeClosed: Size;
   price: Price;
-  /** The liquidation fee, when the event carries one. */
+  /** The liquidation fee; the parts paid out of it as bounties follow. */
   fee?: Usdc | null;
+  bounty?: Usdc;
+  insuranceBounty?: Usdc;
 }
 
 export type ActivityItem = LaunchActivity | TradeActivity | LiquidationActivity;
 
-export interface ActivityPage {
-  items: ActivityItem[];
+export interface ActivityPage extends Meta {
+  activity: ActivityItem[];
   /** Pass as `before` for the next, older page; null at the end. */
   next: string | null;
 }
@@ -369,8 +371,9 @@ export interface MarketEarnings extends EarningsFigures {
   creator: Address;
 }
 
-export interface Earnings {
+export interface Earnings extends Meta {
   totals: EarningsFigures;
+  /** Largest creator share first. */
   markets: MarketEarnings[];
 }
 
@@ -380,10 +383,15 @@ export function getEarnings(signal?: AbortSignal, network: NetworkKey = DEFAULT_
 }
 
 /** One market's fee earnings. */
-export function getMarketEarnings(
+export async function getMarketEarnings(
   market: Address,
   signal?: AbortSignal,
   network: NetworkKey = DEFAULT_NETWORK,
-) {
-  return fetchIndexer<MarketEarnings>(`/markets/${market.toLowerCase()}/earnings`, signal, network);
+): Promise<MarketEarnings> {
+  const answer = await fetchIndexer<{ earnings: MarketEarnings } & Meta>(
+    `/markets/${market.toLowerCase()}/earnings`,
+    signal,
+    network,
+  );
+  return answer.earnings;
 }

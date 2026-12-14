@@ -12,6 +12,9 @@ const chain = { data: [pepe, wif] as unknown[] };
 vi.mock("@/hooks/useMarkets", () => ({ useChainMarkets: () => chain }));
 vi.mock("next/navigation", () => ({ usePathname: () => "/earnings/" }));
 
+/** How far the indexer has read, on every answer. */
+const META = { indexedBlock: 40, indexedTime: 1_800_000_000 };
+
 function figures(overrides: Partial<EarningsFigures> = {}): EarningsFigures {
   return {
     toVault: "5000000",
@@ -76,6 +79,7 @@ afterEach(() => {
 describe("creator earnings page", () => {
   it("shows totals across markets and each market, labelled as testnet", async () => {
     const body: Earnings = {
+      ...META,
       totals: figures({ toCreator: "3000000", toVault: "15000000" }),
       markets: [market(pepe), market(wif, { toCreator: "2000000", toVault: "10000000" })],
     };
@@ -100,6 +104,7 @@ describe("creator earnings page", () => {
 
   it("sorts by any amount column, both ways", async () => {
     const body: Earnings = {
+      ...META,
       totals: figures(),
       markets: [
         market(pepe, { creatorUnclaimed: "900000", toVault: "1000000" }),
@@ -139,6 +144,7 @@ describe("creator earnings page", () => {
     const small = "123456789012345678901234567890";
     const large = "123456789012345678901234567891";
     const body: Earnings = {
+      ...META,
       totals: figures({ toCreator: "246913578024691357802469135781" }),
       markets: [market(pepe, { toCreator: small }), market(wif, { toCreator: large })],
     };
@@ -156,6 +162,7 @@ describe("creator earnings page", () => {
 
   it("says so when no market has taken a fee yet", async () => {
     const { EarningsLive } = await load("http://indexer.example.com", {
+      ...META,
       totals: figures({
         toVault: "0",
         toInsurance: "0",
@@ -206,7 +213,10 @@ describe("creator earnings page", () => {
 describe("a market's earnings card", () => {
   it("shows the market's creator and vault earnings", async () => {
     const one = market(pepe, { toCreator: "1234567", creatorUnclaimed: "1000000" });
-    const { MarketEarningsCard, fetchMock } = await load("http://indexer.example.com", one);
+    const { MarketEarningsCard, fetchMock } = await load("http://indexer.example.com", {
+      earnings: one,
+      ...META,
+    });
     render(wrap(<MarketEarningsCard market={pepe.address} />));
     const card = await screen.findByRole("region", { name: /earnings/i });
     await within(card).findByText("1.23");
