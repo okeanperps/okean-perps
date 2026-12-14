@@ -5,6 +5,7 @@
 import { BaseError, ContractFunctionRevertedError, UserRejectedRequestError } from "viem";
 import { formatShares, formatUsdc, formatUtc } from "./format";
 import { currentMarginSymbol } from "./marginToken";
+import { isTransientRpcError } from "./rpc";
 import { selectedNetwork } from "./selectedNetwork";
 
 type Args = readonly unknown[] | undefined;
@@ -102,6 +103,9 @@ export function describeError(error: unknown, symbol: string = currentMarginSymb
   }
   if (error instanceof BaseError && error.walk((e) => e instanceof UserRejectedRequestError)) {
     return "You cancelled the request in your wallet.";
+  }
+  if (isTransientRpcError(error)) {
+    return `${selectedNetwork().CHAIN_LABEL}'s RPC turned the request away, as it does when it is busy. Try again in a moment.`;
   }
   const name = error instanceof Error ? error.name : "";
   if (name === "ConnectorChainMismatchError" || name === "ChainMismatchError") {

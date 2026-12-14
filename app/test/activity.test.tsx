@@ -18,10 +18,13 @@ const SYMBOLS = new Map(
   [pepe, rdemo, edemo].map((m) => [m.token.toLowerCase(), m.symbol as string]),
 );
 const symbolReads: string[] = [];
+/** While set, symbol reads wait for it: the chain has not answered yet. */
+let symbolsHeld: Promise<void> | null = null;
 vi.mock("@/lib/client", () => ({
   clientFor: (network: string) => ({
     readContract: async ({ address }: { address: string }) => {
       symbolReads.push(network);
+      if (symbolsHeld) await symbolsHeld;
       const symbol = SYMBOLS.get(address.toLowerCase());
       if (!symbol) throw new Error("no symbol");
       return symbol;
@@ -120,6 +123,7 @@ const json = (body: unknown) => () => new Response(JSON.stringify(body));
 
 beforeEach(() => {
   symbolReads.length = 0;
+  symbolsHeld = null;
   marginTokenRead("USDC");
   focusManager.setFocused(undefined);
 });
@@ -405,6 +409,27 @@ describe("happening now on mainnet, before its own indexer", () => {
     ]);
     // Each chain's tokens are read on that chain.
     expect(new Set(symbolReads)).toEqual(new Set(["robinhood-demo", "elysium-demo"]));
+  });
+
+  it("holds a neutral place for a name while its symbol is read, never the raw address", async () => {
+    let answer!: () => void;
+    symbolsHeld = new Promise<void>((resolve) => (answer = resolve));
+    const { ActivityFeed, sources } = await loadMainnet(
+      { robinhoodDemo: RH, elysiumDemo: EL },
+      { [RH]: json(page([rhTrade])), [EL]: json(page([elTrade])) },
+    );
+    render(wrap(<ActivityFeed sources={sources()} place="markets" />));
+    const list = await screen.findByRole("list", { name: /latest launches/i });
+    await waitFor(() => expect(symbolReads.length).toBeGreaterThan(0));
+    const texts = () =>
+      within(list)
+        .getAllByRole("listitem")
+        .map((item) => item.querySelector("span")?.textContent);
+    expect(texts()).toEqual(["BuyReading the name", "SellReading the name"]);
+    // Nothing that looks like an address while the symbols are on their way.
+    expect(list.textContent).not.toMatch(/0x[0-9a-f]{4}/i);
+    await act(async () => answer());
+    await waitFor(() => expect(texts()).toEqual(["BuyRDEMO1", "SellEDEMO1"]));
   });
 
   it("shows the demo network that answers when the other is down", async () => {

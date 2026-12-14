@@ -4,7 +4,7 @@
  * maths the page shows before the market simulates the trade itself.
  */
 import type { Address, PublicClient } from "viem";
-import { marketFactoryAbi, perpMarketAbi, poolTwapAdapterAbi } from "@/generated/abis";
+import { marketFactoryAbi, perpMarketAbi, poolTwapAdapterAbi, testUsdcAbi } from "@/generated/abis";
 import type { PriceStatus, Tier } from "./indexer";
 import { listMarkets, notionalUsdc, priceStatusOf, type MarketInfo } from "./markets";
 import { windDownFrom } from "./windDown";
@@ -260,4 +260,182 @@ export function leverageOf(size: bigint, price: bigint, margin: bigint): bigint 
   if (margin <= 0n) return null;
   const abs = size < 0n ? -size : size;
   return (notionalUsdc(abs, price) * BPS) / margin;
+}
+
+/** USDC value of `abs` tokens at `price`, rounded up, as the market values skew and margin. */
+function notionalUp(abs: bigint, price: bigint): bigint {
+  const scale = 10n ** 30n;
+  return (abs * price + scale - 1n) / scale;
+}
+
+/** Fee for widening the skew from `fromN` to `toN` (USDC notional), as the market charges it. */
+export function skewFeeFor(fromN: bigint, toN: bigint, skewCap: bigint, maxFeeBps: bigint): bigint {
+  if (toN <= fromN || skewCap === 0n) return 0n;
+  const den = 2n * skewCap * BPS;
+  return ((toN - fromN) * ((toN + fromN) * maxFeeBps) + den - 1n) / den;
+}
+
+/** Largest leverage, in bps, for the crowded side at `skewN`, stepped down to 1x at the cap. */
+function crowdedLeverageBps(maxLeverage: bigint, skewN: bigint, skewCap: bigint): bigint {
+  if (skewCap === 0n || skewN >= skewCap) return BPS;
+  const stepDown = ((maxLeverage - 1n) * BPS * skewN + skewCap - 1n) / skewCap;
+  return maxLeverage * BPS - stepDown;
+}
+
+/** What the market's opening check asks of a trade, worked out from the market's own rules. */
+export interface MarginRule {
+  /** Initial margin for the position after the trade, at the leverage the skew then allows. */
+  required: bigint;
+  tradingFee: bigint;
+  skewFee: bigint;
+  /** Loss the new position shows at once, at the price worse for its holder. */
+  entryLoss: bigint;
+}
+
+/**
+ * The market's initial-margin check for a trade of `delta` filled at `fill`, as PerpMarket does
+ * it: the leverage comes from the skew after the trade, so the side a trade crowds gets less
+ * than the side's limit before it; the position is valued at the higher of mark and fill; fees
+ * and the loss at the worse price come out of the margin first.
+ */
+export function marginRule(
+  market: TradeMarket,
+  before: { size: bigint; entryPrice: bigint },
+  delta: bigint,
+  fill: bigint,
+): MarginRule {
+  const abs = (v: bigint) => (v < 0n ? -v : v);
+  const mark = market.price;
+  const s0 = before.size;
+  const s1 = s0 + delta;
+  let longs = market.longSize - (s0 > 0n ? s0 : 0n) + (s1 > 0n ? s1 : 0n);
+  let shorts = market.shortSize - (s0 < 0n ? -s0 : 0n) + (s1 < 0n ? -s1 : 0n);
+  if (longs < 0n) longs = 0n;
+  if (shorts < 0n) shorts = 0n;
+  const skewBefore = market.longSize - market.shortSize;
+  const skewAfter = longs - shorts;
+  const toN = notionalUp(abs(skewAfter), mark);
+  const sameSide = skewBefore === 0n || skewBefore > 0n === skewAfter > 0n;
+  const fromN = sameSide ? notionalUp(abs(skewBefore), mark) : 0n;
+  const skewFee = skewFeeFor(fromN, toN, market.skewCap, market.params.maxSkewFeeBps);
+  const tradingFee = tradingFeeFor(delta, fill, market.tradingFeeBps);
+
+  const full = market.params.maxLeverage * BPS;
+  const crowded = s1 !== 0n && skewAfter !== 0n && skewAfter > 0n === s1 > 0n;
+  const leverage = crowded
+    ? crowdedLeverageBps(market.params.maxLeverage, toN, market.skewCap)
+    : full;
+  const valuedAt = fill > mark ? fill : mark;
+  const required = s1 === 0n ? 0n : marginFor(notionalUp(abs(s1), valuedAt), leverage);
+
+  let entryLoss = 0n;
+  if (s1 !== 0n) {
+    const entry = positionAfter({ ...before, margin: 0n, pendingFunding: 0n }, delta, {
+      fillPrice: fill,
+      realizedPnl: 0n,
+      profitPaid: 0n,
+      fees: 0n,
+    }).entryPrice;
+    const ref = market.reference ?? mark;
+    const worse = s1 > 0n ? (mark < ref ? mark : ref) : mark > ref ? mark : ref;
+    const losing = s1 > 0n ? worse < entry : worse > entry;
+    if (losing) entryLoss = notionalUp(abs(s1), abs(entry - worse));
+  }
+  return { required, tradingFee, skewFee, entryLoss };
+}
+
+/**
+ * The market's answer to a simulated trade: it would go through, or it lacks margin, with the
+ * initial margin it asks and what the account has towards it after fees (both from the
+ * market's own InsufficientMargin error).
+ */
+export type TradeCheck<R = unknown> =
+  { ok: true; result: R } | { ok: false; required: bigint; available: bigint };
+
+/** Extra margin suggested over what the market asks, for a price that moves before the trade. */
+export const MARGIN_BUFFER_BPS = 200n;
+/** Suggested margin is rounded up to whole cents. */
+const CENT = 10_000n;
+
+/**
+ * Margin to add so the market accepts a trade, with a small buffer. `check` is the market's own
+ * simulation when there is one: its InsufficientMargin error names the initial margin it asks
+ * after the trade and, when the account's margin covers the fees, exactly what counts towards
+ * it. Otherwise the fees and entry loss come from `rule`. `chosen` is the margin the leverage the
+ * trader picked asks; the larger of it and the market's applies. `margin` is what the account
+ * holds now, after funding owed.
+ */
+export function marginToAdd({
+  rule,
+  check,
+  chosen,
+  margin,
+}: {
+  rule: MarginRule;
+  check: TradeCheck | null;
+  chosen: bigint;
+  margin: bigint;
+}): bigint {
+  const fees = rule.tradingFee + rule.skewFee;
+  const held = margin > 0n ? margin : 0n;
+  let required = rule.required > chosen ? rule.required : chosen;
+  let short: bigint;
+  if (check?.ok) {
+    // The market accepts it as it stands: only a lower leverage the trader picked asks more.
+    required = chosen;
+    short = chosen + fees + rule.entryLoss - held;
+  } else if (check) {
+    if (check.required > required) required = check.required;
+    // Without a margin covering the fees the market reports nothing towards the requirement.
+    short =
+      check.available > 0n ? required - check.available : required + fees + rule.entryLoss - held;
+  } else {
+    short = required + fees + rule.entryLoss - held;
+  }
+  if (short <= 0n) return 0n;
+  const buffered = short + ((required + fees) * MARGIN_BUFFER_BPS + BPS - 1n) / BPS;
+  return ((buffered + CENT - 1n) / CENT) * CENT;
+}
+
+/** What an order's steps change, as the chain holds it now. */
+export interface OrderProgress {
+  /** What the market may take of the account's margin token. */
+  allowance: bigint;
+  /** The account's margin in the market. */
+  margin: bigint;
+  /** The account's position size in the market, signed. */
+  size: bigint;
+}
+
+/**
+ * Reads what an order's steps change, so a step tried again after a failure can tell whether it
+ * already went through and is not sent twice.
+ */
+export async function readOrderProgress(
+  client: PublicClient,
+  market: Address,
+  usdc: Address,
+  account: Address,
+): Promise<OrderProgress> {
+  const [allowance, margin, [size]] = await Promise.all([
+    client.readContract({
+      address: usdc,
+      abi: testUsdcAbi,
+      functionName: "allowance",
+      args: [account, market],
+    }),
+    client.readContract({
+      address: market,
+      abi: perpMarketAbi,
+      functionName: "margin",
+      args: [account],
+    }),
+    client.readContract({
+      address: market,
+      abi: perpMarketAbi,
+      functionName: "positions",
+      args: [account],
+    }),
+  ]);
+  return { allowance, margin, size };
 }

@@ -5,9 +5,12 @@ import {
   leverageOf,
   limitPrice,
   marginFor,
+  marginRule,
+  marginToAdd,
   positionAfter,
   readTradeMarket,
   tradingFeeFor,
+  type TradeMarket,
 } from "@/lib/trade";
 import { randomAddress, USDC, WAD } from "./fixtures";
 
@@ -156,6 +159,69 @@ function fakeChain() {
   };
   return { factory, market, params, client: { readContract } as unknown as PublicClient };
 }
+
+/** A guarded market at 1 USDC with an empty book: 3x, 1,000 USDC skew cap, 0.5% most skew fee. */
+function emptyBook(overrides: Partial<TradeMarket> = {}): TradeMarket {
+  return {
+    params: { maxLeverage: 3n, maxSkewFeeBps: 50n },
+    price: WAD,
+    reference: WAD,
+    longSize: 0n,
+    shortSize: 0n,
+    skewCap: 1_000n * USDC,
+    tradingFeeBps: 6n,
+    ...overrides,
+  } as TradeMarket;
+}
+
+describe("the margin a trade needs, as the market asks it", () => {
+  const flat = { size: 0n, entryPrice: 0n };
+
+  it("steps the crowded side's leverage down with the trade's own size", () => {
+    // 300 long on an empty book crowds the longs: 300 of the 1,000 cap leaves 3x - 2 x 0.3 =
+    // 2.4x, so 125 USDC, not the 100 the side's 3x before the trade suggests.
+    const rule = marginRule(emptyBook(), flat, 300n * WAD, WAD);
+    expect(rule.required).toBe(125n * USDC);
+    expect(marginFor(300n * USDC, 30_000n)).toBe(100n * USDC);
+    // 0.06% of 300, and 0.5% of 300 x 300 / (2 x 1,000).
+    expect(rule.tradingFee).toBe(180_000n);
+    expect(rule.skewFee).toBe(225_000n);
+    expect(rule.entryLoss).toBe(0n);
+  });
+
+  it("gives the thin side its full leverage and charges no skew fee for narrowing", () => {
+    const market = emptyBook({ longSize: 500n * WAD });
+    const rule = marginRule(market, flat, -300n * WAD, WAD);
+    expect(rule.required).toBe(100n * USDC);
+    expect(rule.skewFee).toBe(0n);
+  });
+
+  it("counts the loss a long shows at once when the reference is under the mark", () => {
+    const market = emptyBook({ reference: (WAD * 99n) / 100n });
+    // A buy fills at the mark, 1.00, and is valued at the worse 0.99: 100 x 0.01 = 1 USDC.
+    const rule = marginRule(market, flat, 100n * WAD, WAD);
+    expect(rule.entryLoss).toBe(1n * USDC);
+  });
+
+  it("adds the fees, the entry loss and a 2% buffer, rounded up to the cent", () => {
+    const rule = { required: 100n * USDC, tradingFee: 60_000n, skewFee: 25_000n, entryLoss: 0n };
+    // Nothing in the market yet: 100.085, and 2% of it, 2.0017: 102.0867.
+    expect(marginToAdd({ rule, check: null, chosen: 0n, margin: 0n })).toBe(102_090_000n);
+    // The market asks more than the rule: its own figure wins.
+    const asked = { ok: false as const, required: 110n * USDC, available: 0n };
+    expect(marginToAdd({ rule, check: asked, chosen: 0n, margin: 0n })).toBe(112_290_000n);
+    // With margin covering the fees, the market says exactly what counts: 110 - 60 short.
+    const part = { ok: false as const, required: 110n * USDC, available: 60n * USDC };
+    expect(marginToAdd({ rule, check: part, chosen: 0n, margin: 61n * USDC })).toBe(52_210_000n);
+    // A lower leverage picked by the trader asks more than the market, and is kept.
+    expect(marginToAdd({ rule, check: part, chosen: 150n * USDC, margin: 61n * USDC })).toBe(
+      93_010_000n,
+    );
+    // The market takes it as it is: nothing to add.
+    const fine = { ok: true as const, result: null };
+    expect(marginToAdd({ rule, check: fine, chosen: 50n * USDC, margin: 200n * USDC })).toBe(0n);
+  });
+});
 
 describe("readTradeMarket", () => {
   it("reads the market's views, its tier's presets and the price status", async () => {

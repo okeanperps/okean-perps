@@ -86,11 +86,7 @@ function RegisterForm({ factory, pool, account, cardinality }: Props) {
         </button>
       </div>
       {!account && <p className={ui.hint}>Connect a wallet to register.</p>}
-      <TxStatus
-        state={tx.state}
-        steps={1}
-        doneText="Pool registered. Its watch period has started."
-      />
+      <TxStatus state={tx.state} doneText="Pool registered. Its watch period has started." />
     </form>
   );
 }
@@ -184,11 +180,7 @@ function CreateForm({
         </button>
       </div>
       {!account && <p className={ui.hint}>Connect a wallet to launch.</p>}
-      <TxStatus
-        state={tx.state}
-        steps={parsed.ok ? steps(parsed.value).length : 1}
-        doneText="Market launched. It appears on this pool in a moment."
-      />
+      <TxStatus state={tx.state} doneText="Market launched. It appears on this pool in a moment." />
     </form>
   );
 }

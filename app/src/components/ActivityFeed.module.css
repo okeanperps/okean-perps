@@ -69,6 +69,15 @@
   color: var(--accent);
 }
 
+/* Where a market's name goes while its token's symbol is read: as wide as a short symbol. */
+.placeholder {
+  display: inline-block;
+  width: 3.5em;
+  height: 0.8em;
+  border-radius: var(--radius-small);
+  background: var(--line);
+}
+
 .amount {
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;

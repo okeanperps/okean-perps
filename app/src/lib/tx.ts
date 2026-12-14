@@ -3,6 +3,8 @@
  * revert is explained before the wallet is asked to sign.
  */
 import {
+  BaseError,
+  ContractFunctionRevertedError,
   encodeFunctionData,
   maxUint256,
   type Address,
@@ -20,8 +22,11 @@ import { currentMarginToken, MARGIN_DECIMALS, supportedMarginToken } from "./mar
 import { writeWithGasRoom } from "./gasRoom";
 import { quantumAccountAbi } from "./quantumAbi";
 import { tradingThrough } from "./quantumAccount";
-import { selectedNetwork } from "./selectedNetwork";
-import { loadWallet } from "./walletLoader";
+import type { TradeCheck } from "./trade";
+import { NETWORKS, type NetworkKey } from "./network";
+import { walletTurn } from "./rpc";
+import { selectedNetwork, selectedNetworkKey } from "./selectedNetwork";
+import { loadWallet, type Wallet } from "./walletLoader";
 
 /** Market functions, plus the USDC token's errors so a failed transfer inside them decodes. */
 export const marketAbi = [
@@ -53,6 +58,19 @@ function writeChain(): number {
     );
   }
   return selectedNetwork().CHAIN_ID;
+}
+
+/**
+ * Hands a simulated write to the wallet once `key`'s RPC (the selected network's) has room for
+ * the calls the wallet makes to send it.
+ */
+async function sendWrite(
+  { config, core }: Wallet,
+  request: unknown,
+  key: NetworkKey = selectedNetworkKey(),
+): Promise<Hash> {
+  await walletTurn(key);
+  return core.writeContract(config, request as Parameters<typeof core.writeContract>[1]);
 }
 
 /** The account's functions, plus the market's and token's errors so a refused inner call decodes. */
@@ -95,7 +113,7 @@ export async function approveUsdc(usdc: Address, spender: Address, amount: bigin
     functionName: "approve",
     args: [spender, amount],
   });
-  return core.writeContract(config, request);
+  return sendWrite({ config, core }, request);
 }
 
 export async function depositMargin(market: Address, amount: bigint): Promise<Hash> {
@@ -116,7 +134,7 @@ export async function depositMargin(market: Address, amount: bigint): Promise<Ha
     functionName: "depositMargin",
     args: [amount],
   });
-  return core.writeContract(config, request);
+  return sendWrite({ config, core }, request);
 }
 
 export async function withdrawMargin(market: Address, amount: bigint): Promise<Hash> {
@@ -137,7 +155,7 @@ export async function withdrawMargin(market: Address, amount: bigint): Promise<H
     functionName: "withdrawMargin",
     args: [amount],
   });
-  return core.writeContract(config, request);
+  return sendWrite({ config, core }, request);
 }
 
 export async function closePosition(market: Address, limitPrice: bigint): Promise<Hash> {
@@ -154,7 +172,7 @@ export async function closePosition(market: Address, limitPrice: bigint): Promis
     functionName: "close",
     args: [limitPrice],
   });
-  return core.writeContract(config, request);
+  return sendWrite({ config, core }, request);
 }
 
 export interface ClosePreview {
@@ -201,7 +219,7 @@ export async function depositLiquidity(market: Address, amount: bigint): Promise
     functionName: "depositLiquidity",
     args: [amount],
   });
-  return core.writeContract(config, request);
+  return sendWrite({ config, core }, request);
 }
 
 /** Starts the cooldown for `shares`; replaces any earlier request. */
@@ -214,7 +232,7 @@ export async function requestWithdrawal(market: Address, shares: bigint): Promis
     functionName: "requestWithdrawal",
     args: [shares],
   });
-  return core.writeContract(config, request);
+  return sendWrite({ config, core }, request);
 }
 
 export async function withdrawLiquidity(market: Address): Promise<Hash> {
@@ -225,7 +243,7 @@ export async function withdrawLiquidity(market: Address): Promise<Hash> {
     abi: marketAbi,
     functionName: "withdrawLiquidity",
   });
-  return core.writeContract(config, request);
+  return sendWrite({ config, core }, request);
 }
 
 /** Starts the market's one-way wind-down. Creator only; it cannot be undone. */
@@ -237,7 +255,7 @@ export async function startWindDown(market: Address): Promise<Hash> {
     abi: marketAbi,
     functionName: "startWindDown",
   });
-  return core.writeContract(config, request);
+  return sendWrite({ config, core }, request);
 }
 
 /** Closes `account`'s position in a wound-down market, once its seven days have passed. */
@@ -250,7 +268,7 @@ export async function closeExpired(market: Address, account: Address): Promise<H
     functionName: "closeExpired",
     args: [account],
   });
-  return core.writeContract(config, request);
+  return sendWrite({ config, core }, request);
 }
 
 /** Opens, adds to, reduces or flips a position by `sizeDelta` (signed, 18 decimals). */
@@ -272,7 +290,7 @@ export async function openTrade(market: Address, sizeDelta: bigint, limit: bigin
     functionName: "trade",
     args: [sizeDelta, limit],
   });
-  return core.writeContract(config, request);
+  return sendWrite({ config, core }, request);
 }
 
 /** What `trade(sizeDelta, limit)` from `account` would do now, as the market computes it. */
@@ -291,6 +309,38 @@ export async function previewTrade(
     args: [sizeDelta, limit],
   });
   return result;
+}
+
+export type TradeResult = Awaited<ReturnType<typeof previewTrade>>;
+
+/**
+ * The market's own answer to `trade(sizeDelta, limit)` from `account` now: its result, or, when
+ * it lacks margin, the initial margin it asks and what the account has towards it, from its
+ * InsufficientMargin error. Any other refusal is thrown.
+ */
+export async function checkTrade(
+  client: PublicClient,
+  market: Address,
+  account: Address,
+  sizeDelta: bigint,
+  limit: bigint,
+): Promise<TradeCheck<TradeResult>> {
+  try {
+    return { ok: true, result: await previewTrade(client, market, account, sizeDelta, limit) };
+  } catch (error) {
+    const reverted =
+      error instanceof BaseError
+        ? error.walk((e) => e instanceof ContractFunctionRevertedError)
+        : null;
+    if (
+      reverted instanceof ContractFunctionRevertedError &&
+      reverted.data?.errorName === "InsufficientMargin"
+    ) {
+      const [required, available] = reverted.data.args as readonly [bigint, bigint];
+      return { ok: false, required, available };
+    }
+    throw error;
+  }
 }
 
 /** The market's liquidation price for a position it does not hold yet; null when there is none. */
@@ -324,7 +374,7 @@ export async function registerPool(
     functionName: "registerPool",
     args: [pool, cardinalityNext],
   });
-  return core.writeContract(config, request);
+  return sendWrite({ config, core }, request);
 }
 
 /** Launches the market for `pool` on `tier` (0 Guarded, 1 Standard) with `stake` USDC. */
@@ -342,7 +392,7 @@ export async function createMarket(
     functionName: "createMarket",
     args: [pool, tier, stake],
   });
-  return core.writeContract(config, request);
+  return sendWrite({ config, core }, request);
 }
 
 /** Claims test USDC from the faucet. */
@@ -354,7 +404,26 @@ export async function claimTestUsdc(usdc: Address): Promise<Hash> {
     abi: testUsdcAbi,
     functionName: "claim",
   });
-  return core.writeContract(config, request);
+  return sendWrite({ config, core }, request);
+}
+
+/**
+ * Claims `network`'s test dollar from `token`'s faucet into the connected wallet. The wallet is
+ * asked to switch to that network's chain first when it is on another, since a demo network's
+ * token can be claimed from a page that shows several.
+ */
+export async function claimTestDollar(network: NetworkKey, token: Address): Promise<Hash> {
+  const wallet = await loadWallet();
+  const { config, core } = wallet;
+  const chainId = NETWORKS[network].CHAIN_ID;
+  if (core.getConnection(config).chainId !== chainId) await core.switchChain(config, { chainId });
+  const { request } = await core.simulateContract(config, {
+    chainId,
+    address: token,
+    abi: testUsdcAbi,
+    functionName: "claim",
+  });
+  return sendWrite(wallet, request, network);
 }
 
 /** Launches a test token with its test USDC pool, registered with the market factory. */
@@ -366,5 +435,5 @@ export async function launchTestToken(launcher: Address): Promise<Hash> {
     abi: launcherAbi,
     functionName: "launch",
   });
-  return core.writeContract(config, request);
+  return sendWrite({ config, core }, request);
 }

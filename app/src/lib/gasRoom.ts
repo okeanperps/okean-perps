@@ -4,6 +4,8 @@
  * has moved on by a block. Such writes are sent with a quarter more than the estimate.
  */
 import { encodeFunctionData, type Abi, type Hash } from "viem";
+import { walletTurn } from "./rpc";
+import { selectedNetworkKey } from "./selectedNetwork";
 import type { Wallet } from "./walletLoader";
 
 /** Extra gas over the estimate, as a fraction: a quarter. */
@@ -35,6 +37,8 @@ export async function writeWithGasRoom(
     data,
     account: typeof account === "object" ? account.address : account,
   } as Parameters<typeof core.estimateGas>[1]);
+  // The wallet's own calls to send it go through the same RPC as the page's.
+  await walletTurn(selectedNetworkKey());
   return core.writeContract(config, {
     ...(request as object),
     gas: withRoom(estimate),

@@ -44,6 +44,16 @@ function DemoTable({
             <th scope="row">Gas token</th>
             <td>{settings.GAS_TOKEN.symbol}, the testnet&rsquo;s own</td>
           </tr>
+          {settings.GAS_FAUCET && (
+            <tr>
+              <th scope="row">Gas faucet</th>
+              <td className={styles.wrap}>
+                <a href={settings.GAS_FAUCET.url} target="_blank" rel="noreferrer">
+                  {settings.GAS_FAUCET.url.replace(/^https:\/\//, "")}
+                </a>
+              </td>
+            </tr>
+          )}
           <tr>
             <th scope="row">Explorer</th>
             <td className={styles.wrap}>

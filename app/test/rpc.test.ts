@@ -1,8 +1,22 @@
 // @vitest-environment node
-import { createPublicClient, defineChain, type PublicClient } from "viem";
+import {
+  createPublicClient,
+  defineChain,
+  InternalRpcError,
+  UnknownRpcError,
+  UserRejectedRequestError,
+  type PublicClient,
+} from "viem";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { NETWORKS } from "@/lib/network";
-import { isRateLimited, isWorthRetrying, Pacer, retryWait, rpcTransport } from "@/lib/rpc";
+import {
+  isRateLimited,
+  isTransientRpcError,
+  isWorthRetrying,
+  Pacer,
+  retryWait,
+  rpcTransport,
+} from "@/lib/rpc";
 
 const chain = defineChain({
   id: 99801,
@@ -125,6 +139,30 @@ describe("what is worth another try", () => {
     );
     expect(at.filter((t) => t < 40)).toHaveLength(2);
     expect(at.filter((t) => t >= 45)).toHaveLength(3);
+  });
+});
+
+describe("the wallet's turn on a paced RPC", () => {
+  it("keeps the page's next calls back while the wallet sends a transaction", async () => {
+    const pacer = new Pacer({ calls: 3, everyMs: 20 });
+    await pacer.take();
+    const start = Date.now();
+    pacer.hold(150);
+    await pacer.take();
+    expect(Date.now() - start).toBeGreaterThanOrEqual(140);
+  });
+
+  it("tries a wallet request again when the RPC behind it refused it, never when declined", () => {
+    // Elysium's refusal, as a wallet passes it on: viem names it an unknown RPC error.
+    const refusal = new UnknownRpcError(
+      Object.assign(new Error("Rate Limit Exceeded"), RATE_LIMITED),
+    );
+    expect(isTransientRpcError(refusal)).toBe(true);
+    expect(isTransientRpcError(new InternalRpcError(new Error("upstream failed")))).toBe(true);
+    expect(isTransientRpcError({ name: "TimeoutError" })).toBe(true);
+    expect(isTransientRpcError(new UserRejectedRequestError(new Error("declined")))).toBe(false);
+    expect(isTransientRpcError(new InternalRpcError(new Error("execution reverted")))).toBe(false);
+    expect(isTransientRpcError(new Error("something else"))).toBe(false);
   });
 });
 

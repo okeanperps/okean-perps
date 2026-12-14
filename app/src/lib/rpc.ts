@@ -66,6 +66,35 @@ export function isWorthRetrying(error: unknown): boolean {
   });
 }
 
+/** RPC errors a wallet passes on when the chain's RPC refused or dropped the request it made. */
+const WALLET_RPC_ERRORS = new Set([
+  "UnknownRpcError",
+  "InternalRpcError",
+  "LimitExceededRpcError",
+  "ResourceUnavailableRpcError",
+]);
+
+/**
+ * Whether a wallet request failed only because the RPC behind it refused or dropped it, so the
+ * same request may go through on another try. Never when the person declined it in the wallet
+ * or the chain reverted it.
+ */
+export function isTransientRpcError(error: unknown): boolean {
+  const causes = chain(error);
+  const declined = causes.some((e) => e.code === 4001 || e.name === "UserRejectedRequestError");
+  const reverted = causes.some(
+    (e) =>
+      e.name === "ContractFunctionRevertedError" ||
+      (typeof e.message === "string" && /revert/i.test(e.message)) ||
+      (typeof e.details === "string" && /revert/i.test(e.details)),
+  );
+  if (declined || reverted) return false;
+  return (
+    isWorthRetrying(error) ||
+    causes.some((e) => typeof e.name === "string" && WALLET_RPC_ERRORS.has(e.name))
+  );
+}
+
 /** The wait before retry `attempt` (0 for the first). */
 export function retryWait(attempt: number, options: RetryOptions = RETRY): number {
   const base = Math.min(options.firstWaitMs * 2 ** attempt, options.maxWaitMs);
@@ -87,6 +116,19 @@ export class Pacer {
   private timer: ReturnType<typeof setTimeout> | null = null;
 
   constructor(private readonly pace: RpcPace) {}
+
+  /**
+   * Keeps the next calls back for `ms`: the wallet sends its own calls to the same RPC, which
+   * counts them with the page's.
+   */
+  hold(ms: number): void {
+    this.lastAt = Math.max(this.lastAt, Date.now() + ms - this.pace.everyMs);
+    if (this.timer !== null) {
+      clearTimeout(this.timer);
+      this.timer = null;
+    }
+    this.drain();
+  }
 
   /** Resolves when the call may go. */
   take(): Promise<void> {
@@ -160,4 +202,20 @@ export function rpcTransport(
  */
 export function transportFor(key: NetworkKey): Transport {
   return rpcTransport(envFor(key).rpcUrl, NETWORKS[key].RPC_PACE);
+}
+
+/** How long the page's own calls wait while the wallet makes the calls a transaction needs. */
+export const WALLET_TURN_MS = 2_000;
+
+/**
+ * Waits for a turn on `key`'s RPC before the wallet is handed a transaction, then keeps the page's
+ * own calls back while the wallet estimates, prices and sends it through the same RPC. Nothing to
+ * wait for on an RPC without a pace.
+ */
+export async function walletTurn(key: NetworkKey): Promise<void> {
+  const pace = NETWORKS[key].RPC_PACE;
+  if (!pace) return;
+  const pacer = pacerFor(envFor(key).rpcUrl, pace);
+  await pacer.take();
+  pacer.hold(WALLET_TURN_MS);
 }

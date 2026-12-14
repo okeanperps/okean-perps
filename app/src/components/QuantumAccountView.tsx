@@ -456,7 +456,7 @@ function CreateAccount({ factory, wallet }: { factory: Address; wallet: Address 
               Deploy my account
             </button>
           </div>
-          <TxStatus state={tx.state} steps={1} doneText="Quantum account created." />
+          <TxStatus state={tx.state} doneText="Quantum account created." />
         </div>
       )}
     </section>
@@ -712,7 +712,7 @@ function DepositToAccount({
             Deposit
           </button>
         </div>
-        <TxStatus state={tx.state} steps={1} doneText={`${m} is in your quantum account.`} />
+        <TxStatus state={tx.state} doneText={`${m} is in your quantum account.`} />
       </form>
     </section>
   );
@@ -921,7 +921,6 @@ function NotAsAsked({
           )}
           <TxStatus
             state={tx.state}
-            steps={doing === "withdraw" ? 1 : settingSteps}
             doneText={
               doing === "withdraw"
                 ? "Everything in the account was withdrawn to your wallet."
@@ -1090,7 +1089,7 @@ function WithdrawForm({
           {error}
         </p>
       )}
-      <TxStatus state={tx.state} steps={1} doneText={`${m} withdrawn to your wallet.`} />
+      <TxStatus state={tx.state} doneText={`${m} withdrawn to your wallet.`} />
     </form>
   );
 }
@@ -1186,11 +1185,7 @@ function RotateKeys({ account, state }: { account: Address; state: QuantumAccoun
               {error}
             </p>
           )}
-          <TxStatus
-            state={tx.state}
-            steps={1}
-            doneText="The account has moved to a new key tree."
-          />
+          <TxStatus state={tx.state} doneText="The account has moved to a new key tree." />
         </form>
       )}
     </section>

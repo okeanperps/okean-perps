@@ -109,7 +109,6 @@ export function MarginForm({
       </div>
       <TxStatus
         state={tx.state}
-        steps={plannedSteps}
         doneText={mode === "add" ? "Margin added." : "Margin withdrawn."}
       />
     </form>

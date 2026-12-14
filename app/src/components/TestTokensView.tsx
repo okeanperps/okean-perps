@@ -8,6 +8,7 @@ import { useFaucet, useLauncher } from "@/hooks/useTestTokens";
 import { useTransaction, type TxStep } from "@/hooks/useTransaction";
 import { useConnection } from "@/hooks/useWallet";
 import { formatDuration, formatSize, formatUsdc, formatUtc, shortAddress } from "@/lib/format";
+import { NETWORKS } from "@/lib/network";
 import { approveUsdc, claimTestUsdc, launchTestToken } from "@/lib/tx";
 import { PreviewEmpty } from "./PreviewEmpty";
 import { TxStatus } from "./TxStatus";
@@ -15,7 +16,7 @@ import styles from "./VaultView.module.css";
 import ui from "./ui.module.css";
 
 /** The official Elysium testnet faucet, for HYPE to pay gas. */
-const HYPE_FAUCET = "https://elysium.kinetiq.xyz/testnet-faucet";
+const HYPE_FAUCET = NETWORKS["elysium-testnet"].GAS_FAUCET!.url;
 
 function GasNote() {
   return (
@@ -135,7 +136,7 @@ function Faucet({ usdc }: { usdc: Address }) {
           Claim {formatUsdc(amount)} USDC
         </button>
       </div>
-      <TxStatus state={tx.state} steps={1} doneText="Test USDC claimed." />
+      <TxStatus state={tx.state} doneText="Test USDC claimed." />
     </div>
   );
 }
@@ -206,7 +207,6 @@ function Launcher({ launcher, usdc }: { launcher: Address; usdc: Address }) {
           </div>
           <TxStatus
             state={tx.state}
-            steps={steps.length}
             doneText="Test token launched. Its pool is registered; continue below."
           />
         </>

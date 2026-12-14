@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useState } from "react";
+import { useId, useRef, useState } from "react";
 import type { Address } from "viem";
 import { useUsdcFunds } from "@/hooks/useAccount";
 import { useLiquidationAfter, useTradePreview } from "@/hooks/useTrade";
@@ -15,10 +15,16 @@ import {
   leverageOf,
   limitPrice,
   marginFor,
+  marginRule,
+  marginToAdd,
+  MARGIN_BUFFER_BPS,
   positionAfter,
+  readOrderProgress,
   tradingFeeFor,
+  type OrderProgress,
   type TradeMarket,
 } from "@/lib/trade";
+import { clientFor } from "@/lib/client";
 import { approveUsdc, depositMargin, openTrade } from "@/lib/tx";
 import { FormRiskNotice } from "./RiskNotice";
 import { TxStatus } from "./TxStatus";
@@ -26,6 +32,8 @@ import styles from "./TradeView.module.css";
 import ui from "./ui.module.css";
 import { useMarginSymbol } from "@/hooks/useMarginToken";
 import { useTradingThrough } from "@/hooks/useQuantum";
+import { useNetwork } from "@/hooks/useNetwork";
+import { TestDollarClaim } from "./TestDollarClaim";
 
 type Side = "long" | "short";
 const SLIPPAGES = [50n, 100n, 200n] as const;
@@ -54,6 +62,7 @@ export function OrderPanel({
   usdc: Address | undefined;
 }) {
   const m = useMarginSymbol();
+  const network = useNetwork().KEY;
   // Through a quantum account the margin comes from the account, not the wallet.
   const from = useTradingThrough() === null ? "Wallet" : "Quantum account";
   const ids = { size: useId(), leverage: useId(), margin: useId(), hint: useId() };
@@ -64,6 +73,8 @@ export function OrderPanel({
   const [marginText, setMarginText] = useState<string | null>(null);
   const [touched, setTouched] = useState(false);
   const tx = useTransaction();
+  // Set from the first press until the steps start, so a second press sends nothing.
+  const submitting = useRef(false);
   const funds = useUsdcFunds(usdc, account, market.info.address);
 
   const buy = side === "long";
@@ -89,10 +100,17 @@ export function OrderPanel({
   const newSize = before.size + delta;
   const absNew = newSize < 0n ? -newSize : newSize;
   const valuedAt = fill > market.price ? fill : market.price;
-  const required = marginFor(notionalUsdc(absNew, valuedAt), leverage);
+  // What the leverage picked asks. The market itself may ask more: on the side a trade crowds,
+  // the leverage it allows steps down with the trade's own size, and fees come first.
+  const chosen = marginFor(notionalUsdc(absNew, valuedAt), leverage);
   const fee = tradingFeeFor(delta, fill, market.tradingFeeBps);
-  const available = before.margin - before.pendingFunding;
-  const suggested = size.ok && required + fee > available ? required + fee - available : 0n;
+  const rule = size.ok ? marginRule(market, before, delta, fill) : null;
+  const canCheck = size.ok && account !== undefined && !backer;
+  const preview = useTradePreview(market.info.address, account, delta, limit, canCheck);
+  const check = canCheck && preview.data ? preview.data : null;
+  const suggested = rule
+    ? marginToAdd({ rule, check, chosen, margin: before.margin - before.pendingFunding })
+    : 0n;
 
   const marginInput = marginText ?? (suggested > 0n ? usdcToInput(suggested) : "");
   const margin =
@@ -102,9 +120,6 @@ export function OrderPanel({
   const addMargin = margin.ok ? margin.value : 0n;
   const needsApproval =
     addMargin > 0n && funds.data !== undefined && funds.data.allowance < addMargin;
-
-  const canSimulate = size.ok && addMargin === 0n && account !== undefined && !backer;
-  const preview = useTradePreview(market.info.address, account, delta, limit, canSimulate);
 
   // Before the market can simulate (margin still to add), PnL and fees are estimated at the
   // expected fill; the trade itself is simulated again before the wallet is asked to sign.
@@ -116,13 +131,17 @@ export function OrderPanel({
         : held
       : 0n;
   const estimatedPnl = pnlOf(before.size > 0n ? reduced : -reduced, before.entryPrice, fill);
-  const simulated = canSimulate && preview.data ? preview.data : null;
+  const simulated = check?.ok ? check.result : null;
   const after = size.ok
     ? positionAfter({ ...before, margin: before.margin + addMargin }, delta, {
         fillPrice: simulated?.fillPrice ?? fill,
         realizedPnl: simulated?.realizedPnl ?? estimatedPnl,
         profitPaid: simulated?.profitPaid ?? (estimatedPnl > 0n ? estimatedPnl : 0n),
-        fees: simulated ? simulated.tradingFee + simulated.skewFee : fee,
+        fees: simulated
+          ? simulated.tradingFee + simulated.skewFee
+          : rule
+            ? rule.tradingFee + rule.skewFee
+            : fee,
       })
     : null;
   const liquidation = useLiquidationAfter(market.info.address, after);
@@ -148,32 +167,64 @@ export function OrderPanel({
             ? `New positions and increases are closed while the price is ${market.priceStatus === "paused" ? "paused" : "close only"}. Closing and margin withdrawals stay open.`
             : null;
 
-  function steps(): TxStep[] {
+  /**
+   * The order's steps. With `start`, what the chain held when the order was sent, each step can
+   * tell whether it already went through, so trying a failed step again never allows, deposits
+   * or trades twice.
+   */
+  function steps(start: OrderProgress | null = null): TxStep[] {
+    const target = market.info.address;
+    const progress = () => readOrderProgress(clientFor(network), target, usdc!, account!);
+    const known = start !== null && usdc !== undefined && account !== undefined;
     const list: TxStep[] = [];
     if (needsApproval && usdc) {
       list.push({
         label: `Allow ${m}`,
-        send: () => approveUsdc(usdc, market.info.address, addMargin),
+        send: () => approveUsdc(usdc, target, addMargin),
+        done: known ? async () => (await progress()).allowance >= addMargin : undefined,
       });
     }
     if (addMargin > 0n) {
-      list.push({ label: "Add margin", send: () => depositMargin(market.info.address, addMargin) });
+      list.push({
+        label: "Add margin",
+        send: () => depositMargin(target, addMargin),
+        done: known ? async () => (await progress()).margin >= start.margin + addMargin : undefined,
+      });
     }
     list.push({
       label: buy ? "Buy" : "Sell",
-      send: () => openTrade(market.info.address, delta, limit),
+      send: () => openTrade(target, delta, limit),
+      done: known ? async () => (await progress()).size === start.size + delta : undefined,
     });
     return list;
+  }
+
+  function cleared(ok: boolean) {
+    if (!ok) return;
+    setSizeText("");
+    setMarginText(null);
+    setTouched(false);
   }
 
   async function submit(event: React.FormEvent) {
     event.preventDefault();
     setTouched(true);
-    if (!size.ok || !margin.ok || blocked) return;
-    if (await tx.run(steps())) {
-      setSizeText("");
-      setMarginText(null);
-      setTouched(false);
+    if (!size.ok || !margin.ok || blocked || tx.busy || submitting.current) return;
+    submitting.current = true;
+    try {
+      let start: OrderProgress | null = null;
+      if (usdc && account) {
+        // Read once, before anything is sent, so a retry can tell what already went through.
+        start = await readOrderProgress(
+          clientFor(network),
+          market.info.address,
+          usdc,
+          account,
+        ).catch(() => null);
+      }
+      cleared(await tx.run(steps(start)));
+    } finally {
+      submitting.current = false;
     }
   }
 
@@ -260,11 +311,19 @@ export function OrderPanel({
           {funds.data ? `${from} balance: ${formatUsdc(funds.data.balance)} ${m}.` : ""}
           {needsApproval && ` You will first allow the market to take this amount of ${m}.`}
         </p>
+        {check && !check.ok && marginText === null && suggested > 0n && (
+          <p className={ui.hint}>
+            The market asks {formatUsdc(check.required)} {m} of margin for the position after this
+            trade, at the leverage its skew then allows. The margin to add also covers the fees and{" "}
+            {formatBps(MARGIN_BUFFER_BPS)} more in case the price moves before it runs.
+          </p>
+        )}
         {marginError && (
           <p role="alert" className={ui.error}>
             {marginError}
           </p>
         )}
+        <TestDollarClaim network={network} token={usdc} needed={addMargin} />
       </div>
 
       <fieldset className={styles.slippage}>
@@ -325,7 +384,7 @@ export function OrderPanel({
       )}
       {size.ok && !simulated && (
         <p className={ui.hint}>
-          {canSimulate && preview.isError
+          {canCheck && preview.isError
             ? "The market would refuse this trade now; sending it shows the reason."
             : "Figures marked about are estimates at the expected fill. The market simulates the trade again before your wallet is asked to sign."}
         </p>
@@ -338,7 +397,11 @@ export function OrderPanel({
           {buy ? "Buy / Long" : "Sell / Short"}
         </button>
       </div>
-      <TxStatus state={tx.state} steps={steps().length} doneText="Trade done." />
+      <TxStatus
+        state={tx.state}
+        doneText="Trade done."
+        onRetry={() => void tx.retry().then(cleared)}
+      />
     </form>
   );
 }

@@ -245,11 +245,7 @@ function Register({ factory, pool }: { factory: Address; pool: LaunchablePool })
         <Link href={`/launch/?token=${pool.token}`}>Register from the launch page</Link> to choose
         how many price readings the pool keeps.
       </p>
-      <TxStatus
-        state={tx.state}
-        steps={1}
-        doneText="Pool registered. Its watch period has started."
-      />
+      <TxStatus state={tx.state} doneText="Pool registered. Its watch period has started." />
     </div>
   );
 }

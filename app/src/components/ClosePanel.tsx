@@ -107,7 +107,7 @@ export function ClosePanel({
           )}
         </>
       )}
-      <TxStatus state={tx.state} steps={1} doneText="Position closed." />
+      <TxStatus state={tx.state} doneText="Position closed." />
     </div>
   );
 }

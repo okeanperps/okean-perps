@@ -9,6 +9,7 @@ import { explorerTxUrl, NETWORKS } from "@/lib/network";
 import { FiguresPill } from "./FiguresPill";
 import { Pill } from "./Pill";
 import styles from "./ActivityFeed.module.css";
+import ui from "./ui.module.css";
 
 export type ActivityPlace = "home" | "markets";
 
@@ -28,7 +29,8 @@ function Item({
   showChain,
 }: {
   item: NetworkActivity;
-  name: string;
+  /** The market's name, or null while its token's symbol is being read. */
+  name: string | null;
   now: bigint;
   showChain: boolean;
 }) {
@@ -54,7 +56,11 @@ function Item({
         <span className={styles.kind} data-kind={item.kind}>
           {kind}
         </span>
-        {name}
+        {name ?? (
+          <span className={styles.placeholder}>
+            <span className={ui.visuallyHidden}>Reading the name</span>
+          </span>
+        )}
       </span>
       <span className={styles.amount}>{detail}</span>
       <span className={styles.meta}>
@@ -66,7 +72,7 @@ function Item({
           href={explorerTxUrl(network, item.txHash)}
           target="_blank"
           rel="noreferrer"
-          aria-label={`${kind} ${name}: transaction on the ${network.EXPLORER_NAME}`}
+          aria-label={`${kind}${name ? ` ${name}` : ""}: transaction on the ${network.EXPLORER_NAME}`}
         >
           Transaction
         </a>
@@ -92,10 +98,12 @@ export function ActivityFeed({
 
   if (activity.unavailable && place === "home") return null;
 
-  // The token's symbol; its short address only when the symbol cannot be read.
-  const nameOf = (item: NetworkActivity) => {
-    const { token, symbol } = names(item);
-    return symbol ?? shortAddress(token ?? item.market);
+  // The token's symbol; a placeholder while it is read, and the short address only when it
+  // cannot be read.
+  const nameOf = (item: NetworkActivity): string | null => {
+    const { token, symbol, pending } = names(item);
+    if (symbol !== null) return symbol;
+    return pending ? null : shortAddress(token ?? item.market);
   };
 
   return (

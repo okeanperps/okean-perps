@@ -39,6 +39,11 @@ export interface NetworkSettings {
   RPC_PACE: { calls: number; everyMs: number } | null;
   /** The coin that pays for gas. */
   GAS_TOKEN: { name: string; symbol: string; decimals: number };
+  /**
+   * A test network's faucet for its gas coin, as the chain's own documentation publishes it;
+   * null on a main network.
+   */
+  GAS_FAUCET: { name: string; url: string } | null;
   /** The network's block explorer, as the chain's own documentation publishes it. */
   EXPLORER_NAME: string;
   EXPLORER_URL: string;
@@ -73,6 +78,10 @@ export const NETWORKS: Record<NetworkKey, NetworkSettings> = {
     DEFAULT_RPC_URL: "https://testnet-rpc.elysium.kinetiq.xyz",
     RPC_PACE: ELYSIUM_RPC_PACE,
     GAS_TOKEN: HYPE,
+    GAS_FAUCET: {
+      name: "Elysium testnet faucet",
+      url: "https://elysium.kinetiq.xyz/testnet-faucet",
+    },
     EXPLORER_NAME: "Elysium explorer",
     EXPLORER_URL: "https://elysium.kinetiq.xyz/testnet-explorer",
     EXPLORER_ADDRESS_PREFIX: "https://elysium.kinetiq.xyz/testnet-explorer/address/",
@@ -91,6 +100,7 @@ export const NETWORKS: Record<NetworkKey, NetworkSettings> = {
     DEFAULT_RPC_URL: "https://rpc.elysium.kinetiq.xyz",
     RPC_PACE: ELYSIUM_RPC_PACE,
     GAS_TOKEN: HYPE,
+    GAS_FAUCET: null,
     EXPLORER_NAME: "Elysium explorer",
     EXPLORER_URL: "https://elysium.kinetiq.xyz/explorer",
     EXPLORER_ADDRESS_PREFIX: "https://elysium.kinetiq.xyz/address/",
@@ -109,6 +119,7 @@ export const NETWORKS: Record<NetworkKey, NetworkSettings> = {
     DEFAULT_RPC_URL: "https://rpc.mainnet.chain.robinhood.com",
     RPC_PACE: null,
     GAS_TOKEN: ETH,
+    GAS_FAUCET: null,
     EXPLORER_NAME: "Robinhood Chain explorer",
     EXPLORER_URL: "https://robinhoodchain.blockscout.com",
     EXPLORER_ADDRESS_PREFIX: "https://robinhoodchain.blockscout.com/address/",
@@ -128,6 +139,10 @@ export const NETWORKS: Record<NetworkKey, NetworkSettings> = {
     DEFAULT_RPC_URL: "https://rpc.testnet.chain.robinhood.com",
     RPC_PACE: null,
     GAS_TOKEN: ETH,
+    GAS_FAUCET: {
+      name: "Robinhood Chain testnet faucet",
+      url: "https://faucet.testnet.chain.robinhood.com",
+    },
     EXPLORER_NAME: "Robinhood Chain explorer",
     EXPLORER_URL: "https://explorer.testnet.chain.robinhood.com",
     EXPLORER_ADDRESS_PREFIX: "https://explorer.testnet.chain.robinhood.com/address/",
@@ -146,6 +161,10 @@ export const NETWORKS: Record<NetworkKey, NetworkSettings> = {
     DEFAULT_RPC_URL: "https://testnet-rpc.elysium.kinetiq.xyz",
     RPC_PACE: ELYSIUM_RPC_PACE,
     GAS_TOKEN: HYPE,
+    GAS_FAUCET: {
+      name: "Elysium testnet faucet",
+      url: "https://elysium.kinetiq.xyz/testnet-faucet",
+    },
     EXPLORER_NAME: "Elysium explorer",
     EXPLORER_URL: "https://elysium.kinetiq.xyz/testnet-explorer",
     EXPLORER_ADDRESS_PREFIX: "https://elysium.kinetiq.xyz/testnet-explorer/address/",

@@ -77,3 +77,30 @@ export async function readLauncher(
   }
   return { launchUsdc, supply, count: total, mine };
 }
+
+export interface TestDollarState {
+  /** Test dollars per claim. */
+  amount: bigint;
+  /** UTC seconds the wallet can claim from; 0 when it can claim now. */
+  nextClaimAt: bigint;
+  /** The wallet's test dollars. */
+  balance: bigint;
+  /** The wallet's gas coin on the network, which a claim pays for. */
+  gas: bigint;
+}
+
+/** A demo or test network's test dollar as `wallet` sees it: its balance, gas and next claim. */
+export async function readTestDollar(
+  client: PublicClient,
+  token: Address,
+  wallet: Address,
+): Promise<TestDollarState> {
+  const contract = { address: token, abi: testUsdcAbi } as const;
+  const [amount, nextClaimAt, balance, gas] = await Promise.all([
+    client.readContract({ ...contract, functionName: "FAUCET_AMOUNT" }),
+    client.readContract({ ...contract, functionName: "nextClaimAt", args: [wallet] }),
+    client.readContract({ ...contract, functionName: "balanceOf", args: [wallet] }),
+    client.getBalance({ address: wallet }),
+  ]);
+  return { amount, nextClaimAt, balance, gas };
+}

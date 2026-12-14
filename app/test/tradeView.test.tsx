@@ -148,6 +148,25 @@ function tradeMarket(overrides: Partial<TradeMarket> = {}): TradeMarket {
   };
 }
 
+/** An account with `margin` in the market and no position. */
+function positionWith(margin: bigint) {
+  return {
+    market: tradeMarket().info,
+    size: 0n,
+    entryPrice: 0n,
+    margin,
+    equity: margin,
+    maintenance: 0n,
+    withdrawable: margin,
+    pendingFunding: 0n,
+    liquidatable: false,
+    liquidationPrice: null,
+    markPrice: 2n * WAD,
+    priceStatus: "live" as const,
+    windDownOpensAt: null,
+  };
+}
+
 function show(market = tradeMarket()) {
   state.query = `market=${market.info.address}`;
   state.market = { isPending: false, isError: false, data: market, refetch: () => undefined };
@@ -194,16 +213,45 @@ describe("trade page", () => {
     expect(screen.getByRole("slider").getAttribute("max")).toBe("30000");
   });
 
-  it("works out the margin to add, then estimates until the market can simulate", () => {
+  it("works out the margin to add as the market does, then estimates until it simulates", () => {
     state.liquidation = { data: (WAD * 14n) / 10n };
     show();
     fireEvent.change(screen.getByLabelText("Size (TKN)"), { target: { value: "100" } });
-    // 100 tokens at 2 USDC on 2.5x: 80 USDC, plus a 0.12 USDC trading fee.
-    expect((screen.getByLabelText("Margin to add (USDC)") as HTMLInputElement).value).toBe("80.12");
+    // 100 more tokens long at 2 USDC on a book already 100 long: the skew goes from 200 to 400
+    // USDC of a 1,000 USDC cap, so the longs' leverage steps down from 2.5x to 2.2x with the
+    // trade itself. 400 USDC on 2.2x is 90.909091, plus a 0.12 trading fee and a 0.30 skew fee:
+    // 91.329091, and 2% more for a price that moves, rounded up to the cent.
+    expect((screen.getByLabelText("Margin to add (USDC)") as HTMLInputElement).value).toBe("93.16");
     expect(screen.getByText("Fill price").nextSibling?.textContent).toBe("about 2.0000");
     expect(screen.getByText("Liquidation price after").nextSibling?.textContent).toBe("1.4000");
     expect(screen.getByText(/simulates the trade again before your wallet/)).toBeTruthy();
-    expect(previewCalls.at(-1)).toEqual({ enabled: false });
+    // The market is asked at once, margin or not.
+    expect(previewCalls.at(-1)).toEqual({ enabled: true });
+  });
+
+  it("takes the margin the market itself asks, from its own simulation", () => {
+    // The market reports it needs 95 USDC of margin after fees and has 0 towards it.
+    state.preview = { isError: false, data: { ok: false, required: 95n * USDC, available: 0n } };
+    show();
+    fireEvent.change(screen.getByLabelText("Size (TKN)"), { target: { value: "100" } });
+    // 95 asked, plus the 0.12 trading fee and 0.30 skew fee: 95.42, and 2% more: 97.3284.
+    expect((screen.getByLabelText("Margin to add (USDC)") as HTMLInputElement).value).toBe("97.33");
+    expect(screen.getByText(/The market asks 95.00 USDC of margin/)).toBeTruthy();
+  });
+
+  it("adds only what the market says it is short of once the margin covers the fees", () => {
+    state.account = {
+      isPending: false,
+      data: { position: positionWith(50n * USDC), backer: false },
+    };
+    state.preview = {
+      isError: false,
+      data: { ok: false, required: 95n * USDC, available: 49_580_000n },
+    };
+    show();
+    fireEvent.change(screen.getByLabelText("Size (TKN)"), { target: { value: "100" } });
+    // 95 - 49.58 = 45.42 short, and 2% of the 95.42 asked: 47.3284.
+    expect((screen.getByLabelText("Margin to add (USDC)") as HTMLInputElement).value).toBe("47.33");
   });
 
   it("shows the market's own simulation once the margin is already in", () => {
@@ -231,11 +279,14 @@ describe("trade page", () => {
     state.preview = {
       isError: false,
       data: {
-        fillPrice: (WAD * 201n) / 100n,
-        realizedPnl: 0n,
-        profitPaid: 0n,
-        tradingFee: 121_000n,
-        skewFee: 300_000n,
+        ok: true,
+        result: {
+          fillPrice: (WAD * 201n) / 100n,
+          realizedPnl: 0n,
+          profitPaid: 0n,
+          tradingFee: 121_000n,
+          skewFee: 300_000n,
+        },
       },
     };
     show();

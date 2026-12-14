@@ -3,10 +3,14 @@
 import { AppLink as Link } from "@/components/AppLink";
 import type { ReactNode } from "react";
 import { useDemoMarkets, type DemoNetworkState } from "@/hooks/useDemoMarkets";
-import { useMarginSymbolOrNull } from "@/hooks/useMarginToken";
+import type { Address } from "viem";
+import { useMarginSymbolOrNull, useMarginToken } from "@/hooks/useMarginToken";
+import { deploymentsByNetwork } from "@/lib/contracts";
+import { testDollarOf } from "@/lib/deployments";
 import { formatPrice, shortAddress } from "@/lib/format";
-import { demoLink, NETWORKS, type NetworkKey } from "@/lib/network";
+import { DEMO_NETWORK_KEYS, demoLink, NETWORKS, type NetworkKey } from "@/lib/network";
 import { PriceStatusPill, TierPill } from "./MarketPills";
+import { TestDollarClaim } from "./TestDollarClaim";
 import { Pill } from "./Pill";
 import styles from "./TradeView.module.css";
 import ui from "./ui.module.css";
@@ -59,11 +63,25 @@ function NetworkCards({ state }: { state: DemoNetworkState }) {
   );
 }
 
+/** Each deployed demo network's test dollar, as its deployments file names it. */
+const claimable = DEMO_NETWORK_KEYS.flatMap((network) => {
+  const file = deploymentsByNetwork[network];
+  const token = file ? testDollarOf(file) : null;
+  return token ? [{ network, token }] : [];
+});
+
+/** A demo network's claim, for the token its factory names once read. */
+function DemoClaim({ network, token }: { network: NetworkKey; token: Address }) {
+  const read = useMarginToken(network)?.address;
+  return <TestDollarClaim network={network} token={read ?? token} />;
+}
+
 /**
  * The demo markets on the Markets page: every market on the demo networks' factories, read from
  * the chain like any other, and the seeded pools whose markets have not opened yet. Test tokens
- * only, so the section says so first. `activity`, the demo networks' live activity when the page
- * shows it, goes under the heading, above the markets.
+ * only, so the section says so first, and offers a wallet short of them a free claim.
+ * `activity`, the demo networks' live activity when the page shows it, goes under the heading,
+ * above the markets.
  */
 export function DemoMarkets({ activity = null }: { activity?: ReactNode }) {
   const states = useDemoMarkets();
@@ -87,6 +105,9 @@ export function DemoMarkets({ activity = null }: { activity?: ReactNode }) {
           <Link href="/quantum/">Trade them from a quantum account</Link>
         </p>
       </div>
+      {claimable.map(({ network, token }) => (
+        <DemoClaim key={network} network={network} token={token} />
+      ))}
       {activity}
       {pending ? (
         <p className={ui.empty} role="status">

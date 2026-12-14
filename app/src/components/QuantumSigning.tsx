@@ -276,7 +276,7 @@ function ReservedMessage({
           {error}
         </p>
       )}
-      <TxStatus state={tx.state} steps={1} doneText="Signed, sent and done." />
+      <TxStatus state={tx.state} doneText="Signed, sent and done." />
     </form>
   );
 }
@@ -318,7 +318,7 @@ function SignedMessage({
           Send it again
         </button>
       </div>
-      <TxStatus state={tx.state} steps={1} doneText="Sent and done." />
+      <TxStatus state={tx.state} doneText="Sent and done." />
     </div>
   );
 }

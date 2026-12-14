@@ -6,7 +6,7 @@ import { readAccountIn } from "@/lib/account";
 import { clientFor } from "@/lib/client";
 import { useNetwork } from "./useNetwork";
 import { readIsBacker, readTierParams, readTradeMarket, type TradeMarket } from "@/lib/trade";
-import { liquidationPriceFor, previewTrade } from "@/lib/tx";
+import { checkTrade, liquidationPriceFor } from "@/lib/tx";
 
 /** One market's price, caps, funding and leverage, from the chain. */
 export function useTradeMarket(factory: Address, market: Address | undefined) {
@@ -54,7 +54,10 @@ export function useTradeAccount(
   });
 }
 
-/** The market's own simulation of a trade from `account`; off while `enabled` is false. */
+/**
+ * The market's own simulation of a trade from `account`: its result, or the margin it asks when
+ * the account lacks it (see checkTrade). Off while `enabled` is false.
+ */
 export function useTradePreview(
   market: Address,
   account: Address | undefined,
@@ -74,7 +77,7 @@ export function useTradePreview(
       sizeDelta.toString(),
       limit.toString(),
     ],
-    queryFn: () => previewTrade(publicClient, market, account!, sizeDelta, limit),
+    queryFn: () => checkTrade(publicClient, market, account!, sizeDelta, limit),
     enabled: enabled && account !== undefined,
     retry: false,
     refetchInterval: 8_000,

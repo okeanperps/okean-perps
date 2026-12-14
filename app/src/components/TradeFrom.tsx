@@ -151,7 +151,7 @@ export function AllowMarket({ account, market }: { account: Address; market: Add
               {error}
             </p>
           )}
-          <TxStatus state={tx.state} steps={1} doneText="Market allowed." />
+          <TxStatus state={tx.state} doneText="Market allowed." />
         </form>
       )}
     </section>

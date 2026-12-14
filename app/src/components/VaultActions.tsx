@@ -150,11 +150,7 @@ function DepositForm({ market, account, usdc, figures }: Omit<Props, "mine" | "n
           Deposit
         </button>
       </div>
-      <TxStatus
-        state={tx.state}
-        steps={parsed.ok ? steps(parsed.value).length : 1}
-        doneText="Liquidity deposited."
-      />
+      <TxStatus state={tx.state} doneText="Liquidity deposited." />
     </form>
   );
 }
@@ -198,7 +194,7 @@ function RequestForm({ market, mine }: Pick<Props, "market" | "mine">) {
           Request withdrawal
         </button>
       </div>
-      <TxStatus state={tx.state} steps={1} doneText="Withdrawal requested." />
+      <TxStatus state={tx.state} doneText="Withdrawal requested." />
     </form>
   );
 }
@@ -239,7 +235,7 @@ function WithdrawNow({ market, figures, mine }: Pick<Props, "market" | "figures"
           Withdraw
         </button>
       </div>
-      <TxStatus state={tx.state} steps={1} doneText="Liquidity withdrawn." />
+      <TxStatus state={tx.state} doneText="Liquidity withdrawn." />
     </div>
   );
 }

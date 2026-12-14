@@ -528,6 +528,9 @@ describe("the docs' Demo markets section", () => {
       `https://explorer.testnet.chain.robinhood.com/address/${robinhood.contracts.TestUSDG}`,
     );
     expect(row("Elysium testnet", /tUSDC \(TestUSDC\)/)).toContain(elysium.contracts.TestUSDC);
+    // Each testnet's gas faucet, as the chain's own documentation publishes it.
+    expect(row("Robinhood Chain testnet", /Gas faucet/)).toBe("faucet.testnet.chain.robinhood.com");
+    expect(row("Elysium testnet", /Gas faucet/)).toBe("elysium.kinetiq.xyz/testnet-faucet");
     expect(text).toContain(
       "Call claim() on TestUSDG or TestUSDC for 25,000 tUSDG or tUSDC, once every 24 hours per address.",
     );

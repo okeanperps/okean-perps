@@ -138,7 +138,7 @@ function StartWindDown({ market }: { market: Address }) {
               Cancel
             </button>
           </div>
-          <TxStatus state={tx.state} steps={1} doneText="The wind-down has started." />
+          <TxStatus state={tx.state} doneText="The wind-down has started." />
         </div>
       )}
     </section>
@@ -197,11 +197,7 @@ function CloseExpired({ market }: { market: Address }) {
               Close expired positions ({accounts.length})
             </button>
           </div>
-          <TxStatus
-            state={tx.state}
-            steps={accounts.length}
-            doneText="The expired positions are closed."
-          />
+          <TxStatus state={tx.state} doneText="The expired positions are closed." />
         </>
       )}
       <form
@@ -240,7 +236,7 @@ function CloseExpired({ market }: { market: Address }) {
             Enter an account address.
           </p>
         )}
-        <TxStatus state={one.state} steps={1} doneText="That position is closed." />
+        <TxStatus state={one.state} doneText="That position is closed." />
       </form>
     </div>
   );

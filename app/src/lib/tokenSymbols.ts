@@ -39,5 +39,7 @@ export function tokenSymbolsQuery(network: NetworkKey, tokens: readonly Address[
     enabled: sorted.length > 0,
     staleTime: Infinity,
     retry: 1,
+    // A list that gains a token keeps the symbols it already has while the new set is read.
+    placeholderData: <T>(previous: T) => previous,
   };
 }

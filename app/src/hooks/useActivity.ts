@@ -50,6 +50,15 @@ export function useActivity(sources: ActivitySources) {
  * the network's indexer, which lists every market with its token. Null until the symbol is read,
  * and when it cannot be.
  */
+/** How the feed names an item's market: its token's symbol, once read. */
+export interface ItemName {
+  token: Address | undefined;
+  /** Null while it is being read, or when it cannot be. */
+  symbol: string | null;
+  /** True while the symbol (or the token it belongs to) is still being read. */
+  pending: boolean;
+}
+
 export function useItemNames(networks: readonly NetworkKey[], items: readonly NetworkActivity[]) {
   const markets = useQueries({
     queries: networks.map((network) => ({
@@ -75,9 +84,22 @@ export function useItemNames(networks: readonly NetworkKey[], items: readonly Ne
       ),
     ),
   });
-  return (item: NetworkActivity): { token: Address | undefined; symbol: string | null } => {
+  return (item: NetworkActivity): ItemName => {
+    const at = networks.indexOf(item.network);
     const token = tokenOf(item);
-    const found = symbols[networks.indexOf(item.network)]?.data;
-    return { token, symbol: (token && found?.get(token.toLowerCase())) ?? null };
+    if (!token) {
+      // A trade or liquidation's token comes from the indexer's market list, still on its way.
+      const list = markets[at];
+      return { token, symbol: null, pending: list !== undefined && list.isPending };
+    }
+    const read = symbols[at];
+    const symbol = read?.data?.get(token.toLowerCase()) ?? null;
+    // Not read yet, or read again now that the feed has a new token: neither is a failure.
+    const pending =
+      symbol === null &&
+      read !== undefined &&
+      !read.isError &&
+      (read.isPending || (read.isPlaceholderData && read.isFetching));
+    return { token, symbol, pending };
   };
 }
