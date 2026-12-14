@@ -122,6 +122,16 @@ export function formatCountdown(seconds: bigint | number): string {
   return (d ? [`${d} d`, ...parts] : parts).join(" ");
 }
 
+/** How long ago `time` was at `now` (both unix seconds), in its largest unit, e.g. "4 m ago". */
+export function formatAgo(time: bigint | number, now: bigint | number): string {
+  const s = Number(now) - Number(time);
+  if (s < 10) return "just now";
+  if (s < 60) return `${s} s ago`;
+  if (s < 3_600) return `${Math.floor(s / 60)} m ago`;
+  if (s < 86_400) return `${Math.floor(s / 3_600)} h ago`;
+  return `${Math.floor(s / 86_400)} d ago`;
+}
+
 /** Shortened address for tight spaces, e.g. "0x1234…abcd". */
 export function shortAddress(address: string): string {
   return `${address.slice(0, 6)}…${address.slice(-4)}`;

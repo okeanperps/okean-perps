@@ -2,6 +2,7 @@
 
 import dynamic from "next/dynamic";
 import type { Address } from "viem";
+import { ActivityStrip } from "@/components/ActivityStrip";
 import { ChainLabel } from "@/components/NetworkName";
 import { MarketsPreview } from "../MarketsPreview";
 import styles from "../MarketsSection.module.css";
@@ -21,7 +22,16 @@ const MarketsSection = dynamic(() => import("../MarketsSection").then((m) => m.M
   ),
 });
 
-/** The home page's markets list: the preview in a build without a deployment, else the live list. */
+/**
+ * The home page's markets list: the preview in a build without a deployment, else the latest
+ * activity and the live list.
+ */
 export function HomeMarkets({ factory }: { factory: Address | null }) {
-  return factory === null ? <MarketsPreview /> : <MarketsSection factory={factory} />;
+  if (factory === null) return <MarketsPreview />;
+  return (
+    <>
+      <ActivityStrip factory={factory} place="home" />
+      <MarketsSection factory={factory} />
+    </>
+  );
 }

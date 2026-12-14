@@ -286,3 +286,104 @@ export function getMarketTradesPage(
 export function getHealth(signal?: AbortSignal, network: NetworkKey = DEFAULT_NETWORK) {
   return fetchIndexer<Health>("/health", signal, network);
 }
+
+/**
+ * The live activity feed, `/v1/activity`: launches, trades and liquidations across every market,
+ * newest first. The field names here are the one place the app spells this route's answer.
+ */
+interface ActivityBase {
+  market: Address;
+  block: number;
+  time: Time;
+  txHash: Hash;
+  logIndex: number;
+}
+
+export interface LaunchActivity extends ActivityBase {
+  kind: "launch";
+  token: Address;
+  pool: Address;
+  tier: Tier;
+  creator: Address;
+}
+
+export interface TradeActivity extends ActivityBase {
+  kind: "trade";
+  account: Address;
+  /** Signed: positive buys, negative sells. */
+  sizeDelta: Size;
+  price: Price;
+  notional: Usdc;
+}
+
+export interface LiquidationActivity extends ActivityBase {
+  kind: "liquidation";
+  account: Address;
+  liquidator: Address;
+  /** Signed like the position it closed. */
+  sizeClosed: Size;
+  price: Price;
+  /** The liquidation fee, when the event carries one. */
+  fee?: Usdc | null;
+}
+
+export type ActivityItem = LaunchActivity | TradeActivity | LiquidationActivity;
+
+export interface ActivityPage {
+  items: ActivityItem[];
+  /** Pass as `before` for the next, older page; null at the end. */
+  next: string | null;
+}
+
+export const ACTIVITY_LIMIT = 12;
+
+/** The latest launches, trades and liquidations on `network`, newest first. */
+export function getActivity(
+  signal?: AbortSignal,
+  network: NetworkKey = DEFAULT_NETWORK,
+  before: string | null = null,
+  limit = ACTIVITY_LIMIT,
+) {
+  const query = new URLSearchParams({ limit: String(limit) });
+  if (before) query.set("before", before);
+  return fetchIndexer<ActivityPage>(`/activity?${query}`, signal, network);
+}
+
+/** Where a market's trading fees went, in margin-token units: in all and in the last 24 h. */
+export interface FeeSplit {
+  toVault: Usdc;
+  toInsurance: Usdc;
+  toTreasury: Usdc;
+  toCreator: Usdc;
+}
+
+export interface EarningsFigures extends FeeSplit {
+  creatorClaimed: Usdc;
+  creatorUnclaimed: Usdc;
+  last24h: FeeSplit;
+}
+
+export interface MarketEarnings extends EarningsFigures {
+  market: Address;
+  token: Address;
+  creator: Address;
+}
+
+export interface Earnings {
+  totals: EarningsFigures;
+  markets: MarketEarnings[];
+}
+
+/** Fee earnings across every market on `network`. */
+export function getEarnings(signal?: AbortSignal, network: NetworkKey = DEFAULT_NETWORK) {
+  return fetchIndexer<Earnings>("/earnings", signal, network);
+}
+
+/** One market's fee earnings. */
+export function getMarketEarnings(
+  market: Address,
+  signal?: AbortSignal,
+  network: NetworkKey = DEFAULT_NETWORK,
+) {
+  return fetchIndexer<MarketEarnings>(`/markets/${market.toLowerCase()}/earnings`, signal, network);
+}

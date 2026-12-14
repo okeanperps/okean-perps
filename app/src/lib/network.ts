@@ -236,6 +236,11 @@ export function explorerAddressUrl(network: NetworkSettings, address: string): s
   return `${network.EXPLORER_ADDRESS_PREFIX}${address}`;
 }
 
+/** The explorer page for transaction `hash` on `network`, beside its address pages. */
+export function explorerTxUrl(network: NetworkSettings, hash: string): string {
+  return `${network.EXPLORER_ADDRESS_PREFIX.replace(/address\/$/, "tx/")}${hash}`;
+}
+
 /** The demo network of this build with chain ID `chainId`, or null. */
 export function demoNetworkFor(chainId: number): NetworkKey | null {
   return DEMO_NETWORK_KEYS.find((key) => NETWORKS[key].CHAIN_ID === chainId) ?? null;

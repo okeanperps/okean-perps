@@ -29,6 +29,8 @@ import type { MarketRow } from "@/lib/markets";
 import { DEMO_NETWORK_KEYS, demoLink } from "@/lib/network";
 import { DemoMarkets } from "./DemoMarkets";
 import { AllowMarket, TradeFrom } from "./TradeFrom";
+import { ActivityStrip } from "./ActivityStrip";
+import { MarketEarningsCard } from "./EarningsCard";
 
 /**
  * The markets page: one market to trade with `?market=`, or the list to pick from without it. A preview build has
@@ -159,6 +161,7 @@ function MarketPicker({ factory }: { factory: Address }) {
           <h1>Markets</h1>
           <p className={ui.hint}>Pick a market to trade.</p>
         </header>
+        <ActivityStrip factory={factory} place="markets" />
         {!network.IS_DEMO &&
           (markets.isError && !markets.data
             ? failed
@@ -184,6 +187,7 @@ function MarketPicker({ factory }: { factory: Address }) {
         <h1>Markets</h1>
         <p className={ui.hint}>Pick a market to trade.</p>
       </header>
+      <ActivityStrip factory={factory} place="markets" />
       {markets.isPending ? (
         <p className={ui.empty} role="status">
           Reading markets from <ChainLabel />
@@ -304,6 +308,7 @@ function TradeMarketView({ factory, market }: { factory: Address; market: Addres
             <MarketStats market={m} now={now} />
           </section>
           <RecentTrades market={m.info.address} />
+          <MarketEarningsCard market={m.info.address} />
         </div>
         <div className={styles.side}>
           <TradeFrom quantum={quantum} />

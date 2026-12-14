@@ -87,6 +87,7 @@ describe("search on mainnet", () => {
       "https://www.okeanperps.com/launch/",
       "https://www.okeanperps.com/vault/",
       "https://www.okeanperps.com/portfolio/",
+      "https://www.okeanperps.com/earnings/",
       "https://www.okeanperps.com/docs/",
       "https://www.okeanperps.com/docs/python/",
       "https://www.okeanperps.com/quantum/",
