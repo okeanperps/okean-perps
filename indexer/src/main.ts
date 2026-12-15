@@ -29,6 +29,9 @@ async function main(): Promise<void> {
     deployBlock: config.deployBlock,
     status: () => indexer.status(),
     log,
+    ...(config.runeLauncher !== undefined && {
+      runes: { launcher: config.runeLauncher.toLowerCase(), inStep: () => indexer.runesInStep() },
+    }),
   });
 
   indexer.start();

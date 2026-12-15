@@ -1,4 +1,7 @@
-/** Bumped on any change below; an older database must be rebuilt from the deploy block. */
+/**
+ * Bumped on any change to an existing table; an older database must be rebuilt from the deploy
+ * block. A new table is created when the database opens, and fills from its own cursor.
+ */
 export const SCHEMA_VERSION = 2;
 
 /**
@@ -130,6 +133,41 @@ CREATE TABLE IF NOT EXISTS market_snapshots (
   PRIMARY KEY (market, block)
 );
 
+CREATE TABLE IF NOT EXISTS runes (
+  id INTEGER PRIMARY KEY,
+  name TEXT NOT NULL,
+  symbol TEXT NOT NULL,
+  token TEXT NOT NULL,
+  pool TEXT NOT NULL,
+  etcher TEXT NOT NULL,
+  amount_per_mint TEXT NOT NULL,
+  mint_price TEXT NOT NULL,
+  mint_cap TEXT NOT NULL,
+  mint_start TEXT NOT NULL,
+  mint_end TEXT NOT NULL,
+  premine_bps INTEGER NOT NULL,
+  max_mints_per_wallet TEXT NOT NULL,
+  block INTEGER NOT NULL,
+  log_index INTEGER NOT NULL,
+  time INTEGER NOT NULL,
+  tx TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS runes_order ON runes (block, log_index);
+
+CREATE TABLE IF NOT EXISTS rune_events (
+  block INTEGER NOT NULL,
+  log_index INTEGER NOT NULL,
+  time INTEGER NOT NULL,
+  tx TEXT NOT NULL,
+  rune_id INTEGER NOT NULL,
+  name TEXT NOT NULL,
+  account TEXT,
+  data TEXT NOT NULL,
+  PRIMARY KEY (block, log_index)
+);
+CREATE INDEX IF NOT EXISTS rune_events_rune ON rune_events (rune_id, name, block, log_index);
+CREATE INDEX IF NOT EXISTS rune_events_name ON rune_events (name, block, log_index);
+
 CREATE TABLE IF NOT EXISTS account_snapshots (
   market TEXT NOT NULL,
   account TEXT NOT NULL,
@@ -152,4 +190,6 @@ export const BLOCK_TABLES = [
   "price_updates",
   "market_snapshots",
   "account_snapshots",
+  "runes",
+  "rune_events",
 ] as const;

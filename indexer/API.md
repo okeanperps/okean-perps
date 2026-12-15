@@ -203,6 +203,8 @@ interface LpPosition {
 
 // One item of the activity feed. Unlike EventRef, it names the transaction `txHash`.
 interface ActivityBase { market: Address; block: number; time: Time; txHash: Hash; logIndex: number }
+// Rune items carry the rune; their market is null until the rune's market opens.
+interface RuneActivityBase { block: number; time: Time; txHash: Hash; logIndex: number; runeId: number; name: string; symbol: string }
 type Activity =
   | (ActivityBase & { kind: "launch"; token: Address; pool: Address; tier: "guarded" | "standard"; creator: Address })
   | (ActivityBase & { kind: "trade"; account: Address; sizeDelta: Size; price: Price; notional: Usdc })
@@ -215,7 +217,35 @@ type Activity =
       fee: Usdc;
       bounty: Usdc;
       insuranceBounty: Usdc;
-    });
+    })
+  | (RuneActivityBase & { kind: "etch"; market: null; etcher: Address; token: Address; pool: Address })
+  | (RuneActivityBase & { kind: "mintOut"; market: null; minter: Address; mints: string })   // the mint that reached the cap
+  | (RuneActivityBase & { kind: "perpOpen"; market: Address; pool: Address });
+
+// A rune of the rune launcher (testnets). Mint prices and dollars are Usdc; tokens 18 decimals.
+type RuneStatus = "minting" | "mintedOut" | "sealed" | "open" | "failed";  // at indexedTime, as the launcher's status
+interface RuneTerms {
+  amountPerMint: string; mintPrice: Usdc; mintCap: string; mintStart: Time; mintEnd: Time;
+  premineBps: number; maxMintsPerWallet: string;   // "0": no limit per wallet
+}
+interface Rune {
+  id: number; name: string; symbol: string; token: Address; pool: Address; etcher: Address;
+  terms: RuneTerms;
+  mints: string;          // mints sold
+  minters: number;        // distinct accounts that minted
+  status: RuneStatus;
+  opensAt: Time | null;   // once sealed: when its market can open
+  market: Address | null; // once open
+  etched: { block: number; time: Time; txHash: Hash; logIndex: number };
+}
+interface RuneMint { block: number; time: Time; txHash: Hash; logIndex: number; minter: Address; count: string; tokens: string; paid: Usdc; totalMinted: string }
+interface RuneDetail extends Rune {
+  sealedInfo: { block: number; time: Time; txHash: Hash; logIndex: number; liquidity: string; usdcToPool: Usdc; tokensToPool: string; stake: Usdc; premine: string; totalSupply: string; opensAt: Time } | null;
+  marketInfo: { block: number; time: Time; txHash: Hash; logIndex: number; market: Address; creator: Address; adapter: Address; stake: Usdc } | null;
+  refunds: { count: number; paid: Usdc };
+  creatorFeesForwarded: Usdc;   // summed CreatorFeesForwarded
+  recentMints: RuneMint[];      // the latest 20, newest first
+}
 
 // Trading fees as TradingFeeDistributed splits them, summed; claims from CreatorFeesClaimed.
 interface FeeSplit { toVault: Usdc; toInsurance: Usdc; toTreasury: Usdc; toCreator: Usdc }
@@ -260,6 +290,8 @@ then on every earlier provider holds `"0"` shares and has no pending withdrawal.
 | `GET /v1/activity?limit=&before=` | `{ activity: Activity[], next } & Meta`, all markets, newest first. `limit`: default 50, at most 100. `before`: the `next` of the previous page; `next` is `null` on the last one. |
 | `GET /v1/earnings` | `{ markets: MarketEarnings[], totals: Earnings } & Meta`: every market, the creator's share (`toCreator`) largest first; `totals` sums them. |
 | `GET /v1/markets/:market/earnings` | `{ earnings: MarketEarnings } & Meta`; 404 `not_found` for an unknown market. |
+| `GET /v1/runes?limit=&before=` | `{ launcher: Address \| null, runes: Rune[], next } & Meta`, newest first, paged as `/v1/activity`. `launcher` is `null`, with no runes, on a chain without a rune launcher. |
+| `GET /v1/runes/:id` | `{ rune: RuneDetail } & Meta`; 404 `not_found` for an unknown rune, 400 for an id that is not a whole number from 1. |
 | `GET /v1/pools` | `{ pools: Pool[] } & Meta`, newest first. |
 | `GET /v1/pools/:pool` | `{ pool: Pool } & Meta` |
 | `GET /v1/accounts/:account/positions` | `{ positions: Position[] } & Meta`, open positions only. |
@@ -267,3 +299,5 @@ then on every earlier provider holds `"0"` shares and has no pending withdrawal.
 | `GET /v1/accounts/:account/vault` | `{ lp: LpPosition[] } & Meta`, every market the account has provided liquidity to. |
 
 Every route except `/v1/health` answers 503 until the indexer has reached the chain head once.
+The rune routes also answer 503 (`not_ready`) while the rune launcher's events are being read
+from the deploy block, after a launcher is added to the deployments file.

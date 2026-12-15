@@ -159,7 +159,9 @@ describe("nothing about the machine in any answer", () => {
       const code = readFileSync(file, "utf8")
         .replace(/\/\*[\s\S]*?\*\//g, "")
         .replace(/\/\/.*$/gm, "");
-      expect(code, file).not.toMatch(/x-forwarded|x-real-ip|forwarded|remoteAddress|getConnInfo|conninfo|\.socket\b/i);
+      // "forwarded" as a word of its own: the Forwarded header, not an event such as
+      // CreatorFeesForwarded.
+      expect(code, file).not.toMatch(/x-forwarded|x-real-ip|\bforwarded\b|remoteAddress|getConnInfo|conninfo|\.socket\b/i);
     }
   });
 

@@ -1,9 +1,9 @@
 import { setTimeout as sleep } from "node:timers/promises";
 import { BlockNotFoundError, type AbiEvent, type Address, type Hash, type PublicClient } from "viem";
 import { blocksDownFrom, getBlock, getCursor, getMeta, putBlock, rollbackTo, setCursor, setMeta, type Db } from "../db/db.js";
-import { marketFactoryAbi, perpMarketAbi, priceAdapterAbi } from "../generated/abis.js";
+import { marketFactoryAbi, perpMarketAbi, priceAdapterAbi, runeLauncherAbi } from "../generated/abis.js";
 import type { Logger } from "../log.js";
-import { buildBatch, type DecodedLog } from "./decode.js";
+import { buildBatch, RUNE_EVENTS, type DecodedLog } from "./decode.js";
 import {
   isNoOldStateError,
   readAccountSnapshot,
@@ -12,10 +12,11 @@ import {
   type AccountSnapshotRow,
   type MarketSnapshotRow,
 } from "./snapshots.js";
-import { writeBlock, writeSnapshots } from "./write.js";
+import { writeBlock, writeRuneRows, writeSnapshots } from "./write.js";
 
 const factoryEvents = marketFactoryAbi.filter((item) => item.type === "event") as AbiEvent[];
 const marketEvents = [...perpMarketAbi, ...priceAdapterAbi].filter((item) => item.type === "event") as AbiEvent[];
+const runeEvents = runeLauncherAbi.filter((item) => item.type === "event" && RUNE_EVENTS.has(item.name)) as AbiEvent[];
 
 /** Addresses per eth_getLogs call. */
 const ADDRESS_CHUNK = 50;
@@ -25,6 +26,8 @@ const MAX_BACKOFF_MS = 60_000;
 
 export interface IndexerOptions {
   factory: Address;
+  /** The rune launcher, when the chain has one: its events are indexed from its own cursor. */
+  runeLauncher?: Address | undefined;
   deployBlock: bigint;
   logRangeMax: number;
   reorgDepth: number;
@@ -59,6 +62,7 @@ export class Indexer {
   private abort = new AbortController();
   private running: Promise<void> | null = null;
   private readonly factory: string;
+  private readonly runeLauncher: string | undefined;
 
   constructor(
     private readonly db: Db,
@@ -68,6 +72,19 @@ export class Indexer {
   ) {
     this.range = options.logRangeMax;
     this.factory = options.factory.toLowerCase();
+    this.runeLauncher = options.runeLauncher?.toLowerCase();
+  }
+
+  /**
+   * Whether the rune launcher's events are indexed up to the main cursor, so the rune routes can
+   * serve them. True on a chain without a launcher: there is nothing to index.
+   */
+  runesInStep(): boolean {
+    if (this.runeLauncher === undefined) return true;
+    if (getMeta(this.db, "rune_launcher") !== this.runeLauncher) return false;
+    const runeCursor = getMeta(this.db, "rune_cursor");
+    const cursor = getCursor(this.db) ?? this.options.deployBlock - 1n;
+    return runeCursor !== undefined && BigInt(runeCursor) >= cursor;
   }
 
   status(): IndexerStatus {
@@ -117,6 +134,7 @@ export class Indexer {
     let cursor = getCursor(this.db) ?? before;
     if (cursor > before) cursor = await this.checkCursor(cursor, head);
     if (this.halted) return;
+    await this.catchUpRunes(cursor);
 
     // A poll that starts far behind ends at the head it saw when it started, which the chain has
     // left behind by then: only a poll that starts within one log range of the head reaches it.
@@ -176,7 +194,78 @@ export class Indexer {
     return cursor;
   }
 
-  private async fetchLogs(from: bigint, to: bigint): Promise<DecodedLog[]> {
+  /**
+   * Brings the rune launcher's events up to `cursor` from its own cursor. A launcher listed in
+   * the deployments file after the rest was indexed is read from the deploy block this way, with
+   * no rebuild; a different launcher starts its rows again. Only the launcher's logs are read.
+   */
+  private async catchUpRunes(cursor: bigint): Promise<void> {
+    const launcher = this.runeLauncher;
+    if (launcher === undefined) return;
+    const before = this.options.deployBlock - 1n;
+    if (getMeta(this.db, "rune_launcher") !== launcher) {
+      this.db.transaction(() => {
+        this.db.exec("DELETE FROM runes; DELETE FROM rune_events;");
+        setMeta(this.db, "rune_launcher", launcher);
+        setMeta(this.db, "rune_cursor", before.toString());
+      })();
+      this.log.info({ launcher }, "indexing the rune launcher's events from the deploy block");
+    }
+    let runeCursor = BigInt(getMeta(this.db, "rune_cursor") ?? before.toString());
+    while (runeCursor < cursor && !this.stopped) {
+      const from = runeCursor + 1n;
+      const to = runeCursor + BigInt(this.range) < cursor ? runeCursor + BigInt(this.range) : cursor;
+      let logs: DecodedLog[];
+      try {
+        logs = await this.fetchRuneLogs(from, to);
+      } catch (error) {
+        if (to === from) throw error;
+        this.range = Math.max(1, Math.floor(Number(to - from + 1n) / 2));
+        continue;
+      }
+      const numbers = [...new Set(logs.map((log) => log.blockNumber))].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+      const headers = await Promise.all(numbers.map((blockNumber) => this.client.getBlock({ blockNumber })));
+      this.db.transaction(() => {
+        for (const [i, number] of numbers.entries()) {
+          const header = headers[i];
+          if (header === undefined) throw new ChainMoved(`block ${number} missing`);
+          const batch = buildBatch(
+            { number, hash: header.hash, parentHash: header.parentHash, time: Number(header.timestamp) },
+            logs.filter((log) => log.blockNumber === number),
+            this.factory,
+            new Map(),
+            launcher,
+          );
+          writeRuneRows(this.db, batch);
+        }
+        setMeta(this.db, "rune_cursor", to.toString());
+      })();
+      runeCursor = to;
+      this.range = Math.min(this.options.logRangeMax, this.range * 2);
+    }
+  }
+
+  private async fetchRuneLogs(from: bigint, to: bigint): Promise<DecodedLog[]> {
+    if (this.runeLauncher === undefined) return [];
+    const logs = await this.client.getLogs({
+      address: this.runeLauncher as Address,
+      events: runeEvents,
+      fromBlock: from,
+      toBlock: to,
+      strict: true,
+    });
+    return logs.map((log) => ({
+      address: log.address,
+      blockNumber: log.blockNumber,
+      blockHash: log.blockHash,
+      transactionHash: log.transactionHash,
+      logIndex: log.logIndex,
+      eventName: log.eventName,
+      args: log.args as Record<string, unknown>,
+    }));
+  }
+
+  private async fetchLogs(from: bigint, to: bigint, withRunes: boolean): Promise<DecodedLog[]> {
     const factoryLogs = await this.client.getLogs({
       address: this.options.factory,
       events: factoryEvents,
@@ -206,23 +295,31 @@ export class Indexer {
       ),
     );
 
-    return [...factoryLogs, ...marketLogs.flat()].map((log) => ({
-      address: log.address,
-      blockNumber: log.blockNumber,
-      blockHash: log.blockHash,
-      transactionHash: log.transactionHash,
-      logIndex: log.logIndex,
-      eventName: log.eventName,
-      args: log.args as Record<string, unknown>,
-    }));
+    // The launcher's logs come with the rest once its own cursor has caught up to this range.
+    const runeLogs = withRunes ? await this.fetchRuneLogs(from, to) : [];
+
+    return [
+      ...[...factoryLogs, ...marketLogs.flat()].map((log) => ({
+        address: log.address,
+        blockNumber: log.blockNumber,
+        blockHash: log.blockHash,
+        transactionHash: log.transactionHash,
+        logIndex: log.logIndex,
+        eventName: log.eventName,
+        args: log.args as Record<string, unknown>,
+      })),
+      ...runeLogs,
+    ];
   }
 
   /** Indexes [from, to]; returns the new cursor (from - 1 if the range must shrink first). */
   private async indexRange(from: bigint, to: bigint, cursor: bigint): Promise<bigint> {
     const endBefore = await this.client.getBlock({ blockNumber: to });
+    // Read before any block is written: writing moves the main cursor past the launcher's.
+    const runesInStep = this.runeLauncher !== undefined && this.runesInStep();
     let logs: DecodedLog[];
     try {
-      logs = await this.fetchLogs(from, to);
+      logs = await this.fetchLogs(from, to, runesInStep);
     } catch (error) {
       if (to === from) throw error;
       this.range = Math.max(1, Math.floor(Number(to - from + 1n) / 2));
@@ -268,6 +365,7 @@ export class Indexer {
         blockLogs,
         this.factory,
         adapterMarket,
+        this.runeLauncher,
       );
       for (const market of batch.markets) {
         market.withdrawal_window = await readWithdrawalWindow(this.client, market.address as Address);
@@ -289,6 +387,8 @@ export class Indexer {
         setCursor(this.db, to);
       })();
     }
+    // The launcher's logs were read with this range, so its cursor moves with the main one.
+    if (runesInStep) setMeta(this.db, "rune_cursor", to.toString());
     this.range = Math.min(this.options.logRangeMax, this.range * 2);
     if (logs.length > 0) {
       this.log.debug({ from: from.toString(), to: to.toString(), logs: logs.length }, "range indexed");

@@ -91,6 +91,40 @@ export interface PriceRow {
   clamped: number;
 }
 
+/** A rune, as its Etched event reports it. */
+export interface RuneRow {
+  id: number;
+  name: string;
+  symbol: string;
+  token: string;
+  pool: string;
+  etcher: string;
+  amount_per_mint: string;
+  mint_price: string;
+  mint_cap: string;
+  mint_start: string;
+  mint_end: string;
+  premine_bps: number;
+  max_mints_per_wallet: string;
+  block: number;
+  log_index: number;
+  time: number;
+  tx: string;
+}
+
+/** One of the rune launcher's events: Etched, Minted, Sealed, Refunded, MarketOpened, CreatorFeesForwarded. */
+export interface RuneEventRow {
+  block: number;
+  log_index: number;
+  time: number;
+  tx: string;
+  rune_id: number;
+  name: string;
+  /** The minter, the refunded holder, or the etcher, where the event names one. */
+  account: string | null;
+  data: string;
+}
+
 export interface BlockBatch {
   number: bigint;
   hash: string;
@@ -103,6 +137,8 @@ export interface BlockBatch {
   events: EventRow[];
   trades: TradeRow[];
   prices: PriceRow[];
+  runes: RuneRow[];
+  runeEvents: RuneEventRow[];
   /** Markets whose state changed in this block. */
   touchedMarkets: Set<string>;
   /** Accounts whose margin or position may have changed, per market. */
@@ -197,6 +233,7 @@ export function buildBatch(
   logs: DecodedLog[],
   factory: string,
   adapterMarket: Map<string, string>,
+  runeLauncher?: string,
 ): BlockBatch {
   const batch: BlockBatch = {
     number: header.number,
@@ -210,6 +247,8 @@ export function buildBatch(
     events: [],
     trades: [],
     prices: [],
+    runes: [],
+    runeEvents: [],
     touchedMarkets: new Set(),
     touchedAccounts: new Map(),
   };
@@ -235,6 +274,11 @@ export function buildBatch(
     const address = log.address.toLowerCase();
     const { args, eventName: name } = log;
     const base = { block, log_index: log.logIndex, time: header.time, tx: log.transactionHash.toLowerCase() };
+
+    if (runeLauncher !== undefined && address === runeLauncher) {
+      addRuneLog(batch, base, name, args);
+      continue;
+    }
 
     if (address === factory) {
       if (name === "PoolRegistered") {
@@ -342,6 +386,64 @@ export function buildBatch(
     }
   }
   return batch;
+}
+
+/** The rune launcher's events this indexer keeps. */
+export const RUNE_EVENTS = new Set([
+  "Etched",
+  "Minted",
+  "Sealed",
+  "Refunded",
+  "MarketOpened",
+  "CreatorFeesForwarded",
+]);
+
+/** The account a rune event is about: the minter, the refunded holder, or the etcher. */
+function runeAccount(name: string, args: Record<string, unknown>): string | null {
+  if (name === "Minted") return lower(args.minter);
+  if (name === "Refunded") return lower(args.account);
+  if (name === "Etched" || name === "CreatorFeesForwarded") return lower(args.etcher);
+  return null;
+}
+
+/** Adds one rune launcher log to the batch: every event as a row, and Etched as the rune too. */
+function addRuneLog(
+  batch: BlockBatch,
+  base: { block: number; log_index: number; time: number; tx: string },
+  name: string,
+  args: Record<string, unknown>,
+): void {
+  if (!RUNE_EVENTS.has(name)) return;
+  const runeId = Number(big(args.runeId));
+  if (name === "Etched") {
+    const t = args.terms as Record<string, unknown>;
+    batch.runes.push({
+      ...base,
+      id: runeId,
+      name: String(args.name),
+      symbol: String(args.symbol),
+      token: lower(args.token),
+      pool: lower(args.pool),
+      etcher: lower(args.etcher),
+      amount_per_mint: big(t.amountPerMint).toString(),
+      mint_price: big(t.mintPrice).toString(),
+      mint_cap: big(t.mintCap).toString(),
+      mint_start: big(t.mintStart).toString(),
+      mint_end: big(t.mintEnd).toString(),
+      premine_bps: Number(t.premineBps),
+      max_mints_per_wallet: big(t.maxMintsPerWallet).toString(),
+    });
+  }
+  // The name and symbol are the rune's own fields; its terms are a nested tuple.
+  const { terms: _terms, ...flat } = args;
+  void _terms;
+  batch.runeEvents.push({
+    ...base,
+    rune_id: runeId,
+    name,
+    account: runeAccount(name, args),
+    data: JSON.stringify(serializeArgs(flat)),
+  });
 }
 
 /**

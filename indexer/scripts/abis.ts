@@ -10,6 +10,7 @@ const contracts: Record<string, [file: string, name: string]> = {
   marketFactoryAbi: ["MarketFactory.sol", "MarketFactory"],
   perpMarketAbi: ["PerpMarket.sol", "PerpMarket"],
   priceAdapterAbi: ["IPriceAdapter.sol", "IPriceAdapter"],
+  runeLauncherAbi: ["RuneLauncher.sol", "RuneLauncher"],
 };
 
 let source = "// Written by scripts/abis.ts from the Foundry build output. Do not edit.\n";

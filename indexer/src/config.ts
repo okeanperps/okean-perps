@@ -30,6 +30,8 @@ export const deploymentsSchema = z
       TestUSDC: address.optional(),
       TestUSDG: address.optional(),
       TestTokenLauncher: address.optional(),
+      /** The rune launcher, on a testnet once it is deployed: its events are indexed too. */
+      RuneLauncher: address.optional(),
     }),
     external: z.object({ UniswapV3Factory: address }).partial().optional(),
   })
@@ -76,6 +78,8 @@ export interface Config {
   chainId: ChainId;
   deployBlock: bigint;
   factory: Address;
+  /** The rune launcher, when the deployments file lists one. */
+  runeLauncher: Address | undefined;
   /** At most this many RPC calls per interval; none when RPC_PACE_CALLS is 0. */
   rpcPace: RpcPace | undefined;
 }
@@ -135,6 +139,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     chainId,
     deployBlock: BigInt(d.deployBlock),
     factory: d.contracts.MarketFactory,
+    runeLauncher: d.contracts.RuneLauncher,
     rpcPace: e.RPC_PACE_CALLS === 0 ? undefined : { calls: e.RPC_PACE_CALLS, everyMs: e.RPC_PACE_MS },
   };
 }

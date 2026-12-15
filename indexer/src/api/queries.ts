@@ -1,4 +1,5 @@
 import type { Db } from "../db/db.js";
+import { runeActivity } from "./runes.js";
 import type { MarketSnapshotRow } from "../sync/snapshots.js";
 import {
   abs,
@@ -625,8 +626,9 @@ function activityBase(kind: string, row: { market: string; block: number; time: 
 }
 
 /**
- * The newest launches, trades and liquidations across every market, newest first. A
- * liquidation's own fill is listed once, as the liquidation; expiry closes are not trades here.
+ * The newest launches, trades and liquidations across every market, and rune etches, mint-outs
+ * and rune perp markets opening, newest first. A liquidation's own fill is listed once, as the
+ * liquidation; expiry closes are not trades here.
  */
 export function activity(db: Db, cursor: Position | undefined, size: number) {
   const b = before(cursor);
@@ -689,9 +691,9 @@ export function activity(db: Db, cursor: Position | undefined, size: number) {
         },
       };
     });
-  // Each source is newest first; the newest size + 1 of all three, by (block, log index), which
-  // no two rows share.
-  const merged = [...launches, ...trades, ...liquidated]
+  // Each source is newest first; the newest size + 1 of all of them, by (block, log index),
+  // which no two rows share.
+  const merged = [...launches, ...trades, ...liquidated, ...runeActivity(db, cursor, size)]
     .sort((x, y) => y.block - x.block || y.log_index - x.log_index)
     .slice(0, size + 1);
   const p = page(merged, size);

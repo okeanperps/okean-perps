@@ -170,5 +170,7 @@ export function rollbackTo(db: Db, ancestor: bigint): void {
         "WHERE wind_down_block > ?",
     ).run(n);
     setCursor(db, ancestor);
+    const runeCursor = getMeta(db, "rune_cursor");
+    if (runeCursor !== undefined && BigInt(runeCursor) > ancestor) setMeta(db, "rune_cursor", ancestor.toString());
   })();
 }

@@ -29,6 +29,7 @@ import {
   vaultFlows,
   vaultHistory,
 } from "./queries.js";
+import { getRune, listRunes, RUNES_DEFAULT_LIMIT, RUNES_MAX_LIMIT } from "./runes.js";
 
 export interface ApiOptions {
   db: Db;
@@ -36,6 +37,11 @@ export interface ApiOptions {
   deployBlock: bigint;
   status: () => IndexerStatus;
   log: Logger;
+  /**
+   * The chain's rune launcher and whether its events are indexed up to the rest; absent on a
+   * chain without one, whose rune routes answer with no runes.
+   */
+  runes?: { launcher: string; inStep: () => boolean };
 }
 
 const MAX_TIME = 2 ** 40;
@@ -180,6 +186,31 @@ export function createApi(options: ApiOptions): Hono {
   app.get("/v1/markets/:market/earnings", (c) => {
     const m = meta(db);
     return c.json({ earnings: marketEarnings(db, address(c.req.param("market"), "market"), m.indexedTime), ...m });
+  });
+
+  // The rune routes wait, like the rest, until the launcher's own events have caught up.
+  const runesReady = () => {
+    if (options.runes !== undefined && !options.runes.inStep()) {
+      throw new ApiError(503, "not_ready", "still indexing the rune launcher's events");
+    }
+  };
+
+  app.get("/v1/runes", (c) => {
+    runesReady();
+    const size = integer(c.req.query("limit"), "limit", 1, RUNES_MAX_LIMIT) ?? RUNES_DEFAULT_LIMIT;
+    const cursor = decodeCursor(c.req.query("before"));
+    const m = meta(db);
+    const launcher = options.runes?.launcher ?? null;
+    const result = launcher === null ? { runes: [], next: null } : listRunes(db, cursor, size, m.indexedTime);
+    return c.json({ launcher, ...result, ...m });
+  });
+
+  app.get("/v1/runes/:id", (c) => {
+    runesReady();
+    const id = integer(c.req.param("id"), "id", 1, Number.MAX_SAFE_INTEGER);
+    if (id === undefined) throw new ApiError(400, "bad_request", "id must be a whole number");
+    const m = meta(db);
+    return c.json({ rune: getRune(db, id, m.indexedTime), ...m });
   });
 
   app.get("/v1/liquidations", (c) => {

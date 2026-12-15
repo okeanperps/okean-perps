@@ -13,6 +13,12 @@ export function writeSnapshots(db: Db, markets: MarketSnapshotRow[], accounts: A
   for (const row of accounts) insert(db, "account_snapshots", row, "REPLACE");
 }
 
+/** The block's rune rows; a replayed block inserts nothing twice. */
+export function writeRuneRows(db: Db, batch: Pick<BlockBatch, "runes" | "runeEvents">): void {
+  for (const row of batch.runes) insert(db, "runes", row);
+  for (const row of batch.runeEvents) insert(db, "rune_events", row);
+}
+
 /**
  * Writes one block: its header, every row decoded from it, the state read at it, and the
  * cursor, all in one transaction. A crash leaves the whole block or none of it; a replayed
@@ -43,6 +49,7 @@ export function writeBlock(
     for (const row of batch.events) insert(db, "events", row);
     for (const row of batch.trades) insert(db, "trades", row);
     for (const row of batch.prices) insert(db, "price_updates", row);
+    writeRuneRows(db, batch);
     writeSnapshots(db, markets, accounts);
     setCursor(db, batch.number);
   })();
