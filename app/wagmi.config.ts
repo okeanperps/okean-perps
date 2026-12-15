@@ -14,6 +14,7 @@ export default defineConfig({
         "PoolTwapAdapter.sol/PoolTwapAdapter.json",
         "TestUSDC.sol/TestUSDC.json",
         "TestTokenLauncher.sol/TestTokenLauncher.json",
+        "RuneLauncher.sol/RuneLauncher.json",
         "IUniswapV3Factory.sol/IUniswapV3Factory.json",
         "IUniswapV3PoolLaunch.sol/IUniswapV3PoolLaunch.json",
         "IUniswapV3PoolTicks.sol/IUniswapV3PoolTicks.json",

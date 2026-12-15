@@ -38,10 +38,11 @@ export function RunesHome() {
  */
 export function RunesView() {
   const params = useSearchParams();
-  const networks = useRuneNetworks();
   const runeParam = params.get("rune");
-  if (runeParam === null) return <RunesHome />;
   const id = runeIdOf(runeParam);
+  // The open rune's page also reads the connected wallet's mints of it.
+  const networks = useRuneNetworks(id);
+  if (runeParam === null) return <RunesHome />;
   const network = runeNetworkFor(params.get("chain"));
   const state = networks.find((n) => n.network === network);
   if (id === null || !state) {

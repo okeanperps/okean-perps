@@ -119,7 +119,9 @@ function MintBox({
         <div>
           <dt>Wallet cap</dt>
           <dd>
-            {rune.terms.walletCap.toLocaleString("en-US")} mints
+            {rune.terms.walletCap === 0n
+              ? "No limit"
+              : `${rune.terms.walletCap.toLocaleString("en-US")} mints`}
             {walletMints !== null && `, ${walletMints.toLocaleString("en-US")} made`}
           </dd>
         </div>
@@ -235,7 +237,11 @@ export function RuneDetail({ state, id }: { state: RuneNetworkState; id: bigint 
         </div>
         <div>
           <dt>Mints per wallet</dt>
-          <dd>{terms.walletCap.toLocaleString("en-US")} at most</dd>
+          <dd>
+            {terms.walletCap === 0n
+              ? "No limit"
+              : `${terms.walletCap.toLocaleString("en-US")} at most`}
+          </dd>
         </div>
         <div>
           <dt>Premine</dt>

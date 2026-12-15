@@ -38,7 +38,16 @@ function Item({
   const margin = useMarginSymbol(item.network);
   let kind: string;
   let detail: string;
-  if (item.kind === "launch") {
+  if (item.kind === "etch") {
+    kind = "Etched";
+    detail = `New rune · ${item.symbol}`;
+  } else if (item.kind === "mintOut") {
+    kind = "Minted out";
+    detail = `${BigInt(item.mints).toLocaleString("en-US")} mints`;
+  } else if (item.kind === "perpOpen") {
+    kind = "Perp live";
+    detail = `Rune market · ${item.symbol}`;
+  } else if (item.kind === "launch") {
     kind = "New market";
     detail = `${TIER_LABEL[item.tier] ?? item.tier} tier`;
   } else if (item.kind === "trade") {
@@ -103,7 +112,7 @@ export function ActivityFeed({
   const nameOf = (item: NetworkActivity): string | null => {
     const { token, symbol, pending } = names(item);
     if (symbol !== null) return symbol;
-    return pending ? null : shortAddress(token ?? item.market);
+    return pending ? null : shortAddress(token ?? item.market ?? item.txHash);
   };
 
   return (
@@ -120,9 +129,9 @@ export function ActivityFeed({
           Reading the latest activity&hellip;
         </p>
       ) : activity.items.length === 0 ? (
-        <p className={styles.note}>No launches, trades or liquidations yet.</p>
+        <p className={styles.note}>No launches, trades, liquidations or runes yet.</p>
       ) : (
-        <ul className={styles.list} aria-label="Latest launches, trades and liquidations">
+        <ul className={styles.list} aria-label="Latest launches, trades, liquidations and runes">
           {activity.items.map((item) => (
             <Item
               key={`${item.network}-${item.txHash}-${item.logIndex}`}

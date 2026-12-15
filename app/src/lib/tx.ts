@@ -15,6 +15,7 @@ import {
 import {
   marketFactoryAbi,
   perpMarketAbi,
+  runeLauncherAbi,
   testTokenLauncherAbi,
   testUsdcAbi,
 } from "@/generated/abis";
@@ -436,4 +437,55 @@ export async function launchTestToken(launcher: Address): Promise<Hash> {
     functionName: "launch",
   });
   return sendWrite({ config, core }, request);
+}
+
+/** Rune launcher functions, plus the test dollar's errors for the mint payment. */
+export const runeAbi = [...runeLauncherAbi, ...usdcErrors] as const;
+
+type RuneFunction = "etch" | "mint" | "refund" | "seal" | "openMarket" | "claimCreatorFees";
+
+/**
+ * Sends `functionName` to `network`'s rune launcher from the connected wallet, simulated first.
+ * The wallet is asked to switch to that network's chain first when it is on another, since the
+ * Runes page serves every rune network at once.
+ */
+export async function runeLauncherWrite(
+  network: NetworkKey,
+  launcher: Address,
+  functionName: RuneFunction,
+  args: readonly unknown[],
+): Promise<Hash> {
+  const wallet = await loadWallet();
+  const { config, core } = wallet;
+  const chainId = NETWORKS[network].CHAIN_ID;
+  if (core.getConnection(config).chainId !== chainId) await core.switchChain(config, { chainId });
+  const { request } = await core.simulateContract(config, {
+    chainId,
+    address: launcher,
+    abi: runeAbi,
+    functionName,
+    args,
+  } as Parameters<typeof core.simulateContract>[1]);
+  return sendWrite(wallet, request, network);
+}
+
+/** Lets `spender` take up to `amount` of `network`'s test dollar `token`, from the wallet. */
+export async function approveTestDollar(
+  network: NetworkKey,
+  token: Address,
+  spender: Address,
+  amount: bigint,
+): Promise<Hash> {
+  const wallet = await loadWallet();
+  const { config, core } = wallet;
+  const chainId = NETWORKS[network].CHAIN_ID;
+  if (core.getConnection(config).chainId !== chainId) await core.switchChain(config, { chainId });
+  const { request } = await core.simulateContract(config, {
+    chainId,
+    address: token,
+    abi: testUsdcAbi,
+    functionName: "approve",
+    args: [spender, amount],
+  });
+  return sendWrite(wallet, request, network);
 }

@@ -329,7 +329,96 @@ export interface LiquidationActivity extends ActivityBase {
   insuranceBounty?: Usdc;
 }
 
-export type ActivityItem = LaunchActivity | TradeActivity | LiquidationActivity;
+/** A rune item: the rune it is about; its market is null until the rune's market opens. */
+interface RuneActivityBase {
+  block: number;
+  time: Time;
+  txHash: Hash;
+  logIndex: number;
+  runeId: number;
+  /** The rune's name with spacers, e.g. OKEAN•PERPS. */
+  name: string;
+  symbol: string;
+}
+
+/** A rune etched. */
+export interface EtchActivity extends RuneActivityBase {
+  kind: "etch";
+  market: null;
+  etcher: Address;
+  token: Address;
+  pool: Address;
+}
+
+/** The mint that took a rune to its cap. */
+export interface MintOutActivity extends RuneActivityBase {
+  kind: "mintOut";
+  market: null;
+  minter: Address;
+  /** The rune's mint cap, now reached. */
+  mints: string;
+}
+
+/** A rune's perp market opened. */
+export interface PerpOpenActivity extends RuneActivityBase {
+  kind: "perpOpen";
+  market: Address;
+  pool: Address;
+}
+
+export type RuneActivity = EtchActivity | MintOutActivity | PerpOpenActivity;
+
+export type ActivityItem = LaunchActivity | TradeActivity | LiquidationActivity | RuneActivity;
+
+/** Whether `item` is about a rune rather than a market. */
+export function isRuneActivity(item: ActivityItem): item is RuneActivity {
+  return item.kind === "etch" || item.kind === "mintOut" || item.kind === "perpOpen";
+}
+
+/** A rune of the rune launcher, as the indexer reports it (testnets). */
+export interface IndexedRune {
+  id: number;
+  name: string;
+  symbol: string;
+  token: Address;
+  pool: Address;
+  etcher: Address;
+  terms: {
+    amountPerMint: string;
+    mintPrice: Usdc;
+    mintCap: string;
+    mintStart: Time;
+    mintEnd: Time;
+    premineBps: number;
+    /** "0": no limit per wallet. */
+    maxMintsPerWallet: string;
+  };
+  mints: string;
+  minters: number;
+  status: "minting" | "mintedOut" | "sealed" | "open" | "failed";
+  opensAt: Time | null;
+  market: Address | null;
+  etched: { block: number; time: Time; txHash: Hash; logIndex: number };
+}
+
+export interface RunesPage extends Meta {
+  /** Null on a chain without a rune launcher. */
+  launcher: Address | null;
+  runes: IndexedRune[];
+  next: string | null;
+}
+
+/** Runes on `network`, newest first, a page at a time. */
+export function getRunes(
+  signal?: AbortSignal,
+  network: NetworkKey = DEFAULT_NETWORK,
+  before: string | null = null,
+  limit = 50,
+) {
+  const query = new URLSearchParams({ limit: String(limit) });
+  if (before) query.set("before", before);
+  return fetchIndexer<RunesPage>(`/runes?${query}`, signal, network);
+}
 
 export interface ActivityPage extends Meta {
   activity: ActivityItem[];

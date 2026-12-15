@@ -110,17 +110,62 @@ export function isRuneName(name: string): boolean {
   return runeNameChecks(name, null).every((check) => check.rule === "taken" || check.ok === true);
 }
 
-/** Most characters a rune's symbol may have. */
-export const RUNE_SYMBOL_MAX = 10;
+/**
+ * What the rune launcher finds wrong with `name` exactly as given, with no capitals or spacers
+ * typed for it; null when it takes it. The SDK's rule, checked against the same cases.
+ */
+export function runeNameProblem(name: string): "empty" | "letters" | "spacers" | "length" | null {
+  if (name.length === 0) return "empty";
+  const letter = (c: string | undefined) => c !== undefined && c >= "A" && c <= "Z";
+  let letters = 0;
+  for (let i = 0; i < name.length; i++) {
+    const c = name.charAt(i);
+    if (letter(c)) {
+      letters++;
+      continue;
+    }
+    if (c !== RUNE_SPACER) return "letters";
+    if (!letter(name[i - 1]) || !letter(name[i + 1])) return "spacers";
+  }
+  if (letters === 0) return "letters";
+  return letters > RUNE_MAX_LETTERS ? "length" : null;
+}
 
-/** A typed symbol in capitals. */
+/** Most characters a rune's symbol may have, as the launcher counts them. */
+export const RUNE_SYMBOL_MAX = 6;
+
+/** A typed symbol, trimmed and in capitals. */
 export function normalizeRuneSymbol(input: string): string {
   return input.trim().toUpperCase();
 }
 
-/** Whether `symbol` is 1 to RUNE_SYMBOL_MAX letters A to Z or digits. */
+/** Whether `text` has no lone surrogate, so it encodes as well-formed UTF-8. */
+function wellFormed(text: string): boolean {
+  for (let i = 0; i < text.length; i++) {
+    const unit = text.charCodeAt(i);
+    if (unit >= 0xdc00 && unit <= 0xdfff) return false;
+    if (unit >= 0xd800 && unit <= 0xdbff) {
+      const next = text.charCodeAt(i + 1);
+      if (!(next >= 0xdc00 && next <= 0xdfff)) return false;
+      i++;
+    }
+  }
+  return true;
+}
+
+/**
+ * Whether the launcher takes `symbol` (as typed, trimmed and in capitals): 1 to RUNE_SYMBOL_MAX
+ * characters of well-formed text with no control characters.
+ */
 export function isRuneSymbol(symbol: string): boolean {
-  return new RegExp(`^[A-Z0-9]{1,${RUNE_SYMBOL_MAX}}$`).test(normalizeRuneSymbol(symbol));
+  const s = normalizeRuneSymbol(symbol);
+  if (!wellFormed(s)) return false;
+  const chars = [...s];
+  if (chars.length === 0 || chars.length > RUNE_SYMBOL_MAX) return false;
+  return chars.every((ch) => {
+    const code = ch.codePointAt(0) ?? 0;
+    return !(code < 0x20 || (code >= 0x7f && code <= 0x9f));
+  });
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -140,11 +185,14 @@ export interface RuneTerms {
   /** When minting opens and closes, unix seconds. */
   mintStart: bigint;
   mintEnd: bigint;
-  /** The share of the supply the etcher keeps, in basis points. */
+  /** The share of the minted supply the etcher gets at the seal, in basis points, at most 10%. */
   premineBps: bigint;
-  /** Most mints one wallet can make. */
+  /** Most mints one wallet can make; 0 for no limit. */
   walletCap: bigint;
 }
+
+/** Most of the minted supply an etcher may premine, in basis points: 10%. */
+export const RUNE_MAX_PREMINE_BPS = 1_000n;
 
 /** The raise a rune needs: every mint, at the mint price. */
 export function runeRaise(terms: Pick<RuneTerms, "mintCap" | "mintPrice">): bigint {
@@ -194,7 +242,7 @@ export function checkEtch(
   if (!isRuneName(name)) errors.name = "Pick a name that meets every rule below.";
   const symbol = normalizeRuneSymbol(fields.symbol);
   if (!isRuneSymbol(symbol)) {
-    errors.symbol = `Use 1 to ${RUNE_SYMBOL_MAX} letters A to Z or digits.`;
+    errors.symbol = `Use 1 to ${RUNE_SYMBOL_MAX} characters, with no control characters.`;
   }
   const amount = parseAmountInput(fields.amountPerMint, RUNE_TOKEN_DECIMALS, "Tokens");
   if (!amount.ok) errors.amountPerMint = amount.message;
@@ -212,12 +260,14 @@ export function checkEtch(
   if (!/^0*\.?0*$/.test(premineText)) {
     const premine = parseAmountInput(premineText, 2, "Percentages");
     if (!premine.ok) errors.preminePercent = premine.message;
-    else if (premine.value >= 10_000n) errors.preminePercent = "Keep less than 100% of the supply.";
-    else bps = premine.value;
+    else if (premine.value > RUNE_MAX_PREMINE_BPS) {
+      errors.preminePercent = "Keep at most 10% of the supply.";
+    } else bps = premine.value;
   }
-  const walletCap = wholeNumber(fields.walletCap);
-  if (walletCap === null || walletCap < 1n) {
-    errors.walletCap = "Enter a whole number of mints, 1 or more.";
+  // Blank or zero: no limit per wallet.
+  const walletCap = fields.walletCap.trim() === "" ? 0n : wholeNumber(fields.walletCap);
+  if (walletCap === null) {
+    errors.walletCap = "Enter a whole number of mints, or 0 for no limit.";
   } else if (cap !== null && cap >= 1n && walletCap > cap) {
     errors.walletCap = "A wallet cannot mint more than the mint cap.";
   }
@@ -356,7 +406,8 @@ export function runeActions(
  */
 export function mintsAllowed(rune: Pick<Rune, "terms" | "mints">, walletMints: bigint): bigint {
   const left = rune.terms.mintCap - rune.mints;
-  const wallet = rune.terms.walletCap - walletMints;
+  // A wallet cap of 0 is no limit: only the mints left count.
+  const wallet = rune.terms.walletCap === 0n ? left : rune.terms.walletCap - walletMints;
   const most = wallet < left ? wallet : left;
   return most > 0n ? most : 0n;
 }

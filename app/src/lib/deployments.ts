@@ -55,6 +55,8 @@ export function deploymentsSchema(network: NetworkKey) {
           TestTokenLauncher: address.optional(),
           /** The quantum account factory, on the chains that have one (the testnets for now). */
           QuantumAccountFactory: address.optional(),
+          /** The rune launcher, on a testnet once it is deployed. */
+          RuneLauncher: address.optional(),
         })
         .strict(),
       external: z

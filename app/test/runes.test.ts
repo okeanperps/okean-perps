@@ -10,12 +10,15 @@ import {
   runeBadge,
   runeNameChecks,
   runeNameKey,
+  runeNameProblem,
   runeRaise,
   type EtchFields,
   type Rune,
   type RuneTerms,
 } from "@/lib/runes";
 import { randomAddress, USDC, WAD } from "./fixtures";
+// The SDK's own copy of these cases, each checked against the contracts' RuneNames.
+import cases from "./fixtures/rune-names.json";
 
 const ok = (name: string, taken: boolean | null = null) =>
   Object.fromEntries(runeNameChecks(name, taken).map((c) => [c.rule, c.ok]));
@@ -74,12 +77,28 @@ describe("rune names", () => {
     expect(runeNameKey("un.common.goods")).toBe(runeNameKey("UNCOMMONGOODS"));
   });
 
-  it("takes a symbol of 1 to 10 letters or digits", () => {
+  it("takes a symbol of 1 to 6 characters with no control characters, as the launcher does", () => {
     expect(isRuneSymbol("goods")).toBe(true);
     expect(isRuneSymbol("A1")).toBe(true);
+    expect(isRuneSymbol("GO-OD")).toBe(true);
+    expect(isRuneSymbol("ABCDEF")).toBe(true);
     expect(isRuneSymbol("")).toBe(false);
-    expect(isRuneSymbol("ABCDEFGHIJK")).toBe(false);
-    expect(isRuneSymbol("GO-OD")).toBe(false);
+    expect(isRuneSymbol("ABCDEFG")).toBe(false);
+    expect(isRuneSymbol("A\tB")).toBe(false);
+  });
+
+  it("decides the cases the SDK shares as the launcher's RuneNames does", () => {
+    for (const c of cases.names) {
+      expect(runeNameProblem(c.name), c.name).toBe(c.ok ? null : c.problem);
+      // A name typed as the launcher takes it passes the form's checks the same way.
+      if (normalizeRuneName(c.name) === c.name) expect(isRuneName(c.name), c.name).toBe(c.ok);
+      if (c.ok) expect(runeNameKey(c.name)).toBe(c.key);
+    }
+    // The form trims and capitalises a symbol; every case is checked as typed, already so.
+    for (const c of cases.symbols) {
+      if (c.symbol === c.symbol.trim().toUpperCase())
+        expect(isRuneSymbol(c.symbol), c.symbol).toBe(c.ok);
+    }
   });
 });
 
@@ -145,7 +164,24 @@ describe("etching", () => {
     expect(Object.keys(check.errors).sort()).toEqual(
       ["lastsHours", "mintCap", "mintPrice", "name", "preminePercent", "symbol"].sort(),
     );
-    expect(check.errors.preminePercent).toBe("Keep less than 100% of the supply.");
+    expect(check.errors.preminePercent).toBe("Keep at most 10% of the supply.");
+  });
+
+  it("takes a premine of at most 10%, and a blank or zero wallet cap as no limit", () => {
+    const at = (preminePercent: string) =>
+      checkEtch({ ...FIELDS, preminePercent }, NOW, null, "tUSDG");
+    const ten = at("10");
+    expect(ten.ok && ten.input.terms.premineBps).toBe(1_000n);
+    const over = at("10.01");
+    expect(!over.ok && over.errors.preminePercent).toBe("Keep at most 10% of the supply.");
+    for (const walletCap of ["", "0"]) {
+      const check = checkEtch({ ...FIELDS, walletCap }, NOW, null, "tUSDG");
+      expect(check.ok && check.input.terms.walletCap).toBe(0n);
+    }
+    const bad = checkEtch({ ...FIELDS, walletCap: "ten" }, NOW, null, "tUSDG");
+    expect(!bad.ok && bad.errors.walletCap).toBe(
+      "Enter a whole number of mints, or 0 for no limit.",
+    );
   });
 
   it("refuses a wallet cap above the mint cap", () => {
@@ -262,6 +298,9 @@ describe("rune status", () => {
     expect(mintsAllowed(rune(), 3n)).toBe(2n);
     expect(mintsAllowed(rune(), 7n)).toBe(0n);
     expect(mintsAllowed(rune({ mints: 98n }), 0n)).toBe(2n);
+    // No wallet cap: only the mints left count.
+    const open = rune({ mints: 90n });
+    expect(mintsAllowed({ ...open, terms: { ...open.terms, walletCap: 0n } }, 50n)).toBe(10n);
   });
 });
 

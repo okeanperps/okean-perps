@@ -169,6 +169,55 @@ describe("happening now", () => {
     );
   });
 
+  it("shows rune etches, mint-outs and rune markets opening, named by the rune", async () => {
+    const rune = { runeId: 4, name: "OKEAN•PERPS", symbol: "OKP", txHash: TX } as const;
+    const etch: ActivityItem = {
+      ...rune,
+      kind: "etch",
+      market: null,
+      block: 30,
+      time: NOW - 5,
+      logIndex: 0,
+      etcher: randomAddress(),
+      token: randomAddress(),
+      pool: randomAddress(),
+    };
+    const out: ActivityItem = {
+      ...rune,
+      kind: "mintOut",
+      market: null,
+      block: 29,
+      time: NOW - 100,
+      logIndex: 1,
+      minter: randomAddress(),
+      mints: "2700",
+    };
+    const opened: ActivityItem = {
+      ...rune,
+      kind: "perpOpen",
+      market: randomAddress(),
+      block: 29,
+      time: NOW - 60,
+      logIndex: 2,
+      pool: randomAddress(),
+    };
+    const { ActivityFeed, sources } = await loadFeed(
+      "http://indexer.example.com",
+      json(page([etch, out, opened, buy])),
+    );
+    render(wrap(<ActivityFeed sources={sources()} place="markets" />));
+    const list = await screen.findByRole("list", { name: /latest launches/i });
+    const items = within(list).getAllByRole("listitem");
+    expect(items).toHaveLength(4);
+    expect(items[0]?.textContent).toMatch(/Etched\s*OKEAN•PERPS/);
+    expect(items[0]?.textContent).toContain("New rune · OKP");
+    expect(items[1]?.textContent).toMatch(/Perp live\s*OKEAN•PERPS/);
+    expect(items[1]?.textContent).toContain("Rune market · OKP");
+    expect(items[2]?.textContent).toMatch(/Minted out\s*OKEAN•PERPS/);
+    expect(items[2]?.textContent).toContain("2,700 mints");
+    expect(items[3]?.textContent).toMatch(/Buy\s*PEPE/);
+  });
+
   it("names a market it does not know yet by its token address", async () => {
     const token = randomAddress();
     const unknown = { ...launch, market: randomAddress(), token } as ActivityItem;
@@ -205,7 +254,7 @@ describe("happening now", () => {
   it("says so when nothing has happened yet", async () => {
     const { ActivityFeed, sources } = await loadFeed("http://indexer.example.com", json(page([])));
     render(wrap(<ActivityFeed sources={sources()} place="home" />));
-    expect(await screen.findByText("No launches, trades or liquidations yet.")).toBeTruthy();
+    expect(await screen.findByText("No launches, trades, liquidations or runes yet.")).toBeTruthy();
     expect(screen.queryByRole("list")).toBeNull();
   });
 

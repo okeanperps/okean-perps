@@ -2,7 +2,13 @@
 
 import { useQueries } from "@tanstack/react-query";
 import type { Address } from "viem";
-import { ACTIVITY_LIMIT, getActivity, getIndexedMarkets, type ActivityItem } from "@/lib/indexer";
+import {
+  ACTIVITY_LIMIT,
+  getActivity,
+  getIndexedMarkets,
+  isRuneActivity,
+  type ActivityItem,
+} from "@/lib/indexer";
 import type { NetworkKey } from "@/lib/network";
 import { tokenSymbolsQuery } from "@/lib/tokenSymbols";
 import type { ActivitySources } from "./activitySources";
@@ -69,6 +75,7 @@ export function useItemNames(networks: readonly NetworkKey[], items: readonly Ne
     })),
   });
   const tokenOf = (item: NetworkActivity): Address | undefined => {
+    if (isRuneActivity(item)) return undefined;
     if (item.kind === "launch") return item.token;
     const listed = markets[networks.indexOf(item.network)]?.data?.markets;
     return listed?.find((m) => m.address.toLowerCase() === item.market.toLowerCase())?.token;
@@ -85,6 +92,8 @@ export function useItemNames(networks: readonly NetworkKey[], items: readonly Ne
     ),
   });
   return (item: NetworkActivity): ItemName => {
+    // A rune item names its rune, as etched: no token to read.
+    if (isRuneActivity(item)) return { token: undefined, symbol: item.name, pending: false };
     const at = networks.indexOf(item.network);
     const token = tokenOf(item);
     if (!token) {

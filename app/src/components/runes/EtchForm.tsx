@@ -240,7 +240,12 @@ export function EtchForm({ networks }: { networks: RuneNetworkState[] }) {
                 />
               )}
             </Field>
-            <Field id={`${id}-wallet`} label="Mints per wallet, at most" error={shown("walletCap")}>
+            <Field
+              id={`${id}-wallet`}
+              label="Mints per wallet, at most"
+              hint="0 for no limit."
+              error={shown("walletCap")}
+            >
               {(describedBy) => (
                 <input
                   id={`${id}-wallet`}
@@ -255,6 +260,7 @@ export function EtchForm({ networks }: { networks: RuneNetworkState[] }) {
             <Field
               id={`${id}-premine`}
               label="Premine (% of supply you keep)"
+              hint="At most 10%, minted to you when the rune is sealed."
               error={shown("preminePercent")}
             >
               {(describedBy) => (

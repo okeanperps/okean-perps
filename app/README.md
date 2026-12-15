@@ -71,6 +71,20 @@ from the chain. The indexer adds 24 h change and volume, candles, trade lists, a
 and vault history; without it those show as n/a or are left out, the price chart falls back to
 the adapter's recent price updates read from the chain, and everything else keeps working.
 
+### Runes
+
+`/runes` serves the test networks only (a mainnet build's demo networks, a testnet build's own);
+mainnet never shows it. Once a network's deployments file lists `contracts.RuneLauncher`, the
+mint board lists its runes from the network's indexer (`/v1/runes`), or straight from the
+launcher when there is no indexer or it does not answer. A wallet's mints, the smallest raise
+the launcher takes (read from its own seed plan and the Guarded tier) and every allowance are
+read from the chain. Etching, minting (after letting the launcher take the mint's cost in the
+test dollar), refunds, sealing, opening the market and claiming creator fees are sent from the
+connected wallet on the rune's network, each simulated first. The name and symbol rules are the
+launcher's own, checked against the same cases as the SDK's. The "Happening now" feed also shows
+rune etches, mint-outs and rune perp markets opening. Without a launcher the pages keep their
+empty states.
+
 ### Demo markets
 
 A mainnet build also lists demo markets on `/markets`, under their own heading: markets on
