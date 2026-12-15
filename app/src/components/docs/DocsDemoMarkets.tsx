@@ -10,6 +10,12 @@ const TEST_DOLLARS: Partial<Record<NetworkKey, { contract: string; symbol: strin
   "robinhood-demo": { contract: "TestUSDG", symbol: "tUSDG" },
 };
 
+/** Roughly how often the keeper's test swaps move each demo network's prices, in minutes. */
+const DEMO_PRICE_MINUTES: Partial<Record<NetworkKey, number>> = {
+  "robinhood-demo": 10,
+  "elysium-demo": 30,
+};
+
 /** How the docs name a demo network's chain: the chain's own name for its testnet. */
 export function testnetName(key: NetworkKey): string {
   return `${NETWORKS[key].FAMILY} testnet`;
@@ -106,6 +112,11 @@ export function DocsDemoMarkets({ deployments }: { deployments: DeploymentsByNet
   const margins = DEMO_NETWORK_KEYS.map(
     (key) => `${TEST_DOLLARS[key]?.symbol} on ${testnetName(key)}`,
   ).join(" and ");
+  const timers = DEMO_NETWORK_KEYS.flatMap((key) =>
+    DEMO_PRICE_MINUTES[key]
+      ? [`every ${DEMO_PRICE_MINUTES[key]} minutes on ${testnetName(key)}`]
+      : [],
+  ).join(" and ");
   return (
     <>
       <p>
@@ -144,6 +155,14 @@ export function DocsDemoMarkets({ deployments }: { deployments: DeploymentsByNet
           then shows under Demo markets on the Markets page.
         </li>
       </ol>
+      <h3 id="demo-prices">Demo prices</h3>
+      <p>
+        The demo markets price from test pools on {names.join(" and ")} that nobody else trades in,
+        so on their own their prices would stay flat. A keeper makes small automated test swaps in
+        those pools on a timer, about {timers}, so the demo prices move a little. Each price follows
+        a small random walk that stays within about 1.5% of its start. The moves are made on purpose
+        for testing and say nothing about any real market or token.
+      </p>
     </>
   );
 }

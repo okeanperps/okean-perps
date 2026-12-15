@@ -537,6 +537,16 @@ describe("the docs' Demo markets section", () => {
     expect(text).toContain("Approve up to 21,000 tUSDG or tUSDC to the test token launcher.");
     expect(text).toContain("Call launch().");
     expect(text).toContain("createMarket(pool, 0, stake)");
+    // How the demo prices move, with each testnet's timer.
+    expect(screen.getByRole("heading", { level: 3, name: "Demo prices" }).id).toBe("demo-prices");
+    expect(text).toContain(
+      "test pools on Robinhood Chain testnet and Elysium testnet that nobody else trades in",
+    );
+    expect(text).toContain(
+      "about every 10 minutes on Robinhood Chain testnet and every 30 minutes on Elysium testnet",
+    );
+    expect(text).toContain("within about 1.5% of its start");
+    expect(text).toContain("say nothing about any real market or token");
     // No tier number is typed: those are read from the factory in The two tiers.
     expect(text).not.toMatch(/2,000|24 hours old|3x/);
   });
