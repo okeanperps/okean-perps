@@ -30,6 +30,8 @@ writes it; the keeper, indexer and web app read it. Its schema:
   the rest by `contracts/script/DeployQuantumAccounts.s.sol`, which adds it to the file. It makes
   quantum accounts whose everyday key may use this deployment's markets. The key is absent until
   then.
+- `contracts.RuneLauncher` appears the same way once the rune launcher is deployed by
+  `contracts/script/DeployRuneLauncher.s.sol`. It is absent until then.
 
 `46630.json` holds the Robinhood Chain testnet addresses, written by the same script.
 Same layout as `99801.json`, with `"chainId": 46630`, `TestUSDG` (tUSDG, six decimals like

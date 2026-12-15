@@ -31,6 +31,9 @@ library Deployments {
         /// The quantum account factory, deployed after the rest by DeployQuantumAccounts; zero
         /// until then, and left out of the file while zero.
         address quantumAccountFactory;
+        /// The rune launcher, deployed after the rest by DeployRuneLauncher; zero until then,
+        /// and left out of the file while zero.
+        address runeLauncher;
     }
 
     error NotATestnet(uint256 chainId);
@@ -71,6 +74,9 @@ library Deployments {
         if (a.quantumAccountFactory != address(0)) {
             VM.serializeAddress(c, "QuantumAccountFactory", a.quantumAccountFactory);
         }
+        if (a.runeLauncher != address(0)) {
+            VM.serializeAddress(c, "RuneLauncher", a.runeLauncher);
+        }
         string memory contracts = VM.serializeAddress(c, "TestTokenLauncher", a.testTokenLauncher);
 
         string memory e = "deployments.external";
@@ -100,6 +106,9 @@ library Deployments {
             VM.parseJsonAddress(json, string.concat(".external.", wrappedGasKey(chainId)));
         if (VM.keyExistsJson(json, ".contracts.QuantumAccountFactory")) {
             a.quantumAccountFactory = VM.parseJsonAddress(json, ".contracts.QuantumAccountFactory");
+        }
+        if (VM.keyExistsJson(json, ".contracts.RuneLauncher")) {
+            a.runeLauncher = VM.parseJsonAddress(json, ".contracts.RuneLauncher");
         }
     }
 
