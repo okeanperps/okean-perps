@@ -11,8 +11,8 @@ const address = z
 type TestContract = "TestUSDC" | "TestUSDG" | "TestTokenLauncher";
 
 /**
- * Contracts only a testnet has, required there and optional on every other chain; the keeper
- * never reads them. Each testnet has its own test dollar: tUSDC on Elysium, tUSDG on Robinhood
+ * Contracts only a testnet has, required there and optional on every other chain; only demo
+ * price moves read them. Each testnet has its own test dollar: tUSDC on Elysium, tUSDG on Robinhood
  * Chain.
  */
 const TESTNET_ONLY: Partial<Record<number, readonly TestContract[]>> = {
@@ -34,6 +34,7 @@ export const deploymentsSchema = z
     }),
     external: z.object({
       UniswapV3Factory: address,
+      UniswapV3SwapRouter: address.optional(),
     }),
   })
   .superRefine((d, ctx) => {
@@ -51,8 +52,36 @@ export interface KeeperDeployments {
   deployBlock: bigint;
 }
 
+/** What demo price moves read from a testnet's deployments file. */
+export interface DemoDeployments {
+  factory: Address;
+  launcher: Address;
+  /** The testnet's test dollar: tUSDC on Elysium, tUSDG on Robinhood Chain. */
+  testDollar: Address;
+  swapRouter: Address;
+}
+
 /** Reads and checks the deployments file; it must be for `chainId`. */
 export function readDeployments(file: string, chainId: number): KeeperDeployments {
+  const d = parseDeployments(file, chainId);
+  return {factory: d.contracts.MarketFactory, deployBlock: BigInt(d.deployBlock)};
+}
+
+/** The testnet contracts demo price moves use; throws when the file lacks any of them. */
+export function readDemoDeployments(file: string, chainId: number): DemoDeployments {
+  const d = parseDeployments(file, chainId);
+  const launcher = d.contracts.TestTokenLauncher;
+  const testDollar = d.contracts.TestUSDC ?? d.contracts.TestUSDG;
+  const swapRouter = d.external.UniswapV3SwapRouter;
+  if (launcher === undefined || testDollar === undefined || swapRouter === undefined) {
+    throw new Error(
+      "Deployments file has no TestTokenLauncher, test dollar or UniswapV3SwapRouter: not a demo network",
+    );
+  }
+  return {factory: d.contracts.MarketFactory, launcher, testDollar, swapRouter};
+}
+
+function parseDeployments(file: string, chainId: number): Deployments {
   let raw: unknown;
   try {
     raw = JSON.parse(readFileSync(file, "utf8"));
@@ -67,8 +96,5 @@ export function readDeployments(file: string, chainId: number): KeeperDeployment
   if (parsed.data.chainId !== chainId) {
     throw new Error(`Deployments file is for chain ${parsed.data.chainId}, not ${chainId}`);
   }
-  return {
-    factory: parsed.data.contracts.MarketFactory,
-    deployBlock: BigInt(parsed.data.deployBlock),
-  };
+  return parsed.data;
 }

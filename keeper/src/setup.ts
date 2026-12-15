@@ -11,7 +11,8 @@ import {generatePrivateKey, privateKeyToAccount} from "viem/accounts";
 import {keeperChain} from "./chain.js";
 import type {Config} from "./config.js";
 import {createContext, type KeeperContext} from "./context.js";
-import {type KeeperDeployments, readDeployments} from "./deployments.js";
+import {DemoPrices} from "./demo/prices.js";
+import {type KeeperDeployments, readDemoDeployments, readDeployments} from "./deployments.js";
 import {Keeper} from "./keeper.js";
 import type {Logger} from "./log.js";
 import {type KeeperWallet, Sender} from "./tx.js";
@@ -19,6 +20,8 @@ import {type KeeperWallet, Sender} from "./tx.js";
 export interface KeeperSetupOptions {
   config: Config;
   privateKey: Hex | undefined;
+  /** Key of the testnet deployer account; used only when demo price moves are on. */
+  demoPricesKey?: Hex | undefined;
   log: Logger;
   /** Defaults to batched HTTP to the configured RPC. */
   transport?: Transport;
@@ -31,6 +34,8 @@ export interface KeeperSetup {
   account: Address;
   publicClient: PublicClient;
   deployments: KeeperDeployments;
+  /** Demo price moves, when DEMO_PRICES is on. */
+  demoPrices: DemoPrices | undefined;
 }
 
 /**
@@ -75,5 +80,28 @@ export async function createKeeper(opts: KeeperSetupOptions): Promise<KeeperSetu
   }
   const deployments = readDeployments(config.deploymentsFile, config.chainId);
   const keeper = new Keeper(ctx, deployments.factory, deployments.deployBlock);
-  return {keeper, ctx, account, publicClient, deployments};
+
+  let demoPrices: DemoPrices | undefined;
+  if (config.demoPrices !== undefined) {
+    if (opts.demoPricesKey === undefined) throw new Error("DEMO_PRICES_PRIVATE_KEY is required");
+    // Its own sender, with its own nonce, over the same paced transport as the keeper's reads.
+    const demoSigner = privateKeyToAccount(opts.demoPricesKey);
+    const demoSender = new Sender({
+      publicClient,
+      walletClient: config.dryRun ? null : createWalletClient({account: demoSigner, chain, transport}),
+      account: demoSigner.address,
+      maxFeePerGas: config.maxFeePerGas,
+      receiptTimeoutMs: config.receiptTimeoutMs,
+      retry: {attempts: config.rpcRetries, baseMs: config.rpcRetryBaseMs, maxMs: config.rpcRetryMaxMs},
+      log,
+    });
+    demoPrices = new DemoPrices({
+      ctx,
+      sender: demoSender,
+      account: demoSigner.address,
+      deployments: readDemoDeployments(config.deploymentsFile, config.chainId),
+      intervalS: config.demoPrices.intervalS,
+    });
+  }
+  return {keeper, ctx, account, publicClient, deployments, demoPrices};
 }

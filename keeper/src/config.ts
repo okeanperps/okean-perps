@@ -2,7 +2,12 @@ import {dirname, join, resolve} from "node:path";
 import {fileURLToPath} from "node:url";
 import {type Address, type Hex, isAddress, parseGwei} from "viem";
 import {z} from "zod";
-import {ELYSIUM_TESTNET_ID, KEEPER_CHAIN_IDS} from "./chain.js";
+import {
+  assertDemoPricesChain,
+  ELYSIUM_TESTNET_ID,
+  KEEPER_CHAIN_IDS,
+  ROBINHOOD_TESTNET_ID,
+} from "./chain.js";
 
 /** Everything the keeper runs with, safe to log: the key is never part of it. */
 export interface Config {
@@ -28,12 +33,29 @@ export interface Config {
   once: boolean;
   /** Address used for simulations in a dry run without a key. */
   keeperAddress: Address | undefined;
+  /** Demo price moves, testnets only; undefined when DEMO_PRICES is off. */
+  demoPrices: DemoPricesConfig | undefined;
+}
+
+export interface DemoPricesConfig {
+  /** Seconds between two rounds of demo swaps. */
+  intervalS: number;
 }
 
 export interface LoadedConfig {
   config: Config;
   privateKey: Hex | undefined;
+  /** Key of the testnet deployer account the demo swaps are sent from. */
+  demoPricesKey: Hex | undefined;
 }
+
+/** Seconds between demo rounds when DEMO_PRICE_INTERVAL_S is unset. */
+export const DEMO_PRICE_DEFAULT_INTERVAL_S: Readonly<Record<number, number>> = {
+  [ROBINHOOD_TESTNET_ID]: 600,
+  [ELYSIUM_TESTNET_ID]: 900,
+};
+
+const PRIVATE_KEY = /^0x[0-9a-fA-F]{64}$/;
 
 const keeperDir = join(dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -63,7 +85,13 @@ const envSchema = z.object({
   RPC_RETRY_MAX_MS: whole(60_000, 1),
   KEEPER_PRIVATE_KEY: z
     .string()
-    .regex(/^0x[0-9a-fA-F]{64}$/, "KEEPER_PRIVATE_KEY must be 0x and 64 hex digits")
+    .regex(PRIVATE_KEY, "KEEPER_PRIVATE_KEY must be 0x and 64 hex digits")
+    .optional(),
+  DEMO_PRICES: z.enum(["0", "1"], {error: "DEMO_PRICES must be 0 or 1"}).default("0"),
+  DEMO_PRICE_INTERVAL_S: z.coerce.number().int().min(60).optional(),
+  DEMO_PRICES_PRIVATE_KEY: z
+    .string()
+    .regex(PRIVATE_KEY, "DEMO_PRICES_PRIVATE_KEY must be 0x and 64 hex digits")
     .optional(),
   KEEPER_ADDRESS: z
     .string()
@@ -98,6 +126,16 @@ export function loadConfig(
   if (!dryRun && e.KEEPER_PRIVATE_KEY === undefined) {
     throw new Error("KEEPER_PRIVATE_KEY is required unless --dry-run is given");
   }
+  let demoPrices: DemoPricesConfig | undefined;
+  if (e.DEMO_PRICES === "1") {
+    assertDemoPricesChain(e.CHAIN_ID);
+    if (e.DEMO_PRICES_PRIVATE_KEY === undefined) {
+      throw new Error("DEMO_PRICES_PRIVATE_KEY is required when DEMO_PRICES is 1");
+    }
+    demoPrices = {
+      intervalS: e.DEMO_PRICE_INTERVAL_S ?? DEMO_PRICE_DEFAULT_INTERVAL_S[e.CHAIN_ID] ?? 900,
+    };
+  }
   const deploymentsFile =
     e.DEPLOYMENTS_FILE !== undefined
       ? resolve(e.DEPLOYMENTS_FILE)
@@ -122,7 +160,9 @@ export function loadConfig(
       dryRun,
       once: argv.includes("--once"),
       keeperAddress: e.KEEPER_ADDRESS,
+      demoPrices,
     },
     privateKey: e.KEEPER_PRIVATE_KEY as Hex | undefined,
+    demoPricesKey: demoPrices === undefined ? undefined : (e.DEMO_PRICES_PRIVATE_KEY as Hex),
   };
 }

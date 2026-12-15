@@ -62,6 +62,34 @@ among many. Closing a position and withdrawing never depend on it.
 Run it from a dedicated account that holds only the chain's gas token (HYPE on Elysium, ETH on
 Robinhood Chain), never a personal wallet.
 
+## Demo prices
+
+On the two demo networks, Robinhood Chain testnet (46630) and Elysium testnet (99801), the demo
+markets price from test pools that nobody else trades in. With `DEMO_PRICES=1`, the keeper makes
+small automated swaps in those pools so their prices move: every `DEMO_PRICE_INTERVAL_S`, one
+swap in each demo market's pool. Each price follows a gentle random walk that pulls back towards
+its starting price. Most moves are a few tenths of a percent, each is at most a quarter of the
+price adapter's per-update cap, and the price stays within about 1.5% of the start, inside the
+launch's liquidity. These are testnet prices, moved on purpose; they say nothing about any
+market.
+
+- **Testnets only.** The mode refuses to start on any other chain, including the mainnets 4663
+  and 99901.
+- **The demo markets** are the pools the deployer account launched with the test token launcher
+  that have a market. Pools, tiers and caps are read from `deployments/<CHAIN_ID>.json` and the
+  chain; no address is built in.
+- **The deployer account** sends the swaps, with its key in `DEMO_PRICES_PRIVATE_KEY`, read and
+  masked like the keeper's own. Up-moves spend the test dollar (tUSDG on Robinhood Chain, tUSDC
+  on Elysium) and down-moves the launched token, so a round costs little more than pool fees and
+  gas.
+- **Balances** are checked before each round. When gas, test dollars or a token run short, the
+  round is skipped with a `demo_low_balance` warning, and the keeper carries on. The test-dollar
+  faucet is claimed once a day when the balance falls below 5,000.
+- **Pacing.** The rounds run between the keeper's passes, never alongside them, on the same
+  connection, with a 2-second pause between pools. Reads are retried with the same backoff.
+
+A swap uses about 130,000 gas, an approval about 47,000, once per token.
+
 ## Run it
 
 Needs Node 22 or later and [Foundry](https://getfoundry.sh) for the contract build output the
@@ -113,6 +141,9 @@ pass first.
 | `RECEIPT_TIMEOUT_MS` | 60000 | Wait for a receipt before re-reading the nonce |
 | `RPC_RETRIES` | 5 | Retries of a failed RPC read |
 | `RPC_RETRY_BASE_MS` / `RPC_RETRY_MAX_MS` | 1000 / 60000 | Backoff range |
+| `DEMO_PRICES` | 0 | 1 turns on demo price moves; testnets 46630 and 99801 only |
+| `DEMO_PRICE_INTERVAL_S` | 600 on 46630, 900 on 99801 | Seconds between demo rounds, at least 60 |
+| `DEMO_PRICES_PRIVATE_KEY` | required with `DEMO_PRICES=1` | The testnet deployer account's key |
 
 ## Cost
 
@@ -165,6 +196,10 @@ One JSON object per line on stdout, with `time` in UTC:
 | `nonce_reset`, `rpc_retry` | Recovery from a nonce error or a failed RPC call |
 | `market_error`, `discovery_error`, `pass_error` | A market, the market list or a whole pass failed; the keeper carries on |
 | `pass_done` | Block and counts for the pass |
+| `demo_pools` | Demo price moves: the demo pools found, with each walk's bound and largest step |
+| `demo_swap` | One demo swap: pool, direction, size, price before and after |
+| `demo_allowance_set`, `demo_faucet_claimed` | The router given an allowance for a token; the test-dollar faucet claimed |
+| `demo_low_balance`, `demo_no_pools`, `demo_error` | A demo round skipped or failed; the keeper carries on |
 
 ## Tests
 
@@ -185,3 +220,6 @@ is the contracts' own test stand-in, since there is no DEX on a local node. They
 - a wound-down market: nothing is closed before `closeExpired` opens; after it, an account
   below maintenance is liquidated first and every position left is closed;
 - a dry run that sends nothing.
+
+Unit tests for demo prices cover the walk (it stays in bounds and under the per-update cap),
+the refusal on every chain but the two testnets, and the skip when a balance is low.

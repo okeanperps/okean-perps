@@ -30,6 +30,21 @@ export const KEEPER_CHAIN_IDS = [
   ROBINHOOD_TESTNET_ID,
 ] as const;
 
+/**
+ * The only chains where demo price moves may run: the two testnets, whose demo markets price
+ * from test pools nobody else trades in. Never a mainnet.
+ */
+export const DEMO_PRICE_CHAIN_IDS = [ROBINHOOD_TESTNET_ID, ELYSIUM_TESTNET_ID] as const;
+
+/** Throws unless demo price moves may run on `chainId`. */
+export function assertDemoPricesChain(chainId: number): void {
+  if (!(DEMO_PRICE_CHAIN_IDS as readonly number[]).includes(chainId)) {
+    throw new Error(
+      `DEMO_PRICES runs only on the testnets ${DEMO_PRICE_CHAIN_IDS.join(" and ")}; refused on chain ${chainId}`,
+    );
+  }
+}
+
 /** The chain with this ID, served by `rpcUrl`. Throws for a chain the keeper does not run on. */
 export function keeperChain(chainId: number, rpcUrl: string): Chain {
   const info = chains[chainId];

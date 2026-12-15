@@ -5,12 +5,14 @@ import {describeError, sleep} from "./retry.js";
 import {createKeeper} from "./setup.js";
 
 async function run(log: Logger, secrets: string[]): Promise<void> {
-  const {config, privateKey} = loadConfig(process.env, process.argv.slice(2));
+  const {config, privateKey, demoPricesKey} = loadConfig(process.env, process.argv.slice(2));
   if (privateKey !== undefined) secrets.push(privateKey);
+  if (demoPricesKey !== undefined) secrets.push(demoPricesKey);
 
-  const {keeper, ctx, account, publicClient, deployments} = await createKeeper({
+  const {keeper, ctx, account, publicClient, deployments, demoPrices} = await createKeeper({
     config,
     privateKey,
+    demoPricesKey,
     log,
   });
   const balance = await ctx.read(() => publicClient.getBalance({address: account}));
@@ -26,6 +28,7 @@ async function run(log: Logger, secrets: string[]): Promise<void> {
     priceActiveAge: config.priceActiveAge,
     priceIdleAge: config.priceIdleAge,
     fundingSettleBps: config.fundingSettleBps,
+    demoPricesIntervalS: config.demoPrices?.intervalS ?? null,
   });
 
   let stopping = false;
@@ -41,6 +44,8 @@ async function run(log: Logger, secrets: string[]): Promise<void> {
     } catch (err) {
       log.error("pass_error", {reason: describeError(err)});
     }
+    // After the keeper's own pass, on the same connection: never alongside it.
+    if (demoPrices !== undefined) await demoPrices.runIfDue();
     if (config.once) break;
     await sleep(config.pollIntervalMs);
   }

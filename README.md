@@ -111,6 +111,11 @@ forge script script/SeedDemoMarkets.s.sol --sig "create()" --rpc-url elysium_tes
 Demo markets are found from the market factory like any other; they are not listed in the
 deployments file.
 
+**Demo prices.** On the demo networks, nobody else trades in the demo markets' test pools. Their
+prices move only because the keeper, when run with `DEMO_PRICES=1`, makes small automated swaps in
+those pools from the deployer account. This is testnet only: the mode refuses every other chain.
+See [keeper/README.md](keeper/README.md#demo-prices).
+
 ## Mainnet deployment
 
 Elysium mainnet (chain 99901), a separate deployment with its own contracts and accounts. The deploy puts up the market deployer and the market

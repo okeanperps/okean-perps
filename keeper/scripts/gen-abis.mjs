@@ -12,6 +12,9 @@ const contracts = [
   ["MarketFactory", "marketFactoryAbi"],
   ["PerpMarket", "perpMarketAbi"],
   ["CappedPriceAdapter", "priceAdapterAbi"],
+  // Testnet only, for demo price moves.
+  ["TestUSDC", "testDollarAbi"],
+  ["TestTokenLauncher", "testTokenLauncherAbi"],
 ];
 
 mkdirSync(abiDir, {recursive: true});
