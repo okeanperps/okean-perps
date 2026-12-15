@@ -10,6 +10,10 @@ market the factory has launched and:
 - **closes expired positions** on a market whose wind-down has run its course;
 - **settles funding** for accounts whose funding debt has grown large against their margin.
 
+On the testnets it also moves runes on, when the deployments file lists a rune launcher: it
+**seals** every rune that has minted out, and **opens the perp market** of every sealed rune once
+the market factory takes it.
+
 The keeper holds no user funds and has no special rights. Every action is a public function any
 account can call, and liquidations pay their caller a bounty on-chain. This keeper is one runner
 among many. Closing a position and withdrawing never depend on it.
@@ -40,6 +44,17 @@ among many. Closing a position and withdrawing never depend on it.
 - **Funding.** Funding settles on every touch, so no crank is needed. The keeper only settles an
   account whose pending funding debt has reached `FUNDING_SETTLE_BPS` of its margin. That writes
   the debt into its margin early.
+
+- **Runes** (testnets 46630 and 99801 only, with `contracts.RuneLauncher` in the deployments
+  file). After the markets, each pass reads the launcher's `runeCount` and the `status` of every
+  rune not yet open or failed. A minted-out rune gets `seal`; a sealed rune whose `opensAt` has
+  passed gets `openMarket`, which opens its Guarded market through the factory's own checks.
+  Both are public calls anyone may make, sent from the keeper's own account and simulated first.
+  While the factory still refuses a market (its pool's price history is not 30 minutes long yet,
+  say), the rune is skipped quietly: `rune_waiting` is logged once per reason, not on every pass.
+  Runes whose market is open or whose mint failed are not read again. On any other chain the
+  keeper never calls the launcher. A rune market opened this way is found and kept like any
+  other from the next pass.
 
 ## Safety
 
@@ -196,6 +211,8 @@ One JSON object per line on stdout, with `time` in UTC:
 | `nonce_reset`, `rpc_retry` | Recovery from a nonce error or a failed RPC call |
 | `market_error`, `discovery_error`, `pass_error` | A market, the market list or a whole pass failed; the keeper carries on |
 | `pass_done` | Block and counts for the pass |
+| `rune_sealed`, `rune_market_opened` | A rune sealed, or its perp market opened; with the rune id, hash and gas used |
+| `rune_waiting`, `rune_error` | A due rune step the chain still refuses, logged once per reason; the rune steps failed this pass |
 | `demo_pools` | Demo price moves: the demo pools found, with each walk's bound and largest step |
 | `demo_swap` | One demo swap: pool, direction, size, price before and after |
 | `demo_allowance_set`, `demo_faucet_claimed` | The router given an allowance for a token; the test-dollar faucet claimed |
@@ -220,6 +237,10 @@ is the contracts' own test stand-in, since there is no DEX on a local node. They
 - a wound-down market: nothing is closed before `closeExpired` opens; after it, an account
   below maintenance is liquidated first and every position left is closed;
 - a dry run that sends nothing.
+
+Unit tests for runes cover when a step is due, the seal and market opening sent from the
+keeper's account with their log lines, the quiet skip when nothing is due or the factory still
+refuses, and the refusal on a mainnet.
 
 Unit tests for demo prices cover the walk (it stays in bounds and under the per-update cap),
 the refusal on every chain but the two testnets, and the skip when a balance is low.

@@ -4,6 +4,7 @@ import {closeExpiredPositions} from "./actions/expire.js";
 import {liquidateAccounts} from "./actions/liquidate.js";
 import {pushPriceIfDue} from "./actions/price.js";
 import {settleFunding} from "./actions/funding.js";
+import {advanceRunes, newRuneState} from "./actions/runes.js";
 import type {KeeperContext} from "./context.js";
 import {discoverMarkets, loadAdapter, type MarketState, scanAccounts} from "./markets.js";
 import {describeError} from "./retry.js";
@@ -19,6 +20,9 @@ export interface PassSummary {
   expiredCloses: number;
   fundingSettles: number;
   failedMarkets: number;
+  /** Runes sealed, and rune markets opened, in this pass (testnets with a rune launcher). */
+  runesSealed: number;
+  runeMarketsOpened: number;
 }
 
 /**
@@ -27,11 +31,14 @@ export interface PassSummary {
  */
 export class Keeper {
   readonly markets: MarketState[] = [];
+  private readonly runes = newRuneState();
 
   constructor(
     private readonly ctx: KeeperContext,
     private readonly factory: Address,
     private readonly deployBlock: bigint,
+    /** The rune launcher, on a testnet that has one. */
+    private readonly runeLauncher?: Address,
   ) {}
 
   async runOnce(): Promise<PassSummary> {
@@ -45,6 +52,8 @@ export class Keeper {
       expiredCloses: 0,
       fundingSettles: 0,
       failedMarkets: 0,
+      runesSealed: 0,
+      runeMarketsOpened: 0,
     };
 
     try {
@@ -60,6 +69,17 @@ export class Keeper {
       } catch (err) {
         summary.failedMarkets++;
         ctx.log.error("market_error", {market: market.address, reason: describeError(err)});
+      }
+    }
+
+    // After the markets: a rune market opened here is watched from the next pass.
+    if (this.runeLauncher !== undefined) {
+      try {
+        const done = await advanceRunes(ctx, this.runeLauncher, this.runes, block.timestamp);
+        summary.runesSealed = done.sealed.length;
+        summary.runeMarketsOpened = done.opened.length;
+      } catch (err) {
+        ctx.log.error("rune_error", {launcher: this.runeLauncher, reason: describeError(err)});
       }
     }
 

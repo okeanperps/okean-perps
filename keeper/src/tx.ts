@@ -74,6 +74,11 @@ export class Sender {
 
   constructor(private readonly opts: SenderOptions) {}
 
+  /** The account every send and simulation is from. */
+  get account(): Address {
+    return this.opts.account;
+  }
+
   private retry<T>(fn: () => Promise<T>): Promise<T> {
     return withRetry(fn, this.opts.retry, (attempt, delayMs, err) =>
       this.opts.log.warn("rpc_retry", {attempt, delayMs, reason: describeError(err)}),

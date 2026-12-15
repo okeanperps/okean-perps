@@ -11,6 +11,7 @@ import {generatePrivateKey, privateKeyToAccount} from "viem/accounts";
 import {keeperChain} from "./chain.js";
 import type {Config} from "./config.js";
 import {createContext, type KeeperContext} from "./context.js";
+import {RUNE_CHAIN_IDS} from "./actions/runes.js";
 import {DemoPrices} from "./demo/prices.js";
 import {type KeeperDeployments, readDemoDeployments, readDeployments} from "./deployments.js";
 import {Keeper} from "./keeper.js";
@@ -79,7 +80,9 @@ export async function createKeeper(opts: KeeperSetupOptions): Promise<KeeperSetu
     throw new Error(`RPC is on chain ${chainId}, expected ${config.chainId}`);
   }
   const deployments = readDeployments(config.deploymentsFile, config.chainId);
-  const keeper = new Keeper(ctx, deployments.factory, deployments.deployBlock);
+  // Runes are moved on only on the testnets; a mainnet file never lists a launcher.
+  const runeLauncher = RUNE_CHAIN_IDS.includes(config.chainId) ? deployments.runeLauncher : undefined;
+  const keeper = new Keeper(ctx, deployments.factory, deployments.deployBlock, runeLauncher);
 
   let demoPrices: DemoPrices | undefined;
   if (config.demoPrices !== undefined) {

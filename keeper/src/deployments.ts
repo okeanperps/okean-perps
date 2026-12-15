@@ -31,6 +31,8 @@ export const deploymentsSchema = z
       TestUSDC: address.optional(),
       TestUSDG: address.optional(),
       TestTokenLauncher: address.optional(),
+      /** The rune launcher, on a testnet once it is deployed. */
+      RuneLauncher: address.optional(),
     }),
     external: z.object({
       UniswapV3Factory: address,
@@ -50,6 +52,8 @@ export type Deployments = z.infer<typeof deploymentsSchema>;
 export interface KeeperDeployments {
   factory: Address;
   deployBlock: bigint;
+  /** The rune launcher, when the file lists one. */
+  runeLauncher: Address | undefined;
 }
 
 /** What demo price moves read from a testnet's deployments file. */
@@ -64,7 +68,11 @@ export interface DemoDeployments {
 /** Reads and checks the deployments file; it must be for `chainId`. */
 export function readDeployments(file: string, chainId: number): KeeperDeployments {
   const d = parseDeployments(file, chainId);
-  return {factory: d.contracts.MarketFactory, deployBlock: BigInt(d.deployBlock)};
+  return {
+    factory: d.contracts.MarketFactory,
+    deployBlock: BigInt(d.deployBlock),
+    runeLauncher: d.contracts.RuneLauncher,
+  };
 }
 
 /** The testnet contracts demo price moves use; throws when the file lacks any of them. */

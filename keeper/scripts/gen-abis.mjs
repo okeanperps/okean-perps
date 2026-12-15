@@ -15,6 +15,8 @@ const contracts = [
   // Testnet only, for demo price moves.
   ["TestUSDC", "testDollarAbi"],
   ["TestTokenLauncher", "testTokenLauncherAbi"],
+  // Testnet only: the rune launcher, whose minted-out runes the keeper seals and opens.
+  ["RuneLauncher", "runeLauncherAbi"],
 ];
 
 mkdirSync(abiDir, {recursive: true});
