@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { AppLink as Link } from "@/components/AppLink";
 import { HomeMarkets } from "@/components/landing/HomeMarkets";
 import { HowItWorks, FeatureGrid, Faq, TierCards } from "@/components/landing/LandingParts";
 import { LossWaterfall } from "@/components/landing/LossWaterfall";
@@ -77,6 +78,20 @@ export default function HomePage() {
         <Reveal labelledBy="how-title">
           <SectionHead id="how-title" eyebrow="How it works" title="Launch, trade or back" />
           <HowItWorks />
+        </Reveal>
+
+        <Reveal labelledBy="runes-title">
+          <div className={styles.teaser}>
+            <p className={`num ${styles.eyebrow}`}>Runes</p>
+            <h2 id="runes-title">Etch it. Mint it. Long it.</h2>
+            <p>
+              Launch a token the way runes are etched: anyone can mint it at the same price, and
+              once it mints out, its pool opens and a perp market follows.
+            </p>
+            <Link href="/runes/" className={styles.ctaSecondary}>
+              See the mint board
+            </Link>
+          </div>
         </Reveal>
 
         <Reveal labelledBy="tiers-title" className={styles.tierSection}>

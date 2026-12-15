@@ -55,6 +55,7 @@ const SECTION_TITLES = [
   "The two tiers",
   "Wind-down",
   "Networks and contracts",
+  "Runes launches",
   "Quantum accounts",
   "Risks",
 ];

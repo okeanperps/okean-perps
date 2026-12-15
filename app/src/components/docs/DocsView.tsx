@@ -14,6 +14,7 @@ import { Stable } from "../Stable";
 import { DocsNetworks } from "./DocsAddresses";
 import { DocsDemoMarkets } from "./DocsDemoMarkets";
 import { DocsQuantum, QUANTUM_NETWORK_KEYS } from "./DocsQuantum";
+import { DocsRunes } from "./DocsRunes";
 import { DocsTierTable } from "./DocsTierTable";
 import { DocsToc } from "./DocsToc";
 import styles from "./docs.module.css";
@@ -414,6 +415,7 @@ export function docsSections(
           },
         ]
       : []),
+    { id: "runes", title: "Runes launches", body: <DocsRunes /> },
     ...(QUANTUM_NETWORK_KEYS.length > 0
       ? [
           {

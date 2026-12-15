@@ -1,0 +1,61 @@
+"use client";
+
+import { useSearchParams } from "next/navigation";
+import { useRuneNetworks } from "@/hooks/useRunes";
+import { RUNE_NETWORK_KEYS, runeNetworkFor, runeNetworkName } from "@/lib/runes";
+import { AppLink as Link } from "@/components/AppLink";
+import ui from "../ui.module.css";
+import { EtchForm } from "./EtchForm";
+import { MintBoard } from "./MintBoard";
+import { RuneDetail } from "./RuneDetail";
+
+/** A rune id as a link gives it, or null when it is not a whole number. */
+export function runeIdOf(param: string | null): bigint | null {
+  return param !== null && /^\d{1,30}$/.test(param) ? BigInt(param) : null;
+}
+
+/**
+ * The mint board and the etch form. The page is built with them, so they are in place before the
+ * link is read and nothing moves when it names no rune.
+ */
+export function RunesHome() {
+  const networks = useRuneNetworks();
+  return (
+    <>
+      <p className={ui.hint}>
+        Runes are etched and minted on {RUNE_NETWORK_KEYS.map(runeNetworkName).join(" and ")}, with
+        test tokens of no value. Times are in UTC.
+      </p>
+      <MintBoard networks={networks} />
+      <EtchForm networks={networks} />
+    </>
+  );
+}
+
+/**
+ * The Runes page below its headline: the mint board and the etch form, or with `?rune=<id>` (and
+ * a demo network's `chain`) that rune's own page.
+ */
+export function RunesView() {
+  const params = useSearchParams();
+  const networks = useRuneNetworks();
+  const runeParam = params.get("rune");
+  if (runeParam === null) return <RunesHome />;
+  const id = runeIdOf(runeParam);
+  const network = runeNetworkFor(params.get("chain"));
+  const state = networks.find((n) => n.network === network);
+  if (id === null || !state) {
+    return (
+      <section aria-labelledby="rune-title" className={ui.section}>
+        <h2 id="rune-title">Rune not found</h2>
+        <p className={ui.empty}>
+          This link does not name a rune on a network the Runes page serves.
+        </p>
+        <p>
+          <Link href="/runes/">Back to the mint board</Link>
+        </p>
+      </section>
+    );
+  }
+  return <RuneDetail state={state} id={id} />;
+}

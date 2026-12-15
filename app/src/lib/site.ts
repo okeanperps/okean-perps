@@ -36,6 +36,7 @@ export const PUBLIC_PAGES = [
   "/",
   "/markets/",
   "/launch/",
+  "/runes/",
   "/vault/",
   "/portfolio/",
   "/earnings/",

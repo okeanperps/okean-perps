@@ -20,6 +20,7 @@ const FOOTER_LINKS: ReadonlyArray<{ href: string; label: string }> = [
   { href: "/markets/", label: "Markets" },
   { href: "/vault/", label: "Vaults" },
   { href: "/launch/", label: "Launch a market" },
+  { href: "/runes/", label: "Runes" },
 ];
 
 export function AppShell({ children }: { children: ReactNode }) {

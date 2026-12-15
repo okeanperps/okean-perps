@@ -1,0 +1,194 @@
+.hero {
+  display: grid;
+  gap: 0.75rem;
+  padding-block: clamp(0.5rem, 3vw, 1.5rem);
+}
+
+.hero h1 {
+  font-size: clamp(2rem, 6vw, 3.4rem);
+  font-weight: 700;
+  line-height: 1.05;
+  letter-spacing: -0.02em;
+}
+
+.heroWord {
+  background: var(--gradient);
+  background-clip: text;
+  color: transparent;
+}
+
+.hero p {
+  max-width: 44rem;
+  color: var(--ink-muted);
+  font-size: 1.05rem;
+}
+
+.hero .credit {
+  font-size: 0.85rem;
+}
+
+.board {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 17rem), 1fr));
+  gap: 1rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.card {
+  display: grid;
+  gap: 0.85rem;
+  align-content: start;
+  height: 100%;
+  padding: 1.1rem 1.25rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--bg-raised);
+}
+
+.cardHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.35rem 0.75rem;
+}
+
+.name {
+  font-family: var(--font-mono);
+  font-size: 1.05rem;
+  font-weight: 650;
+  letter-spacing: 0.04em;
+  overflow-wrap: anywhere;
+}
+
+.name a {
+  color: inherit;
+  text-decoration: none;
+}
+
+.name a:hover,
+.name a:focus-visible {
+  text-decoration: underline;
+}
+
+.symbol {
+  color: var(--ink-muted);
+  font-family: var(--font-mono);
+  font-size: 0.85rem;
+}
+
+.progress {
+  display: grid;
+  gap: 0.35rem;
+}
+
+.track {
+  height: 0.5rem;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--bg-sunken);
+}
+
+.fill {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--gradient);
+}
+
+.progressText {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.5rem;
+  color: var(--ink-muted);
+  font-family: var(--font-mono);
+  font-size: 0.8rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.checks {
+  display: grid;
+  gap: 0.25rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 0.85rem;
+}
+
+.checks li {
+  display: flex;
+  gap: 0.45rem;
+  color: var(--ink-muted);
+}
+
+.checks li[data-ok="true"] {
+  color: var(--long);
+}
+
+.checks li[data-ok="false"] {
+  color: var(--short);
+}
+
+.mark {
+  flex: none;
+  width: 1em;
+  text-align: center;
+}
+
+.terms {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 13rem), 1fr));
+  gap: 0.85rem 1rem;
+}
+
+.etch {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1.5rem;
+}
+
+@media (min-width: 960px) {
+  .etch {
+    grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr);
+    align-items: start;
+  }
+}
+
+.preview {
+  display: grid;
+  gap: 0.5rem;
+}
+
+.preview h3 {
+  font-size: 0.85rem;
+  font-weight: 500;
+  color: var(--ink-muted);
+}
+
+.networkChoice {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1rem;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.networkChoice legend {
+  margin-bottom: 0.35rem;
+  font-size: 0.85rem;
+  color: var(--ink-muted);
+}
+
+.networkChoice label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.boxes {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 20rem), 1fr));
+  gap: 1rem;
+}
