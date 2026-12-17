@@ -21,6 +21,7 @@ import { RunesView } from "@/components/runes/RunesView";
 import type { RuneNetworkState } from "@/hooks/useRunes";
 import type { TxStep } from "@/hooks/useTransaction";
 import { setMarginToken } from "@/lib/marginToken";
+import { pageWalletNetwork } from "@/lib/pageWalletNetwork";
 import { RUNE_NETWORK_KEYS, type Rune, type RuneWrites } from "@/lib/runes";
 import { PUBLIC_PAGES } from "@/lib/site";
 import { randomAddress, USDC, WAD } from "./fixtures";
@@ -218,6 +219,28 @@ describe("the etch form", () => {
     );
   });
 
+  it("starts above the launcher's minimum raise, read from the launcher", () => {
+    const { rerender } = show(<EtchForm networks={[networkState({ minRaise: null })]} />);
+    expect(screen.getByText(/^Raise needed:/).textContent).toContain("10,000 mints × 1.00 USDC");
+    // The minimum arrives: the untouched mint cap follows it, with no warning.
+    rerender(
+      <QueryClientProvider client={new QueryClient()}>
+        <EtchForm networks={[networkState({ minRaise: 21_903_456_789n })]} />
+      </QueryClientProvider>,
+    );
+    expect(screen.getByText(/^Raise needed:/).textContent).toContain(
+      "22,000.00 USDC (22,000 mints × 1.00 USDC)",
+    );
+    expect((screen.getByLabelText("Mint cap (mints)") as HTMLInputElement).value).toBe("22000");
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.queryByText(/below the smallest the launcher takes/)).toBeNull();
+    // A typed mint cap is the visitor's own, and is checked against the minimum.
+    type("Mint cap (mints)", "20000");
+    expect(screen.getByRole("alert").textContent).toBe(
+      "The raise is below the smallest the launcher takes.",
+    );
+  });
+
   it("keeps the button off until the launcher is deployed", () => {
     show(<EtchForm networks={[networkState({ launcher: null, runes: null })]} />);
     type("Name", "DOG");
@@ -372,5 +395,21 @@ describe("the page's link", () => {
     nav.query = "rune=abc";
     show(<RunesView />);
     expect(screen.getByRole("heading", { name: "Rune not found" })).toBeTruthy();
+  });
+
+  it("points the network banner at the testnet, and lets go when the page closes", () => {
+    const home = show(<RunesView />);
+    expect(pageWalletNetwork()).toEqual({
+      network: "elysium-testnet",
+      name: "Elysium testnet",
+      purpose: "to etch and mint runes; the runes still show without it",
+    });
+    home.unmount();
+    expect(pageWalletNetwork()).toBeNull();
+    nav.query = "rune=12";
+    const page = show(<RunesView />);
+    expect(pageWalletNetwork()?.network).toBe("elysium-testnet");
+    page.unmount();
+    expect(pageWalletNetwork()).toBeNull();
   });
 });

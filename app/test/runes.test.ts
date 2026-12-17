@@ -12,6 +12,7 @@ import {
   runeNameKey,
   runeNameProblem,
   runeRaise,
+  startingMintCap,
   type EtchFields,
   type Rune,
   type RuneTerms,
@@ -189,6 +190,22 @@ describe("etching", () => {
     expect(!check.ok && check.errors.walletCap).toBe(
       "A wallet cannot mint more than the mint cap.",
     );
+  });
+
+  it("starts the mint cap high enough for the launcher's minimum raise", () => {
+    // Before the minimum is read, and when it is already met: 10,000 mints.
+    expect(startingMintCap(null, USDC)).toBe(10_000n);
+    expect(startingMintCap(5_000n * USDC, USDC)).toBe(10_000n);
+    // A minimum of about 21,903: enough mints, rounded up to two leading digits.
+    const minRaise = 21_903_456_789n;
+    expect(startingMintCap(minRaise, USDC)).toBe(22_000n);
+    expect(startingMintCap(minRaise, USDC / 2n)).toBe(44_000n);
+    expect(startingMintCap(minRaise, 3n * USDC)).toBe(10_000n);
+    expect(startingMintCap(1_234_567n * USDC, USDC)).toBe(1_300_000n);
+    for (const price of [USDC / 3n, USDC, 7n * USDC]) {
+      const cap = startingMintCap(minRaise, price);
+      expect(runeRaise({ mintCap: cap, mintPrice: price })).toBeGreaterThanOrEqual(minRaise);
+    }
   });
 
   it("refuses a raise below the launcher's minimum once it is known", () => {

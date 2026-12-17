@@ -4,6 +4,7 @@ import { useId, useState, type ChangeEvent, type FormEvent, type ReactNode } fro
 import { useMarginSymbol } from "@/hooks/useMarginToken";
 import { useNow } from "@/hooks/useNow";
 import type { RuneNetworkState } from "@/hooks/useRunes";
+import { usePageWalletNetwork } from "@/hooks/usePageWalletNetwork";
 import { useTransaction } from "@/hooks/useTransaction";
 import { parseAmountInput } from "@/lib/amount";
 import { formatUsdc, formatUtc, USDC_DECIMALS } from "@/lib/format";
@@ -16,6 +17,9 @@ import {
   runeNameChecks,
   runeNameKey,
   runeRaise,
+  RUNE_START_MINT_CAP,
+  RUNE_WALLET_PURPOSE,
+  startingMintCap,
   type EtchFields,
   type Rune,
   runeNetworkName,
@@ -29,13 +33,16 @@ const START: EtchFields = {
   name: "",
   symbol: "",
   amountPerMint: "1000",
-  mintCap: "10000",
+  mintCap: String(RUNE_START_MINT_CAP),
   mintPrice: "1",
   startsInHours: "1",
   lastsHours: "24",
   preminePercent: "0",
   walletCap: "10",
 };
+
+/** The starting mint price, in margin-token units. */
+const START_PRICE = BigInt(START.mintPrice) * 10n ** BigInt(USDC_DECIMALS);
 
 /** Whether a rune on `state`'s network already has `name`'s letters; null until read. */
 export function nameTaken(state: RuneNetworkState, name: string): boolean | null {
@@ -84,10 +91,16 @@ function Field({
  */
 export function EtchForm({ networks }: { networks: RuneNetworkState[] }) {
   const id = useId();
-  const [fields, setFields] = useState<EtchFields>(START);
+  const [typed, setFields] = useState<EtchFields>(START);
+  const [capTyped, setCapTyped] = useState(false);
   const [touched, setTouched] = useState(false);
   const [networkKey, setNetworkKey] = useState<NetworkKey>(networks[0]!.network);
   const state = networks.find((n) => n.network === networkKey) ?? networks[0]!;
+  usePageWalletNetwork(state.network, runeNetworkName(state.network), RUNE_WALLET_PURPOSE);
+  // Until the mint cap is typed, it follows the chosen network's minimum raise.
+  const fields: EtchFields = capTyped
+    ? typed
+    : { ...typed, mintCap: String(startingMintCap(state.minRaise, START_PRICE)) };
   const unit = useMarginSymbol(state.network);
   const chain = runeNetworkName(state.network);
   const now = useNow(30_000);
@@ -98,9 +111,13 @@ export function EtchForm({ networks }: { networks: RuneNetworkState[] }) {
   const check = checkEtch(fields, now, state.minRaise, unit);
   const errors = check.ok ? {} : check.errors;
   const shown = (key: keyof EtchFields) =>
-    touched || fields[key] !== START[key] ? errors[key] : undefined;
-  const set = (key: keyof EtchFields) => (event: ChangeEvent<HTMLInputElement>) =>
+    touched || (key === "mintCap" ? capTyped : fields[key] !== START[key])
+      ? errors[key]
+      : undefined;
+  const set = (key: keyof EtchFields) => (event: ChangeEvent<HTMLInputElement>) => {
+    if (key === "mintCap") setCapTyped(true);
     setFields((f) => ({ ...f, [key]: event.target.value }));
+  };
 
   const taken = checks.find((c) => c.rule === "taken")!.ok === false;
   const canSend = check.ok && !taken && state.writes !== null && !tx.busy;

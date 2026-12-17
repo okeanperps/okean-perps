@@ -1,4 +1,4 @@
-import { render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { describe, expect, it, vi } from "vitest";
 
@@ -8,8 +8,9 @@ vi.mock("@/lib/network", async (importOriginal) => {
   return { ...actual, ...actual.buildFor("mainnet") };
 });
 vi.mock("@/lib/contracts", async () => (await import("./fixtures")).noContractsModule());
+const nav = vi.hoisted(() => ({ query: "" }));
 vi.mock("next/navigation", () => ({
-  useSearchParams: () => new URLSearchParams(""),
+  useSearchParams: () => new URLSearchParams(nav.query),
   usePathname: () => "/runes/",
   useRouter: () => ({ push: vi.fn() }),
 }));
@@ -19,6 +20,7 @@ import HomePage from "@/app/page";
 import RunesPage from "@/app/runes/page";
 import { AppShell } from "@/components/AppShell";
 import { Providers } from "@/components/Providers";
+import { pageWalletNetwork } from "@/lib/pageWalletNetwork";
 import { RUNE_NETWORK_KEYS, runeNetworkFor } from "@/lib/runes";
 
 function show(page: ReactNode) {
@@ -59,6 +61,27 @@ describe("Runes in a mainnet build", () => {
     const choice = within(screen.getByRole("group", { name: "Network" }));
     expect(choice.getAllByRole("radio")).toHaveLength(2);
     expect(document.body.textContent).not.toMatch(/audit/i);
+  });
+
+  it("sends the wallet to the testnet picked in the etch form or the rune's own, never a mainnet", async () => {
+    const page = show(<RunesPage />);
+    await screen.findByRole("button", { name: "Connect wallet" });
+    expect(pageWalletNetwork()?.network).toBe("robinhood-demo");
+    expect(pageWalletNetwork()?.name).toBe("Robinhood Chain testnet");
+    act(() => {
+      fireEvent.click(screen.getByRole("radio", { name: "Elysium testnet" }));
+    });
+    expect(pageWalletNetwork()?.network).toBe("elysium-demo");
+    expect(pageWalletNetwork()?.name).toBe("Elysium testnet");
+    page.unmount();
+    expect(pageWalletNetwork()).toBeNull();
+
+    nav.query = "rune=3&chain=99801";
+    const rune = show(<RunesPage />);
+    await screen.findByRole("button", { name: "Connect wallet" });
+    expect(pageWalletNetwork()?.network).toBe("elysium-demo");
+    rune.unmount();
+    nav.query = "";
   });
 
   it("points to the Runes page from the home page and explains it in the docs", async () => {

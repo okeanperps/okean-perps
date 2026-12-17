@@ -1,8 +1,15 @@
 "use client";
 
 import { useSearchParams } from "next/navigation";
+import { usePageWalletNetwork } from "@/hooks/usePageWalletNetwork";
 import { useRuneNetworks } from "@/hooks/useRunes";
-import { RUNE_NETWORK_KEYS, runeNetworkFor, runeNetworkName } from "@/lib/runes";
+import type { NetworkKey } from "@/lib/network";
+import {
+  RUNE_NETWORK_KEYS,
+  RUNE_WALLET_PURPOSE,
+  runeNetworkFor,
+  runeNetworkName,
+} from "@/lib/runes";
 import { AppLink as Link } from "@/components/AppLink";
 import ui from "../ui.module.css";
 import { EtchForm } from "./EtchForm";
@@ -12,6 +19,12 @@ import { RuneDetail } from "./RuneDetail";
 /** A rune id as a link gives it, or null when it is not a whole number. */
 export function runeIdOf(param: string | null): bigint | null {
   return param !== null && /^\d{1,30}$/.test(param) ? BigInt(param) : null;
+}
+
+/** Points the network banner at `network`, the open rune's test network. */
+function RuneWalletNetwork({ network }: { network: NetworkKey }) {
+  usePageWalletNetwork(network, runeNetworkName(network), RUNE_WALLET_PURPOSE);
+  return null;
 }
 
 /**
@@ -48,6 +61,7 @@ export function RunesView() {
   if (id === null || !state) {
     return (
       <section aria-labelledby="rune-title" className={ui.section}>
+        <RuneWalletNetwork network={network ?? RUNE_NETWORK_KEYS[0]!} />
         <h2 id="rune-title">Rune not found</h2>
         <p className={ui.empty}>
           This link does not name a rune on a network the Runes page serves.
@@ -58,5 +72,10 @@ export function RunesView() {
       </section>
     );
   }
-  return <RuneDetail state={state} id={id} />;
+  return (
+    <>
+      <RuneWalletNetwork network={state.network} />
+      <RuneDetail state={state} id={id} />
+    </>
+  );
 }

@@ -156,5 +156,11 @@ export function useWalletActions() {
         const { config, core } = await ensureWallet();
         return core.switchChain(config, { chainId: selectedNetwork().CHAIN_ID });
       }),
+    /** Switches the wallet to `chainId`, for a page whose steps run off the selected network. */
+    switchTo: (chainId: number) =>
+      run(async () => {
+        const { config, core } = await ensureWallet();
+        return core.switchChain(config, { chainId });
+      }),
   };
 }

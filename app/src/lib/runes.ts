@@ -32,6 +32,9 @@ export function runeNetworkName(key: NetworkKey): string {
   return `${NETWORKS[key].FAMILY} testnet`;
 }
 
+/** What the Runes pages' wallet steps need, ending the network banner's sentence there. */
+export const RUNE_WALLET_PURPOSE = "to etch and mint runes; the runes still show without it";
+
 /** The rune network a link's `chain` names; with one rune network, that one when it names none. */
 export function runeNetworkFor(chain: string | null): NetworkKey | null {
   const named = RUNE_NETWORK_KEYS.find((key) => String(NETWORKS[key].CHAIN_ID) === chain);
@@ -197,6 +200,22 @@ export const RUNE_MAX_PREMINE_BPS = 1_000n;
 /** The raise a rune needs: every mint, at the mint price. */
 export function runeRaise(terms: Pick<RuneTerms, "mintCap" | "mintPrice">): bigint {
   return terms.mintCap * terms.mintPrice;
+}
+
+/** The etch form's starting mint cap while the launcher's minimum raise is not read yet. */
+export const RUNE_START_MINT_CAP = 10_000n;
+
+/**
+ * The mint cap the etch form starts with, so a fresh form asks for a raise the launcher takes:
+ * enough mints at `mintPrice` to reach `minRaise`, rounded up to two leading digits, and never
+ * fewer than RUNE_START_MINT_CAP. RUNE_START_MINT_CAP while the minimum is not read yet.
+ */
+export function startingMintCap(minRaise: bigint | null, mintPrice: bigint): bigint {
+  if (minRaise === null || mintPrice <= 0n) return RUNE_START_MINT_CAP;
+  const needed = (minRaise + mintPrice - 1n) / mintPrice;
+  if (needed <= RUNE_START_MINT_CAP) return RUNE_START_MINT_CAP;
+  const step = 10n ** BigInt(Math.max(needed.toString().length - 2, 0));
+  return ((needed + step - 1n) / step) * step;
 }
 
 /** The etch form's fields, as typed. Times are hours from now: the form shows them in UTC. */
