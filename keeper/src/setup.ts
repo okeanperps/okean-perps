@@ -15,6 +15,7 @@ import {RUNE_CHAIN_IDS} from "./actions/runes.js";
 import {DemoPrices} from "./demo/prices.js";
 import {type KeeperDeployments, readDemoDeployments, readDeployments} from "./deployments.js";
 import {Keeper} from "./keeper.js";
+import {loadScanCache} from "./scanCache.js";
 import type {Logger} from "./log.js";
 import {type KeeperWallet, Sender} from "./tx.js";
 
@@ -82,7 +83,14 @@ export async function createKeeper(opts: KeeperSetupOptions): Promise<KeeperSetu
   const deployments = readDeployments(config.deploymentsFile, config.chainId);
   // Runes are moved on only on the testnets; a mainnet file never lists a launcher.
   const runeLauncher = RUNE_CHAIN_IDS.includes(config.chainId) ? deployments.runeLauncher : undefined;
-  const keeper = new Keeper(ctx, deployments.factory, deployments.deployBlock, runeLauncher);
+  // Saved scan progress, if it is this chain's and this factory's: the scan resumes from it.
+  const saved = loadScanCache(config.scanCacheFile, config.chainId, deployments.factory, log);
+  const keeper = new Keeper(ctx, deployments.factory, deployments.deployBlock, runeLauncher, {
+    pauseMs: config.scanPauseMs,
+    saved,
+    cacheFile: config.scanCacheFile,
+    chainId: config.chainId,
+  });
 
   let demoPrices: DemoPrices | undefined;
   if (config.demoPrices !== undefined) {
