@@ -296,6 +296,9 @@ export async function startKeeper(
       RPC_RETRIES: "1",
       RPC_RETRY_BASE_MS: "10",
       RPC_RETRY_MAX_MS: "20",
+      // Each keeper keeps its scan progress in a file of its own, outside the repository.
+      SCAN_CACHE_FILE: join(mkdtempSync(join(tmpdir(), "okean-keeper-scan-")), "scan.json"),
+      SCAN_PAUSE_MS: "0",
       KEEPER_PRIVATE_KEY: opts.dryRun ? undefined : key,
       KEEPER_ADDRESS: opts.dryRun ? signer.address : undefined,
       ...opts.env,

@@ -18,6 +18,14 @@ export interface MarketState {
   paused: boolean;
   /** When closeExpired opens; zero until the market's wind-down has started. */
   closeExpiredOpensAt: bigint;
+  /**
+   * Whether the account list has caught up with the chain once. Until then the market gets
+   * price pushes only: liquidations, funding settles and expired closes need every account.
+   */
+  scanDone: boolean;
+  /** When the background scan of this market started (ms), and last logged its progress. */
+  scanStartedAt: number;
+  scanLoggedAt: number;
 }
 
 export function newMarket(address: Address, firstBlock: bigint): MarketState {
@@ -30,7 +38,65 @@ export function newMarket(address: Address, firstBlock: bigint): MarketState {
     sizes: new Map(),
     paused: false,
     closeExpiredOpensAt: 0n,
+    scanDone: false,
+    scanStartedAt: 0,
+    scanLoggedAt: 0,
   };
+}
+
+/**
+ * Starts `market` from saved progress: its accounts as they were at `scannedTo`, read again from
+ * `reorgOverlap` blocks before it, so a block reorganised since is corrected.
+ */
+export function restoreMarket(
+  market: MarketState,
+  saved: {scannedTo: bigint; sizes: Map<Address, bigint>},
+  reorgOverlap: bigint,
+): void {
+  const from = saved.scannedTo - reorgOverlap;
+  market.scannedTo = from < market.firstBlock - 1n ? market.firstBlock - 1n : from;
+  market.sizes = new Map(saved.sizes);
+}
+
+/** Applies PositionChanged logs, in block and log order, to the account list. */
+function applyLogs(
+  market: MarketState,
+  logs: {blockNumber: bigint; logIndex: number; args: {account: Address; newSize: bigint}}[],
+): void {
+  logs.sort((a, b) =>
+    a.blockNumber === b.blockNumber ? a.logIndex - b.logIndex : a.blockNumber < b.blockNumber ? -1 : 1,
+  );
+  for (const entry of logs) {
+    const {account, newSize} = entry.args;
+    if (newSize === 0n) market.sizes.delete(account);
+    else market.sizes.set(account, newSize);
+  }
+}
+
+/**
+ * Reads one range of the market's PositionChanged events, from just after `scannedTo` up to at
+ * most `logRange` blocks and never past `latest`, with no retry: the background scan paces and
+ * backs off on its own. Returns the new `scannedTo`.
+ */
+export async function scanOneRange(
+  ctx: KeeperContext,
+  market: MarketState,
+  latest: bigint,
+): Promise<bigint> {
+  const from = market.scannedTo + 1n < market.firstBlock ? market.firstBlock : market.scannedTo + 1n;
+  if (from > latest) return market.scannedTo;
+  const to = from + ctx.config.logRange - 1n < latest ? from + ctx.config.logRange - 1n : latest;
+  const logs = await ctx.publicClient.getContractEvents({
+    address: market.address,
+    abi: perpMarketAbi,
+    eventName: "PositionChanged",
+    fromBlock: from,
+    toBlock: to,
+    strict: true,
+  });
+  applyLogs(market, logs);
+  market.scannedTo = to;
+  return to;
 }
 
 /**
@@ -102,18 +168,7 @@ export async function scanAccounts(
         strict: true,
       }),
     );
-    logs.sort((a, b) =>
-      a.blockNumber === b.blockNumber
-        ? a.logIndex - b.logIndex
-        : a.blockNumber < b.blockNumber
-          ? -1
-          : 1,
-    );
-    for (const entry of logs) {
-      const {account, newSize} = entry.args;
-      if (newSize === 0n) market.sizes.delete(account);
-      else market.sizes.set(account, newSize);
-    }
+    applyLogs(market, logs);
     market.scannedTo = to;
     from = to + 1n;
   }

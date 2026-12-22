@@ -3,3 +3,6 @@ src/abi/
 
 dist/
 node_modules/
+
+# Account scan progress, kept across restarts (scan-cache/<chainId>.json)
+scan-cache/

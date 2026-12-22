@@ -26,6 +26,25 @@ among many. Closing a position and withdrawing never depend on it.
 - **Accounts** come from each market's `PositionChanged` events, read in block ranges from the
   deploy block. The last 20 blocks are read again on every pass, so a reorganised block is
   corrected. There is no private list.
+- **Startup order.** The pass loop starts as soon as the markets are found, and each pass pushes
+  every due price first, so no market goes close-only while the keeper starts. A market's
+  account list is read in the background between passes: one block range per request, with
+  `SCAN_PAUSE_MS` between requests, never longer than the time between two passes, so a pass
+  always starts on time. A market within one range of the head is read inside the pass instead.
+  Liquidations, funding settles and expired closes on a market wait until its scan has reached
+  the head once (`market_scan_done`); its price keeps being pushed meanwhile. When the RPC refuses
+  a scan request (a rate limit, say), the scan pauses for 2 seconds, doubling up to a minute, and
+  logs `scan_backoff`; it is not a market error.
+- **Scan cache.** Each market's scanned block and its accounts are kept in a small JSON file,
+  `SCAN_CACHE_FILE` (by default `scan-cache/<CHAIN_ID>.json` in the keeper folder; never
+  committed). It records the chain, the factory and the time it was written, in UTC, and is
+  written atomically (a temporary file renamed over it): during the scan at most every 30
+  seconds, when a market's scan finishes, and at a clean stop. On start the keeper reads it, and
+  if it is for the same chain and factory, each market's scan resumes from the saved block less
+  the 20-block overlap, usually a single range, read in the first pass. A missing file, or one
+  for another chain or factory (`scan_cache_ignored`), means a full scan from the deploy block in
+  the background, as above. Point `SCAN_CACHE_FILE` next to the keeper's logs to keep it with
+  them.
 - **Price pushes.** A push is sent once the adapter's minimum interval (30 s for pool prices) has
   passed and the price is older than `PRICE_ACTIVE_AGE` on a market with open interest, or
   `PRICE_IDLE_AGE` on any market. The idle age keeps idle markets from going close-only at 10
@@ -156,6 +175,8 @@ pass first.
 | `RECEIPT_TIMEOUT_MS` | 60000 | Wait for a receipt before re-reading the nonce |
 | `RPC_RETRIES` | 5 | Retries of a failed RPC read |
 | `RPC_RETRY_BASE_MS` / `RPC_RETRY_MAX_MS` | 1000 / 60000 | Backoff range |
+| `SCAN_CACHE_FILE` | `scan-cache/<CHAIN_ID>.json` | Where the account scan's progress is kept across restarts |
+| `SCAN_PAUSE_MS` | 1000 | Pause between two background scan requests |
 | `DEMO_PRICES` | 0 | 1 turns on demo price moves; testnets 46630 and 99801 only |
 | `DEMO_PRICE_INTERVAL_S` | 600 on 46630, 900 on 99801 | Seconds between demo rounds, at least 60 |
 | `DEMO_PRICES_PRIVATE_KEY` | required with `DEMO_PRICES=1` | The testnet deployer account's key |
@@ -211,6 +232,10 @@ One JSON object per line on stdout, with `time` in UTC:
 | `nonce_reset`, `rpc_retry` | Recovery from a nonce error or a failed RPC call |
 | `market_error`, `discovery_error`, `pass_error` | A market, the market list or a whole pass failed; the keeper carries on |
 | `pass_done` | Block and counts for the pass |
+| `scan_cache_loaded`, `scan_cache_missing`, `scan_cache_ignored`, `scan_cache_error` | The scan cache read at start (or not, and why); a failed write |
+| `market_scan_resumed` | A market's scan resumes from the cache, with the first block it reads |
+| `market_scan_progress`, `market_scan_done` | A market's background scan, every 30 seconds and when it reaches the head |
+| `scan_backoff`, `market_scan_error` | The RPC refused a scan request and the scan pauses; a market's scan request failed otherwise |
 | `rune_sealed`, `rune_market_opened` | A rune sealed, or its perp market opened; with the rune id, hash and gas used |
 | `rune_waiting`, `rune_error` | A due rune step the chain still refuses, logged once per reason; the rune steps failed this pass |
 | `demo_pools` | Demo price moves: the demo pools found, with each walk's bound and largest step |
@@ -236,7 +261,14 @@ is the contracts' own test stand-in, since there is no DEX on a local node. They
 - a funding settle;
 - a wound-down market: nothing is closed before `closeExpired` opens; after it, an account
   below maintenance is liquidated first and every position left is closed;
-- a dry run that sends nothing.
+- a dry run that sends nothing;
+- a start without a scan cache that pushes a due price in the first pass, before the account
+  scan from the deploy block ends, and liquidations that wait for that scan;
+- a restart from the cache that pushes a due price first and reads only the blocks since the
+  saved one, and a cache for another chain or factory that is ignored.
+
+Unit tests also cover the scan cache file (UTC, atomic, refused for another chain or factory)
+and the scan's backoff on a rate-limited RPC.
 
 Unit tests for runes cover when a step is due, the seal and market opening sent from the
 keeper's account with their log lines, the quiet skip when nothing is due or the factory still

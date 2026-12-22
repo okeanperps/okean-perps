@@ -33,6 +33,10 @@ export interface Config {
   once: boolean;
   /** Address used for simulations in a dry run without a key. */
   keeperAddress: Address | undefined;
+  /** Where the account scan's progress is kept across restarts. */
+  scanCacheFile: string;
+  /** Pause between two requests of the background account scan, in ms. */
+  scanPauseMs: number;
   /** Demo price moves, testnets only; undefined when DEMO_PRICES is off. */
   demoPrices: DemoPricesConfig | undefined;
 }
@@ -87,6 +91,8 @@ const envSchema = z.object({
     .string()
     .regex(PRIVATE_KEY, "KEEPER_PRIVATE_KEY must be 0x and 64 hex digits")
     .optional(),
+  SCAN_CACHE_FILE: z.string().min(1).optional(),
+  SCAN_PAUSE_MS: whole(1000),
   DEMO_PRICES: z.enum(["0", "1"], {error: "DEMO_PRICES must be 0 or 1"}).default("0"),
   DEMO_PRICE_INTERVAL_S: z.coerce.number().int().min(60).optional(),
   DEMO_PRICES_PRIVATE_KEY: z
@@ -161,6 +167,11 @@ export function loadConfig(
       once: argv.includes("--once"),
       keeperAddress: e.KEEPER_ADDRESS,
       demoPrices,
+      scanCacheFile:
+        e.SCAN_CACHE_FILE !== undefined
+          ? resolve(e.SCAN_CACHE_FILE)
+          : join(keeperDir, "scan-cache", `${e.CHAIN_ID}.json`),
+      scanPauseMs: e.SCAN_PAUSE_MS,
     },
     privateKey: e.KEEPER_PRIVATE_KEY as Hex | undefined,
     demoPricesKey: demoPrices === undefined ? undefined : (e.DEMO_PRICES_PRIVATE_KEY as Hex),

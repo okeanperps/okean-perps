@@ -1,7 +1,7 @@
 import {formatEther} from "viem";
 import {loadConfig} from "./config.js";
 import {createLogger, type Logger} from "./log.js";
-import {describeError, sleep} from "./retry.js";
+import {describeError} from "./retry.js";
 import {createKeeper} from "./setup.js";
 
 async function run(log: Logger, secrets: string[]): Promise<void> {
@@ -47,8 +47,11 @@ async function run(log: Logger, secrets: string[]): Promise<void> {
     // After the keeper's own pass, on the same connection: never alongside it.
     if (demoPrices !== undefined) await demoPrices.runIfDue();
     if (config.once) break;
-    await sleep(config.pollIntervalMs);
+    // Between passes, accounts still being read are read in the background, paced; the next
+    // pass starts on time whatever the scan has left.
+    await keeper.idle(config.pollIntervalMs);
   }
+  keeper.saveIfDue(true);
   log.info("stop", {});
 }
 
